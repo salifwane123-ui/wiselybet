@@ -94,6 +94,10 @@ const page = runInNewContext(`${code}
 // Objects made inside the vm have their own prototypes; compare plain copies.
 const plain = value => JSON.parse(JSON.stringify(value));
 
+test("historical suggested parlays cannot enter the tracker as current picks", () => {
+  assert.throws(() => page.trackBestParlayPicks([], { previous: true }, true), /Previous suggestions are read-only/);
+});
+
 test("failed parlay legs keep stats and history but stop score animations and notifications", () => {
   const loser = { key: "loser", name: "Lost Player", parlay: "failed", target: 20, side: "under", sport: "basketball_nba", stat: "PTS", eventId: "e1" };
   const remaining = { ...loser, key: "remaining", name: "Remaining Player", side: "over" };

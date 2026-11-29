@@ -2311,6 +2311,7 @@
     .best-parlay:not(.has-legs) .bp-controls, .best-parlay:not(.has-legs) .bp-stats, .best-parlay:not(.has-legs) .bp-actions, .best-parlay:not(.has-legs) .bp-progress, .best-parlay.is-single .bp-controls, .best-parlay.is-single .bp-progress, .best-parlay.is-expanded .bp-progress { display: none; }
     /* "Removed …" with Undo sits under the slides, so it never covers them or their controls; it folds away when done */
     .bp-notice { display: grid; grid-area: notice; justify-items: start; min-width: 0; }
+    .bp-previous-note { margin: 0 12px 10px; color: var(--muted); font-size: .74rem; }
     .best-parlay:not(.has-legs) .bp-notice { display: none; }
     .bp-notice .toast { gap: 10px; margin: 0 12px 10px; padding: 4px 4px 4px 14px; border-color: rgba(201,239,91,.24); border-radius: 8px; background: rgba(201,239,91,.06); box-shadow: none; color: #e7eedf; font-size: .74rem; animation: bp-notice-in .28s ease-out; }
     .bp-notice .toast.leaving { animation: bp-notice-out .3s ease-in forwards; }
@@ -2897,7 +2898,10 @@
               <button type="button" id="bp-pause" class="bp-nav" aria-label="Pause slides"><svg class="icon-pause" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5v9M10.5 3.5v9"/></svg><svg class="icon-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7-4.5z"/></svg></button>
             </div>
           </div>
-          <div id="bp-notice" class="bp-notice" aria-live="polite"></div>
+          <div class="bp-notice">
+            <p id="bp-previous-note" class="bp-previous-note" aria-live="polite" hidden></p>
+            <div id="bp-notice" aria-live="polite"></div>
+          </div>
           <dl id="bp-stats" class="bp-stats"></dl>
           <div class="bp-actions">
             <button type="button" id="bp-more" class="bp-more" aria-expanded="false" aria-controls="bp-details">All legs <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
@@ -3630,6 +3634,7 @@
     const bpScopeLabel = document.querySelector("#bp-scope");
     const bpSubText = document.querySelector("#bp-sub");
     const bpNotice = document.querySelector("#bp-notice");
+    const bpPreviousNote = document.querySelector("#bp-previous-note");
     const bpStats = document.querySelector("#bp-stats");
     const bpMoreButton = document.querySelector("#bp-more");
     const bpTrackButton = document.querySelector("#bp-track");
@@ -4577,6 +4582,38 @@
       void loadBestParlay();
     }
 
+    const bestParlayPreviousKey = "courtside.bpPrevious.v1";
+    let bestParlayPrevious = null;
+    function bestParlaySelectionKey() {
+      return JSON.stringify([bestParlaySport(), bestParlayBook(), bestParlaySide(), bestParlayGames(),
+        settings.parlayStrategy === "standard" ? "standard" : "smart", parlayLegTarget()]);
+    }
+    function rememberBestParlay(data) {
+      if (!data || data.stale || data.previous) return;
+      const { legs } = bestParlayLegsFor(data);
+      if (legs.length < 2) return;
+      bestParlayPrevious = {
+        selection: bestParlaySelectionKey(), savedAt: Date.now(),
+        data: { ...data, legs, alternates: [] }
+      };
+      try { localStorage.setItem(bestParlayPreviousKey, JSON.stringify(bestParlayPrevious)); }
+      catch (error) { console.warn("Previous parlay could not be saved:", error); }
+    }
+    function previousBestParlay() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(bestParlayPreviousKey) || "null");
+        if (saved) {
+          if (!Number.isFinite(saved.savedAt) || !Array.isArray(saved.data?.legs) ||
+              saved.data.legs.some(leg => !leg || typeof leg !== "object")) throw new Error("Invalid previous parlay.");
+          if (!bestParlayPrevious || saved.savedAt > bestParlayPrevious.savedAt) bestParlayPrevious = saved;
+        }
+      } catch (error) { console.warn("Previous parlay could not be read:", error); }
+      const saved = bestParlayPrevious;
+      if (!bestParlaySport() || !bestParlayBook() || saved?.selection !== bestParlaySelectionKey()) return null;
+      if (bestParlayLegsFor(saved.data).legs.length < 2) return null;
+      return { ...saved.data, previous: true, stale: true, savedAt: saved.savedAt };
+    }
+
     const bestParlayAlertStorageKey = "courtside.bpAlertSeen.v1";
     let bestParlayAlertState = null;
     async function announceBestParlaySuggestions(data) {
@@ -4631,9 +4668,10 @@
         if (!Array.isArray(data?.legs)) throw new Error("We couldn't build a parlay right now. Please try again in a minute.");
         state.data = data;
         state.error = "";
+        rememberBestParlay(data);
       } catch (error) {
         if (request !== state.request) return;
-        // A failed live refresh must not keep unverified in-play suggestions on screen.
+        // Only the separately labelled previous suggestion can survive a failed refresh.
         state.data = null;
         state.error = error.message || "We couldn't build a parlay right now.";
       }
@@ -4666,7 +4704,7 @@
     function parlayBettors(leg) {
       return Number.isSafeInteger(leg.bettorCount) && leg.bettorCount >= 0 ? leg.bettorCount.toLocaleString("en-US") : "Not reported";
     }
-    function createParlayEvidence(leg, read, book) {
+    function createParlayEvidence(leg, read, book, previous = false) {
       const evidence = element("dl", "bp-evidence");
       const field = (label, ...values) => {
         const group = element("div");
@@ -4692,14 +4730,14 @@
       value.dataset.final = label;
       value.append(element("span", "bp-chance-num", label));
       chance.append(flame, value);
-      field("Est. hit chance", chance, element("span", "bp-baseline", adjusted ? `(live; odds ${market})` : "(odds only)"));
-      field("Playing time", parlayPlayingTime(read));
+      field(previous ? "Saved estimate" : "Est. hit chance", chance, element("span", "bp-baseline", adjusted ? `(${previous ? "saved live estimate" : "live"}; odds ${market})` : "(odds only)"));
+      field("Playing time", previous ? "Not refreshed" : parlayPlayingTime(read));
       const bettors = element("span", "", parlayBettors(leg));
       bettors.title = `Unique bettors on this side and line at ${sportsbookTitle(book)}. Odds, tickets and public picks are not counts of people.`;
       field("Bettors", bettors);
       return evidence;
     }
-    function createBestParlayLeg(leg, number, sport, book, detailed = false) {
+    function createBestParlayLeg(leg, number, sport, book, detailed = false, previous = false) {
       const row = element("div", "bp-leg");
       const badge = element("span", "bp-num", String(number));
       badge.setAttribute("aria-hidden", "true");
@@ -4716,9 +4754,9 @@
       meta.title = `${leg.away} @ ${leg.home}`;
       const odds = element("div", "bp-odds");
       const price = element("span", "bp-price", formatAmericanOdds(leg.price));
-      price.title = `${sportsbookTitle(book)} price`;
+      price.title = `${previous ? "Saved " : ""}${sportsbookTitle(book)} price`;
       odds.append(price);
-      const read = liveLegRead(leg);
+      const read = previous ? null : liveLegRead(leg);
       if (read) {
         // Live: the clock, time left and score, then his numbers so far; the pace chip sits in the title when
         // there is room, else under the odds.
@@ -4735,11 +4773,13 @@
         const sidePace = createLivePace(read, "side");
         if (sidePace) odds.append(sidePace);
       } else {
-        if (legStarted(leg)) meta.append(element("b", "bp-live", "LIVE"), element("span", "", matchup));
+        if (previous) meta.append(element("span", "", `Saved pick · ${formatSlateTime(leg.start)} · ${matchup}`));
+        else if (legStarted(leg)) meta.append(element("b", "bp-live", "LIVE"), element("span", "", matchup));
         else meta.append(element("span", "", `${formatSlateTime(leg.start)} · ${matchup}`));
         main.append(title, meta);
       }
-      row.append(badge, main, odds, createParlayEvidence(leg, read, book));
+      row.append(badge, main, odds, createParlayEvidence(leg, read, book, previous));
+      if (previous) return row;
       // In "All legs", each live leg lists what his read found, colored by how it bodes for the Over.
       const notes = read && detailed && Array.isArray(read.notes) ? read.notes.filter(note => note?.text) : [];
       if (notes.length) {
@@ -4917,9 +4957,20 @@
       fillBestParlayPickers();
       const state = bestParlayState;
       const book = bestParlayBook();
-      const data = state.data?.sport === sport && state.data.side === bestParlaySide() && state.data.book === book &&
+      let data = state.data?.sport === sport && state.data.side === bestParlaySide() && state.data.book === book &&
         state.data.gameFilter === bestParlayGames() && Boolean(state.data.smart) === (settings.parlayStrategy !== "standard") ? state.data : null;
-      const { legs, removed } = bestParlayLegsFor(data);
+      let { legs, removed } = bestParlayLegsFor(data);
+      if (legs.length < 2) {
+        const previous = previousBestParlay();
+        if (previous) {
+          data = previous;
+          ({ legs, removed } = bestParlayLegsFor(data));
+        }
+      }
+      bpPreviousNote.hidden = !data?.previous;
+      bpPreviousNote.textContent = data?.previous
+        ? `${state.error ? `Refresh failed: ${state.error}` : state.loading ? "Checking for new suggestions." : "No new qualifying parlay is available."} Showing the previous suggestion saved ${new Date(data.savedAt).toLocaleString()}. Odds and estimates are historical; games may have finished.`
+        : "";
       dropStaleRemovedToast(data);
       bpSportLabel.textContent = parlaySportTitle(sport);
       bpStateSelect.hidden = !stateSportsbooks.has(book);
@@ -4927,9 +4978,9 @@
       bestParlayElement.classList.toggle("has-legs", legs.length > 0);
       bestParlayElement.classList.toggle("is-single", legs.length === 1);
       const pregame = data?.rankBy === "pregame-probability" || data?.gameFilter === "both" && legs.length > 0 && !legs.some(leg => leg.live);
-      bpScopeLabel.textContent = pregame ? "Upcoming" : data?.scope === "mixed" ? "Mixed" : "Live";
-      bpScopeLabel.classList.toggle("is-pregame", pregame);
-      bpScopeLabel.hidden = !((pregame || ["live", "mixed"].includes(data?.scope)) && legs.length);
+      bpScopeLabel.textContent = data?.previous ? "Previous suggestion" : pregame ? "Upcoming" : data?.scope === "mixed" ? "Mixed" : "Live";
+      bpScopeLabel.classList.toggle("is-pregame", pregame || Boolean(data?.previous));
+      bpScopeLabel.hidden = !((data?.previous || pregame || ["live", "mixed"].includes(data?.scope)) && legs.length);
       bpSubText.textContent = pregame
         ? "Upcoming picks with the highest market-implied probability at your sportsbook"
         : "Live performance · foul risk, playing time and role";
@@ -4948,6 +4999,10 @@
         bpSubText.title = "Each book must price both sides of the exact line. The combined estimate assumes independent games; it is not a measured win rate.";
       }
       bpSubText.textContent += settings.parlayStrategy !== "standard" ? " · +100 or higher odds" : " · +100 or higher odds · 55%+ per pick";
+      if (data?.previous) {
+        bpSubText.textContent = "Previous suggestion · saved odds, not currently verified";
+        bpSubText.title = bpPreviousNote.textContent;
+      }
       window.clearTimeout(state.leaveTimer);
       state.shown = legs.length ? { legs, data } : null;
       if (!legs.length) {
@@ -4973,7 +5028,7 @@
         slide.setAttribute("aria-roledescription", "slide");
         slide.setAttribute("aria-label", `Leg ${index + 1} of ${legs.length}`);
         slide.dataset.key = bestParlayLegKey(leg);
-        slide.append(createBestParlayLeg(leg, index + 1, sport, book));
+        slide.append(createBestParlayLeg(leg, index + 1, sport, book, false, Boolean(data.previous)));
         return slide;
       });
       bpViewport.replaceChildren(...slides);
@@ -5008,13 +5063,14 @@
       const items = [
         stat("bp-stat-legs", "Legs", count, legs.length < target ? short
           : `Up to ${target} eligible picks, highest estimated hit chance first`),
-        stat("bp-stat-odds", "Odds", formatAmericanOdds(odds), `Combined odds at ${sportsbookTitle(data.book)} for the selected legs`),
-        stat("bp-stat-pays", "$10 pays", formatPayout(10 * odds), "Total return on a $10 stake, including the stake"),
-        stat("bp-stat-chance", "Est. parlay chance", formatParlayChance(chance), "Multiplies the leg estimates assuming independent outcomes. Same-game picks can be correlated.")
+        stat("bp-stat-odds", data.previous ? "Saved odds" : "Odds", formatAmericanOdds(odds), `Combined odds at ${sportsbookTitle(data.book)} for the selected legs`),
+        stat("bp-stat-pays", data.previous ? "Saved $10 return" : "$10 pays", formatPayout(10 * odds), "Total return on a $10 stake, including the stake"),
+        stat("bp-stat-chance", data.previous ? "Saved estimate" : "Est. parlay chance", formatParlayChance(chance), "Multiplies the leg estimates assuming independent outcomes. Same-game picks can be correlated.")
       ];
       if (data.stale) {
-        const badge = element("span", "bp-stale", "Delayed");
-        badge.title = data.scope === "live"
+        const badge = element("span", "bp-stale", data.previous ? "Historical" : "Delayed");
+        badge.title = data.previous ? "Previously saved prices and estimates, not currently verified."
+          : data.scope === "live"
           ? "Live data is paused for a moment, so these prices, clocks and box scores may be out of date. Check the betslip before you bet."
           : "Live odds are paused for a moment, so these prices may be out of date. Check the betslip before you bet.";
         items.push(stat("bp-stat-fresh", "Prices", badge));
@@ -5031,9 +5087,9 @@
         item.dataset.key = bestParlayLegKey(leg);
         item.style.setProperty("--bp-i", String(index));
         const legSport = leg.sport || sport;
-        const row = createBestParlayLeg(leg, index + 1, legSport, book, true);
+        const row = createBestParlayLeg(leg, index + 1, legSport, book, true, Boolean(data.previous));
         const href = direct[index] || resolveBookLink(leg.marketLink) || resolveBookLink(leg.eventLink);
-        if (href) {
+        if (href && !data.previous) {
           const link = element("a", "bp-leg-link");
           link.href = href;
           link.target = "_blank";
@@ -5052,7 +5108,7 @@
       copy.type = "button";
       copy.addEventListener("click", () => void copyBestParlay(legs, data, copy));
       tools.append(copy);
-      if (removed.length) {
+      if (removed.length && !data.previous) {
         const restore = element("button", "bp-tool bp-restore", `Restore ${countText(removed.length, "removed player")}`);
         restore.type = "button";
         restore.title = `Bring back ${removed.map(leg => leg.player).join(", ")}`;
@@ -5061,6 +5117,13 @@
       }
       const notes = element("ul", "bp-notes");
       const note = (text, warn = false) => notes.append(element("li", warn ? "bp-note-warn" : "", text));
+      if (data.previous) {
+        note(`Previous suggestion saved ${new Date(data.savedAt).toLocaleString()}. These odds and estimates are historical, not current recommendations. Games may have finished.`, true);
+        note("This view is read-only. New qualifying suggestions will replace it automatically.");
+        bpDetails.replaceChildren(list, tools, notes);
+        syncBestParlayTracked();
+        return;
+      }
       note(`Only picks at +100 or higher odds at ${title} with at least a 55% estimated hit chance qualify, including replacements. Empty spots are never filled with weaker picks. Smart pair keeps its stricter 75% checks.`);
       if (stateSportsbooks.has(book) && !bettingStateName(settings.parlayState)) {
         note(`Choose your state so ${title} links open your state's ${title} site.`, true);
@@ -5257,6 +5320,7 @@
     // whole: the Add to tracker button, so the parlay is exactly these legs. Otherwise one leg was opened at the sportsbook.
     // Returns { parlay, created, added: tracker keys, picks }, or null when nothing could be tracked.
     function trackBestParlayPicks(legs, data, whole) {
+      if (data.previous) throw new Error("Previous suggestions are read-only; wait for fresh picks before tracking.");
       const { sport, book } = data;
       const picks = bestParlayPicks(legs, sport);
       if (!book || !picks.length) return null;
@@ -5465,6 +5529,13 @@
     function syncBestParlayTracked() {
       const shown = bestParlayState.shown;
       if (!shown || !bpDetails) return;
+      if (shown.data.previous) {
+        bpTrackButton.disabled = true;
+        bpTrackButton.classList.remove("is-tracked", "is-locked");
+        bpTrackLabel.textContent = "Previous suggestion";
+        bpTrackButton.title = "Read-only saved picks. Waiting for new qualifying suggestions.";
+        return;
+      }
       const { sport, book } = shown.data;
       const title = sportsbookTitle(book);
       const member = Boolean(window.wiselyPremium);
@@ -5507,12 +5578,13 @@
     async function copyBestParlay(legs, data, button) {
       const odds = legs.reduce((product, leg) => product * leg.price, 1);
       const text = [
-        `WiselyBet best parlay · ${data.sport === "all" ? "All sports" : data.sport.split("_").pop().toUpperCase()} · ${sportsbookTitle(data.book)}${data.scope === "live" ? " · Live" : data.rankBy === "pregame-probability" ? " · Pre-game" : ""}`,
+        ...(data.previous ? [`Previous suggestion saved ${new Date(data.savedAt).toLocaleString()}. Historical odds and estimates; not currently verified.`] : []),
+        `WiselyBet ${data.previous ? "previous suggestion" : "best parlay"} · ${data.sport === "all" ? "All sports" : data.sport.split("_").pop().toUpperCase()} · ${sportsbookTitle(data.book)}${data.previous ? "" : data.scope === "live" ? " · Live" : data.rankBy === "pregame-probability" ? " · Pre-game" : ""}`,
         ...legs.map((leg, index) => {
-          const read = liveLegRead(leg);
+          const read = data.previous ? null : liveLegRead(leg);
           const chance = parlayPercentLabel(Math.round(parlayPickEstimate(leg) * 100));
           const basis = Number.isFinite(leg.estimatedHitProbability) ? "live-adjusted" : "odds only";
-          return `${index + 1}. ${bestParlayLegText(leg, data.sport)} (${formatAmericanOdds(leg.price)}) · ${leg.away} @ ${leg.home}${read ? ` · ${liveStatText(read)}` : ""} · Est. hit chance: ${chance} (${basis}) · Playing time: ${parlayPlayingTime(read)} · Bettors: ${parlayBettors(leg)}`;
+          return `${index + 1}. ${bestParlayLegText(leg, data.sport)} (${formatAmericanOdds(leg.price)}) · ${leg.away} @ ${leg.home}${read ? ` · ${liveStatText(read)}` : ""} · ${data.previous ? "Saved estimate" : "Est. hit chance"}: ${chance} (${basis}) · Playing time: ${data.previous ? "Not refreshed" : parlayPlayingTime(read)} · Bettors: ${parlayBettors(leg)}`;
         }),
         `Parlay odds ${formatAmericanOdds(odds)} · $10 pays ${formatPayout(10 * odds)}`
       ].join("\n");
@@ -7098,6 +7170,14 @@
       }
     }
 
+    function playSuggestionSound() {
+      playTones([
+        { freq: 660, at: 0, length: 0.16, type: "triangle", volume: 0.12 },
+        { freq: 880, at: 0.14, length: 0.16, type: "triangle", volume: 0.12 },
+        { freq: 1320, at: 0.28, length: 0.4, type: "sine", volume: 0.1 }
+      ]);
+    }
+
     // True once a pick's stat reached its target: an Over cashed or an Under busted.
     function pickReached(tracker) {
       return (trackerSnapshots.get(tracker.key)?.current ?? 0) >= tracker.target;
@@ -7152,7 +7232,8 @@
       }
       if (!force && !firstAnnouncement(`alert|${kind}|${text}`)) return;
       const entry = { kind, text, time: new Date() };
-      playBellSound();
+      if (kind === "suggestion") playSuggestionSound();
+      else playBellSound();
       notificationFeed.unshift(entry);
       notificationFeed.length = Math.min(notificationFeed.length, maxFeedItems);
       saveFeed();

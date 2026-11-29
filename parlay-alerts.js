@@ -29,7 +29,7 @@
   }
 
   function check(previous, data, target, isRemoved = () => false, now = Date.now()) {
-    if (!data || data.stale) return null;
+    if (!data || data.stale || data.previous) return null;
     if (!Array.isArray(data.legs)) throw new Error("Invalid parlay alert response.");
     const scope = JSON.stringify([data.sport, data.book, data.side, data.gameFilter, Boolean(data.smart), target]);
     const sameScope = previous?.scope === scope;

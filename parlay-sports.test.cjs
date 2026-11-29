@@ -60,7 +60,7 @@ test("explicit game filters use only the chosen slate and Both merges live with 
 });
 
 test("game preference defaults to Live and changes the request while invalidating old data", async () => {
-  const c = { settings: {}, parlayAlerts, announceBestParlaySuggestions: async () => {} };
+  const c = { settings: {}, parlayAlerts, rememberBestParlay() {}, announceBestParlaySuggestions: async () => {} };
   runInNewContext(slice(html, "    function bestParlayGames(", "    function bestParlayBook("), c);
   assert.equal(c.bestParlayGames(), "live");
   c.settings.parlayGames = "both";
@@ -116,6 +116,7 @@ function setup(settings = {}) {
     querySelectorAll() { return this.children.map(label => label.children[0]); } };
   const context = {
     settings, supportedSports, soccerSupport, isSoccer: soccerSupport.isSoccer, bestParlayGames: () => "live",
+    parlayLegTarget: () => 2, bestParlayLegsFor: data => parlayAlerts.selectLegs(data, 2),
     playerPropSports: {}, bpSportSelect: { querySelector: () => options },
     document: { createElement: () => ({ dataset: {} }), createTextNode: value => value,
       getElementById: () => toggle },
@@ -477,7 +478,7 @@ test("one qualifying live leg from each selected sport forms a cross-sport parla
   assert.deepEqual(seen, [{ sport: "basketball_nba", rankBy: "live-performance" }, { sport: "icehockey_nhl", rankBy: "live-performance" }]);
 });
 
-test("a failed refresh clears previous live suggestions", async () => {
+test("a failed refresh clears unverified current suggestions", async () => {
   const c = {
     bestParlayElement: {}, embedMode: false, settings: {},
     bestParlayState: { sport: "basketball_nba", side: "all", book: "fanduel", request: 0, data: { legs: [{ price: 2 }] } },
@@ -488,6 +489,72 @@ test("a failed refresh clears previous live suggestions", async () => {
   await c.loadBestParlay();
   assert.equal(c.bestParlayState.data, null);
   assert.equal(c.bestParlayState.error, "Feed unavailable");
+});
+
+test("the latest qualifying parlay survives empty and failed refreshes without becoming current data", async () => {
+  const storage = new Map();
+  let book = "fanduel", removed = false;
+  const leg = player => ({ player, eventId: player, price: 2, probability: 0.55, market: "player_points",
+    line: 20.5, side: "over", live: true, read: { clock: "Q2" } });
+  const data = legs => ({ sport: "basketball_nba", side: "all", book: "fanduel", gameFilter: "live",
+    rankBy: "live-performance", legs, alternates: [] });
+  let result = data([leg("Alpha"), leg("Bravo")]);
+  const alerts = [];
+  const c = {
+    settings: { parlayStrategy: "standard" }, bestParlayElement: {}, embedMode: false, bestParlayState: { request: 0 },
+    bestParlaySport: () => "basketball_nba", bestParlayBook: () => book, bestParlaySide: () => "all", bestParlayGames: () => "live",
+    parlayLegTarget: () => 2, bestParlayLegsFor: value => parlayAlerts.selectLegs(value, 2, () => removed),
+    localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
+    renderBestParlay() {}, announceBestParlaySuggestions: async value => alerts.push(value),
+    getJson: async () => { if (result instanceof Error) throw result; return result; }, console
+  };
+  const helpers = slice(html, '    const bestParlayPreviousKey =', '    const bestParlayAlertStorageKey =');
+  runInNewContext(helpers + slice(html, "    async function loadBestParlay(", "    function refreshBestParlayIfOld("), c);
+  await c.loadBestParlay();
+  result = data([]);
+  await c.loadBestParlay();
+  assert.equal(c.bestParlayState.data.legs.length, 0);
+  assert.deepEqual(Array.from(c.previousBestParlay().legs, leg => leg.player), ["Alpha", "Bravo"]);
+  assert.equal(c.previousBestParlay().previous, true);
+  assert.equal(c.previousBestParlay().stale, true);
+  assert.ok(alerts.every(value => !value.previous), "historical data never enters the alert pipeline");
+  result = new Error("Feed unavailable");
+  await c.loadBestParlay();
+  assert.equal(c.bestParlayState.data, null);
+  assert.equal(c.bestParlayState.error, "Feed unavailable");
+  assert.equal(c.previousBestParlay().legs.length, 2);
+  const reloaded = { ...c };
+  runInNewContext(helpers, reloaded);
+  assert.equal(reloaded.previousBestParlay().legs[0].player, "Alpha", "history survives reloading the page");
+  book = "draftkings";
+  assert.equal(c.previousBestParlay(), null, "saved picks cannot cross sportsbook/filter selections");
+  book = "fanduel";
+  removed = true;
+  assert.equal(c.previousBestParlay(), null, "removed players are not restored by the fallback");
+  removed = false;
+  result = data([leg("Charlie"), leg("Delta")]);
+  await c.loadBestParlay();
+  assert.equal(c.bestParlayState.data.legs[0].player, "Charlie");
+  assert.equal(c.previousBestParlay().legs[0].player, "Charlie");
+  c.rememberBestParlay({ ...data([leg("Old"), leg("Older")]), stale: true });
+  c.rememberBestParlay(data([leg("Only one")]));
+  assert.equal(c.previousBestParlay().legs[0].player, "Charlie", "nonqualifying or stale data cannot replace history");
+});
+
+test("historical leg cards omit live badges, current forecasts and pick actions", () => {
+  const node = (tag, cls, text = "") => ({ tag, cls, text, children: [], setAttribute() {}, append(...items) { this.children.push(...items); } });
+  const content = el => typeof el === "string" ? el : [el.text, ...el.children.map(content)].join(" ");
+  const c = { element: node, bestParlayOutcomeText: () => "Over 20.5 points",
+    teamNickname: name => name, sportsbookTitle: () => "FanDuel", formatAmericanOdds: () => "+100", formatSlateTime: () => "Yesterday",
+    liveLegRead() { throw new Error("Do not treat a saved read as live"); },
+    createParlayEvidence: (leg, read, book, previous) => { assert.equal(read, null); assert.equal(previous, true); return node("dl", "", "Saved estimate"); }
+  };
+  runInNewContext(slice(html, "    function createBestParlayLeg(", "    // A leg's percentage counts up"), c);
+  const row = c.createBestParlayLeg({ player: "Alpha", away: "Away", home: "Home", live: true, read: { clock: "Q2" } }, 1, "basketball_nba", "fanduel", true, true);
+  assert.match(content(row), /Saved pick/);
+  assert.match(content(row), /Saved estimate/);
+  assert.doesNotMatch(content(row), /LIVE|Q2/);
+  assert.equal(row.children.some(item => item.tag === "button"), false);
 });
 
 test("live-performance client filters picks and replacements by positive odds and the displayed 55% estimate", () => {

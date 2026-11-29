@@ -193,8 +193,33 @@ test("suggestion alerts require a new eligible ticket, not first load, odds upda
   assert.ok(check(ready.state, alertData([a, { ...b, line: 21.5 }])).message);
   assert.equal(check(ready.state, alertData([a, b], { book: "draftkings" })).message, null);
   assert.equal(check(ready.state, alertData([a, b], { stale: true })), null);
+  assert.equal(check(ready.state, alertData([a, b], { previous: true })), null);
   const replacement = alertData([a, b], { alternates: [alertLeg("Charlie")] });
   assert.ok(check(ready.state, replacement, leg => leg.player === "Bravo").message);
+});
+
+test("new suggestions use a distinct rising sound while other alerts keep the bell", () => {
+  const sounds = [];
+  const node = () => ({ children: [], classList: { remove() {}, add() {} }, append(...items) { this.children.push(...items); } });
+  const c = {
+    settings: { alerts: {} }, firstAnnouncement: () => true, notificationFeed: [], maxFeedItems: 10,
+    playTones: tones => sounds.push(tones), prepareAudio() {}, saveFeed() {}, renderNotificationFeed() {},
+    bellUnread: 0, renderBell() {}, document: { querySelector: node }, burstBellSparks() {},
+    element: node, toastStackElement: node(), window: { setTimeout() {} }
+  };
+  const soundFrom = html.indexOf("    function playBellSound(");
+  const notifyFrom = html.indexOf("    function pushNotification(");
+  runInNewContext(html.slice(soundFrom, html.indexOf("    // True once a pick's stat reached", soundFrom)) +
+    html.slice(notifyFrom, html.indexOf("    let bellUnread =", notifyFrom)), c);
+  c.pushNotification("suggestion", "New suggestions");
+  c.pushNotification("score", "Goal reached");
+  assert.equal(sounds.length, 2);
+  assert.notDeepEqual(sounds[0], sounds[1]);
+  assert.ok(sounds[0].every((tone, index, tones) => index === 0 ||
+    tone.freq > tones[index - 1].freq && tone.at > tones[index - 1].at), "suggestion tones rise in pitch over time");
+  c.settings.alerts.suggestion = false;
+  c.pushNotification("suggestion", "Muted category");
+  assert.equal(sounds.length, 2);
 });
 
 test("in-app suggestion alerts persist seen picks, respect the toggle and use the cross-tab lock", async () => {
