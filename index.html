@@ -27,6 +27,7 @@
   <script src="/soccer.js"></script>
   <script src="/football.js"></script>
   <script src="/player-search.js"></script>
+  <script src="/parlay-alerts.js"></script>
   <style>
     :root {
       color-scheme: dark;
@@ -1500,6 +1501,8 @@
     .toast::after { position: absolute; right: 0; bottom: 0; left: 0; height: 2px; background: var(--accent); content: ""; transform-origin: left; animation: toast-timer 8s linear forwards; }
     .toast.kind-injury::before, .toast.kind-injury::after { background: #ff9a9a; }
     .toast.kind-foul::before, .toast.kind-foul::after { background: #f0be5a; }
+    .toast.kind-suggestion { pointer-events: auto; }
+    .toast.kind-suggestion a, #bell-list .kind-suggestion { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
     .toast.leaving { animation: toast-out .3s ease-in forwards; }
     /* A toast with a button, e.g. Undo. Its timer only runs while the page is visible. */
     .toast.toast-action { display: flex; align-items: center; gap: 12px; padding-top: 8px; padding-bottom: 8px; pointer-events: auto; }
@@ -2950,6 +2953,8 @@
                   <label class="settings-row"><span>Fouls</span><input type="checkbox" id="set-alert-foul"></label>
                   <label class="settings-row"><span>Injury reports</span><input type="checkbox" id="set-alert-injury"></label>
                   <label class="settings-row"><span>Goal reached</span><input type="checkbox" id="set-alert-score"></label>
+                  <label class="settings-row"><span>New parlay suggestions</span><input type="checkbox" id="set-alert-suggestion"></label>
+                  <p class="settings-note">Alerts follow your selected sports, sportsbook and parlay filters. Enable Push to this phone for alerts when the app is closed.</p>
                 </section>
                 <section>
                   <h3>Display</h3>
@@ -3552,7 +3557,7 @@
     const defaultSettings = {
       muted: false,
       volume: 100,
-      alerts: { court: true, foul: true, injury: true, score: true },
+      alerts: { court: true, foul: true, injury: true, score: true, suggestion: true },
       oddsFormat: "american",
       theme: "dark",
       parlaySport: "all",
@@ -4352,9 +4357,7 @@
       return sportsbookTitles.has(settings.parlayBook) ? settings.parlayBook : "";
     }
     function parlayLegTarget() {
-      if (settings.parlayStrategy !== "standard") return 2;
-      const count = Math.round(Number(settings.parlayLegs));
-      return Number.isFinite(count) ? Math.min(8, Math.max(2, count)) : 8;
+      return parlayAlerts.legTarget(settings);
     }
     function teamNickname(name, sport) {
       const full = String(name || "").trim();
@@ -4443,20 +4446,7 @@
       return data ? [...data.legs, ...(Array.isArray(data.alternates) ? data.alternates : [])] : [];
     }
     function bestParlayLegsFor(data, target = parlayLegTarget()) {
-      const pool = bestParlayPool(data);
-      const removed = pool.filter(isBestParlayRemoved);
-      const liveOnly = ["live-positive", "live-performance"].includes(data?.rankBy);
-      const filtered = Boolean(data?.gameFilter);
-      const candidates = pool.filter(item => {
-        const chance = parlayPickEstimate(item);
-        return !isBestParlayRemoved(item) && Number.isFinite(item.price) && item.price >= 2 &&
-          Number.isFinite(chance) && chance >= 0.55 && chance <= 1 &&
-          (!filtered || (data.gameFilter === "live" ? item.live === true && Boolean(liveLegRead(item))
-            : data.gameFilter === "upcoming" ? !item.live : !item.live || Boolean(liveLegRead(item)))) &&
-          (!liveOnly || item.live === true && Boolean(liveLegRead(item)));
-      });
-      if ((liveOnly || filtered) && candidates.length < 2) return { legs: [], removed };
-      return { legs: candidates.slice(0, target), removed };
+      return parlayAlerts.selectLegs(data, target, isBestParlayRemoved);
     }
     function bestParlayOutcomeText(leg, sport) {
       const side = leg.side === "under" ? "Under" : "Over";
@@ -4587,6 +4577,36 @@
       void loadBestParlay();
     }
 
+    const bestParlayAlertStorageKey = "courtside.bpAlertSeen.v1";
+    let bestParlayAlertState = null;
+    async function announceBestParlaySuggestions(data) {
+      const announce = () => {
+        if (data !== bestParlayState.data || document.hidden || embedMode) return;
+        if (settings.alerts.suggestion === false) {
+          bestParlayAlertState = null;
+          localStorage.removeItem(bestParlayAlertStorageKey);
+          return;
+        }
+        let previous = bestParlayAlertState;
+        try {
+          previous = JSON.parse(localStorage.getItem(bestParlayAlertStorageKey) || "null") || previous;
+        } catch (error) {
+          console.warn("Saved parlay alert history could not be read:", error);
+        }
+        const next = parlayAlerts.check(previous, data, parlayLegTarget(), isBestParlayRemoved);
+        if (!next) return;
+        bestParlayAlertState = next.state;
+        try {
+          localStorage.setItem(bestParlayAlertStorageKey, JSON.stringify(next.state));
+        } catch (error) {
+          console.warn("Parlay alert history could not be saved:", error);
+        }
+        if (next.message) pushNotification("suggestion", `${next.message.title}. ${next.message.body}`);
+      };
+      if (navigator.locks) await navigator.locks.request("wiselybet-parlay-alert", announce);
+      else announce();
+    }
+
     async function loadBestParlay() {
       if (!bestParlayElement || embedMode) return;
       const state = bestParlayState;
@@ -4620,6 +4640,10 @@
       state.loading = false;
       state.loadedAt = Date.now();
       renderBestParlay();
+      if (state.data) {
+        try { await announceBestParlaySuggestions(state.data); }
+        catch (error) { console.warn("New parlay alert could not be shown:", error); }
+      }
     }
 
     function refreshBestParlayIfOld() {
@@ -7122,7 +7146,7 @@
 
     function pushNotification(kind, text, { force = false } = {}) {
       if (!force && settings.alerts[kind] === false) return;
-      if (!force && kind !== "score") {
+      if (!force && kind !== "score" && kind !== "suggestion") {
         const lowered = normalizeTeamName(text);
         if (goalReachedNames().some(name => lowered.includes(name))) return;
       }
@@ -7145,7 +7169,12 @@
       void badge.offsetWidth;
       badge.classList.add("pop");
 
-      const toast = element("div", `toast kind-${kind}`, text);
+      const toast = element("div", `toast kind-${kind}`, kind === "suggestion" ? "" : text);
+      if (kind === "suggestion") {
+        const link = element("a", "", text);
+        link.href = "#best-parlay";
+        toast.append(link);
+      }
       const stack = toastStackElement;
       stack.append(toast);
       const dismissToast = () => {
@@ -7155,7 +7184,7 @@
       window.setTimeout(dismissToast, 8000);
       while (stack.children.length > 4) stack.firstChild.remove();
 
-      if ("Notification" in window && Notification.permission === "granted" &&
+      if (kind !== "suggestion" && "Notification" in window && Notification.permission === "granted" &&
           (force || !document.hasFocus())) {
         new Notification("WiselyBet", { body: text });
       }
@@ -7177,9 +7206,11 @@
       }
       list.replaceChildren(...notificationFeed.slice(0, 10).map(entry => {
         const item = element("li");
+        const text = element(entry.kind === "suggestion" ? "a" : "span", `kind-${entry.kind}`, entry.text);
+        if (entry.kind === "suggestion") text.href = "#best-parlay";
         item.append(
           element("time", "", entry.time.toLocaleTimeString()),
-          element("span", `kind-${entry.kind}`, entry.text)
+          text
         );
         return item;
       }));
@@ -11607,7 +11638,7 @@
     function syncSettingsForm() {
       document.querySelector("#set-muted").checked = settings.muted;
       document.querySelector("#set-volume").value = settings.volume;
-      for (const kind of ["court", "foul", "injury", "score"]) {
+      for (const kind of ["court", "foul", "injury", "score", "suggestion"]) {
         document.querySelector(`#set-alert-${kind}`).checked = settings.alerts[kind] !== false;
       }
       document.querySelector("#set-odds").value = settings.oddsFormat;
@@ -11652,7 +11683,7 @@
       });
       document.querySelector("#set-muted").addEventListener("change", e => changeSetting(() => { settings.muted = e.target.checked; }));
       document.querySelector("#set-volume").addEventListener("input", e => changeSetting(() => { settings.volume = Number(e.target.value); }));
-      for (const kind of ["court", "foul", "injury", "score"]) {
+      for (const kind of ["court", "foul", "injury", "score", "suggestion"]) {
         document.querySelector(`#set-alert-${kind}`).addEventListener("change", e => changeSetting(() => { settings.alerts[kind] = e.target.checked; }));
       }
       document.querySelector("#set-odds").addEventListener("change", e => changeSetting(() => { settings.oddsFormat = e.target.value; }, true));
@@ -11795,7 +11826,7 @@
         const sub = await currentSubscription();
         toggle.checked = Boolean(sub) && Notification.permission === "granted";
         testButton.hidden = !toggle.checked;
-        say(Notification.permission === "denied" ? "Alerts are blocked. Allow notifications for this site in your phone settings." : toggle.checked ? "On. You'll get target, close-to-target, final, court, foul and injury alerts, even when the app is closed." : "Off.");
+        say(Notification.permission === "denied" ? "Alerts are blocked. Allow notifications for this site in your phone settings." : toggle.checked ? "On. You'll get enabled live-pick and new parlay suggestion alerts, even when the app is closed." : "Off.");
       }
       toggle.addEventListener("change", async () => {
         const enabling = toggle.checked;

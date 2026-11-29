@@ -1,7 +1,8 @@
 import webpush from "web-push";
-import { breakDataKey, breakUntil, getSubscription, getUserData, listPushUsers, pushDataKey, updateUserData } from "./auth.mjs";
+import { breakDataKey, breakUntil, getSubscription, getUserData, listPushUsers, parlayAlertDataKey, pushDataKey, updateUserData } from "./auth.mjs";
 import soccerSupport from "./soccer.js";
 import footballSupport from "./football.js";
+import parlayAlerts from "./parlay-alerts.js";
 
 const publicKey = (process.env.VAPID_PUBLIC || "").replace(/\s+/g, "");
 const privateKey = (process.env.VAPID_PRIVATE || "").replace(/\s+/g, "");
@@ -132,6 +133,7 @@ function deriveStats(sport, stat, athlete) {
 
 const states = new Map();
 let running = false;
+let parlayRunning = false;
 const intervalMs = 30_000;
 
 function localDate(value, tz) {
@@ -247,11 +249,50 @@ export function trackerAlerts(tracker, previous, game, allowed = () => true) {
   return { next, messages };
 }
 
-async function checkUser({ userKey, data }, fetchGame) {
+async function checkParlaySuggestions({ userKey, data }, settings, userState, fetchParlay) {
+  if (settings.alerts?.suggestion === false || !settings.parlayBook) {
+    if (data[parlayAlertDataKey]) await updateUserData(userKey, { data: { [parlayAlertDataKey]: null } }, true);
+    userState.delete("parlay-check");
+    return;
+  }
+  const now = Date.now();
+  const selectionKey = value => JSON.stringify([value.parlayBook, value.parlaySports || value.parlaySport,
+    value.parlaySide, value.parlayGames, value.parlayStrategy, value.parlayLegs]);
+  const selection = selectionKey(settings);
+  const checked = userState.get("parlay-check");
+  if (checked?.selection === selection && now - checked.at < 60_000) return;
+  userState.set("parlay-check", { selection, at: now });
+  const result = await fetchParlay(settings);
+  if (!result) {
+    if (data[parlayAlertDataKey]) await updateUserData(userKey, { data: { [parlayAlertDataKey]: null } }, true);
+    return;
+  }
+  const previous = JSON.parse(data[parlayAlertDataKey] || "null");
+  const removed = JSON.parse(data["courtside.bpRemoved.v1"] || "{}");
+  if (!removed || typeof removed !== "object" || Array.isArray(removed)) throw new Error("Invalid removed parlay picks.");
+  const isRemoved = leg => removed[`${leg.eventId}|${String(leg.player || "").toLowerCase().replace(/[^a-z0-9]/g, "")}`] > now;
+  const next = parlayAlerts.check(previous, result, parlayAlerts.legTarget(settings), isRemoved, now);
+  if (!next) return;
+  if (next.message) {
+    // Odds can take time to load; honor an unsubscribe, changed selection or break made while waiting.
+    const current = await getUserData(userKey);
+    const currentSettings = JSON.parse(current["courtside.settings.v1"] || "{}");
+    const currentSubs = JSON.parse(current[pushDataKey] || "[]");
+    if (!Array.isArray(currentSubs)) throw new Error("Saved phone subscriptions are invalid.");
+    if (!currentSubs.length || currentSettings.alerts?.suggestion === false ||
+        selectionKey(currentSettings) !== selection || breakUntil(current[breakDataKey]) > Date.now() ||
+        current["courtside.bpRemoved.v1"] !== data["courtside.bpRemoved.v1"]) return;
+    if ((await getSubscription(userKey))?.status === "expired") return;
+    const sent = await deliver(userKey, currentSubs, { ...next.message, silent: Boolean(currentSettings.muted) });
+    if (!sent) throw new Error("The push service did not accept the new parlay alert.");
+  }
+  const saved = JSON.stringify(next.state);
+  if (saved !== data[parlayAlertDataKey]) await updateUserData(userKey, { data: { [parlayAlertDataKey]: saved } }, true);
+}
+
+async function checkUser({ userKey, data }, fetchGame, fetchParlay) {
   // No alerts while the user is taking a break.
   if (breakUntil(data[breakDataKey]) > Date.now()) return;
-  const userState = states.get(userKey) || new Map();
-  forgetFinishedPicks(userState);
   let subs, trackers, followed, settings, parlays;
   try {
     subs = JSON.parse(data[pushDataKey] || "[]");
@@ -259,19 +300,29 @@ async function checkUser({ userKey, data }, fetchGame) {
     parlays = JSON.parse(data["courtside.parlays.v1"] || "[]");
     followed = JSON.parse(data["courtside.followedPlayers.v1"] || "[]");
     settings = JSON.parse(data["courtside.settings.v1"] || "{}");
-  } catch { return; }
+  } catch (error) {
+    console.error("Push settings could not be read:", error.message);
+    return;
+  }
   if (!Array.isArray(subs) || !subs.length) return;
   const sub = await getSubscription(userKey);
   if (sub && sub.status === "expired") return;
+  const userState = states.get(userKey) || new Map();
+  forgetFinishedPicks(userState);
   const alerts = settings?.alerts || {};
   const allowed = kind => alerts[kind] !== false;
   const tz = subs[0].tz || "UTC";
+  states.set(userKey, userState);
+  if (fetchParlay) {
+    try { await checkParlaySuggestions({ userKey, data }, settings, userState, fetchParlay); }
+    catch (error) { console.error("Parlay push check failed:", error.message); }
+  }
+  if (!fetchGame) return;
   const live = list => (Array.isArray(list) ? list : []).filter(item => item && item.name && item.sport && item.home && item.away && inWindow(item));
   const activeTrackers = live(trackers).filter(item => !item.demo && Number(item.target) > 0 && item.stat);
   const activeFollowed = live(followed);
   if (!activeTrackers.length && !activeFollowed.length) return;
 
-  states.set(userKey, userState);
   const messages = [];
   const games = new Map();
   const gameFor = async entry => {
@@ -348,11 +399,27 @@ export function uniqueMessages(messages) {
   });
 }
 
-async function runChecks(fetchGame) {
+async function runParlayChecks(users, fetchParlay) {
+  if (parlayRunning || !fetchParlay) return;
+  parlayRunning = true;
+  try {
+    for (const user of users) {
+      try { await checkUser(user, null, fetchParlay); }
+      catch (error) { console.error("Parlay push check failed:", error.message); }
+    }
+  } finally {
+    parlayRunning = false;
+  }
+}
+
+async function runChecks(fetchGame, fetchParlay) {
   if (running) return;
   running = true;
   try {
-    for (const user of await listPushUsers()) {
+    const users = await listPushUsers();
+    // Odds requests must not hold up the existing live-score alert loop.
+    void runParlayChecks(users, fetchParlay).catch(error => console.error("Parlay push check failed:", error.message));
+    for (const user of users) {
       try { await checkUser(user, fetchGame); } catch (caught) { console.error("Push check failed:", caught.message); }
     }
   } catch (caught) {
@@ -362,7 +429,7 @@ async function runChecks(fetchGame) {
   }
 }
 
-export function startPushChecker(fetchGame) {
+export function startPushChecker(fetchGame, fetchParlay) {
   if (!pushEnabled) return;
-  setInterval(() => void runChecks(fetchGame), intervalMs).unref();
+  setInterval(() => void runChecks(fetchGame, fetchParlay), intervalMs).unref();
 }

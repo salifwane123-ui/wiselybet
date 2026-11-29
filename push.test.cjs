@@ -7,6 +7,8 @@ const { runInNewContext } = require("node:vm");
 const html = readFileSync(join(__dirname, "index.html"), "utf8");
 const clientSource = html.slice(html.indexOf("(function setupPush()"), html.indexOf("renderHistory();", html.indexOf("(function setupPush()")));
 const serverSource = readFileSync(join(__dirname, "push.mjs"), "utf8");
+const httpSource = readFileSync(join(__dirname, "server.mjs"), "utf8");
+const parlayAlerts = require("./parlay-alerts.js");
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const response = (data, ok = true) => ({ ok, status: ok ? 200 : 503, json: async () => data });
 
@@ -163,4 +165,206 @@ test("subscription storage errors propagate instead of looking like an unsubscri
   await assert.rejects(context.readList("tester"), /Database unavailable/);
   context.getUserData = async () => ({ push: "{}" });
   await assert.rejects(context.readList("tester"), /subscriptions are invalid/);
+});
+
+const alertNow = Date.parse("2026-11-29T20:00:00Z");
+const alertLeg = (player, extra = {}) => ({
+  player, eventId: `game-${player}`, market: "player_points", line: 20.5, side: "over",
+  price: 2, probability: 0.55, start: new Date(alertNow + 3600000).toISOString(), ...extra
+});
+const alertData = (legs = [], extra = {}) => ({
+  sport: "basketball_nba", book: "fanduel", side: "all", gameFilter: "upcoming", legs, alternates: [], ...extra
+});
+
+test("suggestion alerts require a new eligible ticket, not first load, odds updates, reordering or reappearance", () => {
+  const a = alertLeg("Alpha"), b = alertLeg("Bravo");
+  const check = (previous, data, removed = () => false) => parlayAlerts.check(previous, data, 2, removed, alertNow);
+  const initial = check(null, alertData());
+  assert.equal(initial.message, null);
+  assert.equal(check(null, alertData([a, b])).message, null, "existing suggestions seed the first visit");
+  assert.equal(check(initial.state, alertData([a, { ...b, price: 1.99 }])).message, null);
+  assert.equal(check(initial.state, alertData([a, { ...b, probability: 0.54999 }])).message, null);
+  const ready = check(initial.state, alertData([a, b]));
+  assert.equal(ready.message.tag, "wb-parlay-suggestions");
+  assert.equal(ready.message.url, "/#best-parlay");
+  assert.equal(check(ready.state, alertData([{ ...b, price: 2.2 }, { ...a, probability: 0.65 }])).message, null);
+  const absent = check(ready.state, alertData());
+  assert.equal(check(absent.state, alertData([a, b])).message, null);
+  assert.ok(check(ready.state, alertData([a, { ...b, line: 21.5 }])).message);
+  assert.equal(check(ready.state, alertData([a, b], { book: "draftkings" })).message, null);
+  assert.equal(check(ready.state, alertData([a, b], { stale: true })), null);
+  const replacement = alertData([a, b], { alternates: [alertLeg("Charlie")] });
+  assert.ok(check(ready.state, replacement, leg => leg.player === "Bravo").message);
+});
+
+test("in-app suggestion alerts persist seen picks, respect the toggle and use the cross-tab lock", async () => {
+  const storage = new Map();
+  const alerts = [];
+  let locks = 0;
+  const c = {
+    parlayAlerts, settings: { alerts: { suggestion: true } }, bestParlayState: { data: alertData() },
+    document: { hidden: false }, embedMode: false, parlayLegTarget: () => 2, isBestParlayRemoved: () => false,
+    navigator: { locks: { async request(name, callback) { locks++; return callback(); } } },
+    localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
+    pushNotification: (kind, text) => alerts.push({ kind, text })
+  };
+  const from = html.indexOf('    const bestParlayAlertStorageKey =');
+  const end = html.indexOf('    async function loadBestParlay(', from);
+  runInNewContext(html.slice(from, end), c);
+  await c.announceBestParlaySuggestions(c.bestParlayState.data);
+  c.bestParlayState.data = alertData([alertLeg("Alpha"), alertLeg("Bravo")]);
+  await c.announceBestParlaySuggestions(c.bestParlayState.data);
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0].kind, "suggestion");
+  assert.match(alerts[0].text, /New parlay suggestions/);
+  await c.announceBestParlaySuggestions(c.bestParlayState.data);
+  assert.equal(alerts.length, 1);
+  c.settings.alerts.suggestion = false;
+  await c.announceBestParlaySuggestions(c.bestParlayState.data);
+  assert.equal(storage.size, 0);
+  c.settings.alerts.suggestion = true;
+  await c.announceBestParlaySuggestions(c.bestParlayState.data);
+  assert.equal(alerts.length, 1, "reenabling seeds current suggestions without a burst");
+  assert.equal(locks, 5);
+});
+
+test("closed-app parlay checks run without tracked players, survive restarts and retry failed delivery", async () => {
+  let now = alertNow;
+  let result = alertData();
+  let fetches = 0;
+  let expired = false;
+  const accepted = [];
+  const errors = [];
+  const user = { userKey: "test", data: {
+    push: JSON.stringify([{ endpoint: "test" }]),
+    "courtside.settings.v1": JSON.stringify({ parlayBook: "fanduel", parlayStrategy: "standard", parlayLegs: 2, muted: true })
+  } };
+  const c = {
+    parlayAlerts, states: new Map(), forgetFinishedPicks() {},
+    breakUntil: value => Number(value) || 0, breakDataKey: "break", pushDataKey: "push", parlayAlertDataKey: "seen",
+    getSubscription: async () => expired ? { status: "expired" } : null,
+    getUserData: async () => user.data,
+    Date: class extends Date { static now() { return now; } },
+    updateUserData: async (key, body, internal) => { assert.equal(internal, true); Object.assign(user.data, body.data); },
+    deliver: async (key, subs, message) => { accepted.push(message); return 1; },
+    console: { error: (...args) => errors.push(args.join(" ")) }
+  };
+  const from = serverSource.indexOf("async function checkParlaySuggestions(");
+  const end = serverSource.indexOf("// The same pick can be in several parlays", from);
+  runInNewContext(serverSource.slice(from, end), c);
+  const check = () => c.checkUser(user, null, async settings => {
+    assert.equal(settings.parlayBook, "fanduel"); fetches++; return result;
+  });
+  await check();
+  assert.ok(user.data.seen);
+  result = alertData([alertLeg("Alpha"), alertLeg("Bravo")]);
+  await check();
+  assert.equal(fetches, 1, "unchanged selections are checked at most once a minute");
+  now += 60000;
+  await check();
+  assert.equal(accepted.length, 1);
+  assert.equal(accepted[0].silent, true);
+  c.states.clear();
+  await check();
+  assert.equal(accepted.length, 1, "server restart uses the saved baseline");
+  const beforeFailure = user.data.seen;
+  result = alertData([alertLeg("Alpha"), alertLeg("Charlie")]);
+  now += 60000;
+  c.deliver = async () => 0;
+  await check();
+  assert.equal(user.data.seen, beforeFailure);
+  assert.match(errors[0], /did not accept the new parlay alert/);
+  now += 60000;
+  c.deliver = async (key, subs, message) => { accepted.push(message); return 1; };
+  await check();
+  assert.equal(accepted.length, 2);
+  now += 60000;
+  result = alertData([alertLeg("Alpha"), alertLeg("Delta")]);
+  c.getUserData = async () => ({ ...user.data, push: "[]" });
+  await check();
+  assert.equal(accepted.length, 2, "unsubscribing during an odds request prevents delivery");
+  c.getUserData = async () => user.data;
+  const count = fetches;
+  expired = true;
+  now += 60000;
+  await check();
+  expired = false;
+  user.data.break = now + 60000;
+  await check();
+  assert.equal(fetches, count);
+  user.data.break = 0;
+  user.data["courtside.settings.v1"] = JSON.stringify({ parlayBook: "fanduel", alerts: { suggestion: false } });
+  await check();
+  assert.equal(fetches, count);
+  assert.equal(user.data.seen, null);
+});
+
+test("slow parlay odds checks do not block or overlap the live-score notification loop", async () => {
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  let liveChecks = 0, parlayChecks = 0;
+  const c = {
+    running: false, parlayRunning: false, listPushUsers: async () => [{ userKey: "test" }],
+    checkUser: async (user, game, parlay) => {
+      if (parlay) { parlayChecks++; await pending; }
+      else liveChecks++;
+    },
+    console
+  };
+  const from = serverSource.indexOf("async function runParlayChecks(");
+  runInNewContext(serverSource.slice(from, serverSource.indexOf("export function startPushChecker(", from)), c);
+  await c.runChecks(() => {}, () => {});
+  await c.runChecks(() => {}, () => {});
+  assert.equal(liveChecks, 2);
+  assert.equal(parlayChecks, 1);
+  release();
+  await settle();
+  assert.equal(c.parlayRunning, false);
+});
+
+test("background suggestions use the saved sportsbook, sports, game mode and strategy", async () => {
+  const calls = [];
+  const c = {
+    bestParlayMarkets: { basketball_nba: [], icehockey_nhl: [] }, parlayBooks: new Set(["fanduel"]),
+    bestParlayFor: async (...args) => { calls.push(args); return alertData(); },
+    bestParlayForAllSports: async (...args) => { calls.push(args); return alertData(); },
+    smartTicket: data => ({ ...data, smart: true })
+  };
+  const from = httpSource.indexOf("async function parlayForAlerts(");
+  runInNewContext(httpSource.slice(from, httpSource.indexOf("const rateWindowMs", from)), c);
+  const settings = { parlayBook: "fanduel", parlaySports: ["icehockey_nhl"], parlaySide: "under", parlayGames: "upcoming", parlayStrategy: "standard" };
+  await c.parlayForAlerts(settings);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), ["icehockey_nhl", "fanduel", true,
+    { sideFilter: "under", rankBy: "live-performance", gameFilter: "upcoming", smart: false }]);
+  assert.equal((await c.parlayForAlerts({ parlayBook: "fanduel" })).smart, true);
+  assert.equal(calls[1][5], "live");
+  assert.deepEqual(Array.from(calls[1][4]), ["basketball_nba", "icehockey_nhl"]);
+  assert.equal(await c.parlayForAlerts({ ...settings, parlaySports: [] }), null);
+  assert.equal(await c.parlayForAlerts({ ...settings, parlayBook: "" }), null);
+  assert.equal(calls.length, 2);
+});
+
+test("suggestion push displays a notification and opens Best parlay in existing or closed windows", async () => {
+  const events = {}, shown = [], opened = [];
+  let pending, windows = [];
+  const c = { self: {
+    addEventListener: (kind, handler) => { events[kind] = handler; },
+    registration: { showNotification: async (title, options) => { shown.push({ title, options }); } },
+    clients: { matchAll: async () => windows, openWindow: async url => opened.push(url) }
+  } };
+  const source = /const serviceWorker = `([\s\S]*?)`;/m.exec(httpSource)[1];
+  runInNewContext(source, c);
+  const data = { title: "New parlay suggestions", body: "Two picks", tag: "wb-parlay-suggestions", url: "/#best-parlay", silent: true };
+  events.push({ data: { json: () => data }, waitUntil: work => { pending = work; } });
+  await pending;
+  assert.equal(shown[0].options.silent, true);
+  const click = () => events.notificationclick({ notification: { close() {}, data: shown[0].options.data }, waitUntil: work => { pending = work; } });
+  click();
+  await pending;
+  assert.deepEqual(opened, ["/#best-parlay"]);
+  let focused = false;
+  windows = [{ focus() {}, navigate: async url => { assert.equal(url, "/#best-parlay"); return { focus: () => { focused = true; } }; } }];
+  click();
+  await pending;
+  assert.equal(focused, true);
 });

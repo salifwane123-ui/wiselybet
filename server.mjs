@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { deleteAccount, displayName, firebaseEnabled, firebaseSignIn, firebaseWebConfig, getSessionUser, getSubscription, getUserData, logIn, logOut, pushDataKey, queueEmail, reportActive, signUp, subscribe, updateUserData } from "./auth.mjs";
+import { deleteAccount, displayName, firebaseEnabled, firebaseSignIn, firebaseWebConfig, getSessionUser, getSubscription, getUserData, logIn, logOut, parlayAlertDataKey, pushDataKey, queueEmail, reportActive, signUp, subscribe, updateUserData } from "./auth.mjs";
 import { randomBytes } from "node:crypto";
 import { addSubscription, removeSubscription, sendTest, startPushChecker, vapidPublicKey, pushEnabled } from "./push.mjs";
 import { bestParlayMarkets, buildBestParlay, combineBestParlays, injuredPlayers, nbaRotationEvents, nflGameContext, parlayBooks, parlayRules, propsTtlMs, selectSlate, smartTicket } from "./best-parlay.mjs";
@@ -997,6 +997,21 @@ async function bestParlayForAllSports(book, premium, sideFilter = "all", rankBy 
   }
 }
 
+async function parlayForAlerts(settings) {
+  const available = Object.keys(bestParlayMarkets);
+  const sports = Array.isArray(settings.parlaySports) ? available.filter(sport => settings.parlaySports.includes(sport))
+    : available.includes(settings.parlaySport) ? [settings.parlaySport] : available;
+  const book = settings.parlayBook;
+  if (!parlayBooks.has(book) || !sports.length) return null;
+  const sideFilter = ["all", "over", "under"].includes(settings.parlaySide) ? settings.parlaySide : "all";
+  const gameFilter = ["live", "upcoming", "both"].includes(settings.parlayGames) ? settings.parlayGames : "live";
+  const smart = settings.parlayStrategy !== "standard";
+  const result = sports.length === 1
+    ? await bestParlayFor(sports[0], book, true, { sideFilter, rankBy: "live-performance", gameFilter, smart })
+    : await bestParlayForAllSports(book, true, sideFilter, "live-performance", sports, gameFilter, smart);
+  return smart ? smartTicket(result) : result;
+}
+
 const rateWindowMs = 60_000;
 const rateLimit = 240;
 const rateBuckets = new Map();
@@ -1072,14 +1087,19 @@ self.addEventListener("push", event => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch (error) { data = { body: event.data && event.data.text() }; }
   event.waitUntil(self.registration.showNotification(data.title || "WiselyBet", {
-    body: data.body || "", tag: data.tag, icon: "/icon-192.png", badge: "/icon-192.png", data: { url: data.url || "/" }, renotify: Boolean(data.tag)
+    body: data.body || "", tag: data.tag, icon: "/icon-192.png", badge: "/icon-192.png", data: { url: data.url || "/" }, renotify: Boolean(data.tag), silent: Boolean(data.silent)
   }));
 });
 self.addEventListener("notificationclick", event => {
   event.notification.close();
   const target = (event.notification.data && event.notification.data.url) || "/";
   event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
-    for (const client of list) if ("focus" in client) return client.focus();
+    for (const client of list) if ("focus" in client) {
+      if (target === "/#best-parlay" && "navigate" in client) {
+        return client.navigate(target).then(page => page ? page.focus() : self.clients.openWindow(target));
+      }
+      return client.focus();
+    }
     return self.clients.openWindow(target);
   }));
 });
@@ -1399,6 +1419,7 @@ const server = createServer(async (request, response) => {
     if (url.pathname === "/sw.js") return sendStatic(response, "text/javascript; charset=utf-8", serviceWorker);
     if (url.pathname === "/soccer.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "soccer.js")));
     if (url.pathname === "/football.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "football.js")));
+    if (url.pathname === "/parlay-alerts.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "parlay-alerts.js")));
     if (url.pathname === "/player-search.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "player-search.js")));
     if (url.pathname === "/healthz") return sendStatic(response, "text/plain", "ok");
     if (url.pathname === "/api/expert-picks") return await sendJson(response, 200, await readExpertFeed());
@@ -1447,6 +1468,7 @@ const server = createServer(async (request, response) => {
       try {
         data = { ...(await getUserData(userKey)) };
         delete data[pushDataKey];
+        delete data[parlayAlertDataKey];
       } catch (caught) {
         console.error("Could not load account data:", caught.message);
         return await sendJson(response, 503, { error: "Account data is temporarily unavailable. Please try again." });
@@ -1923,7 +1945,7 @@ server.listen(port, host, () => {
     const reply = await fetch(`http://127.0.0.1:${port}/api/live-game?${params}`, { headers: { "x-wb-internal": internalToken } });
     if (!reply.ok) throw new Error(`live-game ${reply.status}`);
     return reply.json();
-  });
+  }, parlayForAlerts);
 });
 
 // Render stops the old instance with SIGTERM on every deploy: finish the requests in flight, then exit.

@@ -147,7 +147,7 @@ test("Firestore saves merge against the transaction snapshot and replace the dat
   const authSource = readFileSync(join(__dirname, "auth.mjs"), "utf8");
   const start = authSource.indexOf("export async function updateUserData(");
   const end = authSource.indexOf("// Writes the email", start);
-  let saved = { data: { [trackerKey]: "[]", "courtside.push.v1": '["phone"]' } };
+  let saved = { data: { [trackerKey]: "[]", "courtside.push.v1": '["phone"]', "courtside.parlayAlerts.v1": '{"seen":{}}' } };
   let writes = Promise.resolve();
   const mergeFields = [];
   const reference = {};
@@ -170,7 +170,7 @@ test("Firestore saves merge against the transaction snapshot and replace the dat
   };
   const context = {
     firebaseEnabled: true, firebase: async () => ({ db }), firebaseNames: new Map(),
-    pushDataKey: "courtside.push.v1", maxDataBytes: 1_000_000, Buffer,
+    pushDataKey: "courtside.push.v1", parlayAlertDataKey: "courtside.parlayAlerts.v1", maxDataBytes: 1_000_000, Buffer,
     deletedUsers: new Set(), breakDataKey: "courtside.break.v1", breakUntil: () => 0, maxBreakMs: 31 * 86_400_000,
     httpError: (status, message) => Object.assign(new Error(message), { status })
   };
@@ -182,9 +182,10 @@ test("Firestore saves merge against the transaction snapshot and replace the dat
   assert.equal(saved.data[trackerKey], '[{"name":"Pick"}]');
   assert.equal(saved.data[parlayKey], '[{"id":"parlay"}]');
   assert.equal(saved.data["courtside.push.v1"], '["phone"]');
-  await context.updateUserData("tester", { data: { [parlayKey]: null, "courtside.push.v1": null } });
+  await context.updateUserData("tester", { data: { [parlayKey]: null, "courtside.push.v1": null, "courtside.parlayAlerts.v1": null } });
   assert.equal(saved.data[parlayKey], undefined);
   assert.equal(saved.data["courtside.push.v1"], '["phone"]');
+  assert.equal(saved.data["courtside.parlayAlerts.v1"], '{"seen":{}}');
   assert.ok(mergeFields.every(fields => fields.includes("data")));
   assert.equal(saved.trackedPlayers[0].name, "Pick");
   assert.equal(saved.parlays.length, 0);

@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { runInNewContext } = require("node:vm");
 const soccerSupport = require("./soccer.js");
+const parlayAlerts = require("./parlay-alerts.js");
 const html = readFileSync("index.html", "utf8");
 const server = readFileSync("server.mjs", "utf8");
 const slice = (text, start, end) => {
@@ -59,7 +60,7 @@ test("explicit game filters use only the chosen slate and Both merges live with 
 });
 
 test("game preference defaults to Live and changes the request while invalidating old data", async () => {
-  const c = { settings: {} };
+  const c = { settings: {}, parlayAlerts, announceBestParlaySuggestions: async () => {} };
   runInNewContext(slice(html, "    function bestParlayGames(", "    function bestParlayBook("), c);
   assert.equal(c.bestParlayGames(), "live");
   c.settings.parlayGames = "both";
@@ -79,10 +80,10 @@ test("game preference defaults to Live and changes the request while invalidatin
 });
 
 test("client selected game mode gates all legs and replacements and pauses below two", () => {
-  const c = { parlayLegTarget: () => 8, bestParlayPool: data => [...data.legs, ...(data.alternates || [])],
+  const c = { parlayAlerts, parlayLegTarget: () => 8, bestParlayPool: data => [...data.legs, ...(data.alternates || [])],
     isBestParlayRemoved: () => false, liveLegRead: leg => leg.read };
   runInNewContext(pickEstimateCode + slice(html, "    function bestParlayLegsFor(", "    function bestParlayOutcomeText("), c);
-  const legs = [{ live: true, price: 2, probability: 0.6, read: {} }, { live: false, price: 2.1, probability: 0.6 }, { live: true, price: 2, probability: 0.6 }];
+  const legs = [{ live: true, price: 2, probability: 0.6, read: { clock: "Q2" } }, { live: false, price: 2.1, probability: 0.6 }, { live: true, price: 2, probability: 0.6 }];
   assert.equal(c.bestParlayLegsFor({ gameFilter: "both", rankBy: "mixed-performance", legs }).legs.length, 2);
   assert.equal(c.bestParlayLegsFor({ gameFilter: "live", rankBy: "live-performance", legs }).legs.length, 0);
   assert.equal(c.bestParlayLegsFor({ gameFilter: "upcoming", rankBy: "pregame-probability", legs, alternates: [{ live: false, price: 2, probability: 0.55 }] }).legs.length, 2);
@@ -196,7 +197,7 @@ test("multiple checked sports reach the API as the exact selected subset", async
   const { context: c } = setup({ parlaySports: ["icehockey_nhl", "basketball_nba"] });
   const paths = [];
   Object.assign(c, { bestParlayElement: {}, embedMode: false, bestParlayState: { request: 0 },
-    bestParlaySide: () => "under", bestParlayBook: () => "fanduel", renderBestParlay() {},
+    bestParlaySide: () => "under", bestParlayBook: () => "fanduel", renderBestParlay() {}, announceBestParlaySuggestions: async () => {},
     getJson: async path => { paths.push(path); return { legs: [], sport: "basketball_nba,icehockey_nhl" }; } });
   runInNewContext(slice(html, "    async function loadBestParlay(", "    function refreshBestParlayIfOld("), c);
   await c.loadBestParlay();
@@ -366,7 +367,7 @@ test("cross-sport pre-game picks fill in whenever the selected sports' live pick
 });
 
 test("client shows pre-game fallback legs without a live read and explains an empty fallback", () => {
-  const c = { parlayLegTarget: () => 8, bestParlayPool: data => data.legs, isBestParlayRemoved: leg => leg.removed,
+  const c = { parlayAlerts, parlayLegTarget: () => 8, bestParlayPool: data => data.legs, isBestParlayRemoved: leg => leg.removed,
     liveLegRead: leg => leg.read };
   runInNewContext(pickEstimateCode + slice(html, "    function bestParlayLegsFor(", "    function bestParlayOutcomeText("), c);
   const leg = { live: false, price: 2, probability: 0.7 };
@@ -382,7 +383,7 @@ test("client shows pre-game fallback legs without a live read and explains an em
 });
 
 test("client pauses a live-positive parlay below two eligible legs, including after a player is removed", () => {
-  const c = { parlayLegTarget: () => 8, bestParlayPool: data => data.legs, isBestParlayRemoved: leg => leg.removed,
+  const c = { parlayAlerts, parlayLegTarget: () => 8, bestParlayPool: data => data.legs, isBestParlayRemoved: leg => leg.removed,
     liveLegRead: leg => leg.read };
   runInNewContext(pickEstimateCode + slice(html, "    function bestParlayLegsFor(", "    function bestParlayOutcomeText("), c);
   const leg = { live: true, price: 2, probability: 0.55, read: { clock: "Q2" } };
@@ -490,7 +491,7 @@ test("a failed refresh clears previous live suggestions", async () => {
 });
 
 test("live-performance client filters picks and replacements by positive odds and the displayed 55% estimate", () => {
-  const c = { parlayLegTarget: () => 2, bestParlayPool: data => [...data.legs, ...(data.alternates || [])], isBestParlayRemoved: leg => leg.removed,
+  const c = { parlayAlerts, parlayLegTarget: () => 2, bestParlayPool: data => [...data.legs, ...(data.alternates || [])], isBestParlayRemoved: leg => leg.removed,
     liveLegRead: leg => leg.read };
   runInNewContext(pickEstimateCode + slice(html, "    function bestParlayLegsFor(", "    function bestParlayOutcomeText("), c);
   const leg = { live: true, price: 2, probability: 0.5, estimatedHitProbability: 0.55, read: { clock: "Q2" } };
