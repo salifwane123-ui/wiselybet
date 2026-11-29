@@ -23,7 +23,8 @@ const code = [
   slice("    function chooseBookLine(", "    const bookPropsCache"),
   slice("    const suggestionId = suggest =>", "    // Unanswered suggestions expire"),
   slice("    // A parlay wins only if every leg hits", "    // Applause:"),
-  slice("    function replacementFactor(snapshot) {", "    // Always-on performance read"),
+  slice("    function replacementFactor(snapshot) {", "    function trackerInsight(tracker, snapshot) {"),
+  slice("    function trackerInsight(tracker, snapshot) {", "    // Always-on performance read"),
   slice("    // Over keys keep their original shape", "    function syncTrackButtons"),
   slice("    // Adds a pick to a parlay, or as a single pick", "    const historyKey = "),
   slice("    const historyKey = ", "    function historyRecord()"),
@@ -70,7 +71,7 @@ const context = {
   playCashSound: function cash() {},
   playScoreSound: function score() {},
   pollTrackers: async () => {},
-  trackerStats: { PTS: { label: "Points", short: "PTS" }, REB: { label: "Rebounds", short: "REB" } },
+  trackerStats: { PTS: { label: "Points", short: "PTS" }, REB: { label: "Rebounds", short: "REB" }, AST: { label: "Assists", short: "AST" }, H: { label: "Hits", short: "H" } },
   isFootballSport: sport => sport === "americanfootball_nfl" || sport === "americanfootball_ncaaf",
   marketToTrackerStatBySport: { basketball_nba: { player_points: "PTS", player_rebounds: "REB", player_assists: "AST" } },
   sportsbookTitle: key => ({ draftkings: "DraftKings", fanduel: "FanDuel" })[key] || key,
@@ -83,6 +84,7 @@ const context = {
 };
 const page = runInNewContext(`${code}
 ({ trackerSide, isUnderPick, pickGoal, pickScore, pickOutcome, chooseBookLine, parlayStatus, trackerKey, underProjection, underChance, underRead,
+   trackerInsight, trackerMonitorCounts,
    pickIdentity, pickSlot, pickCopyIn, addTracker, placeTrackedPick, deleteParlay, recordHistory, readHistory, goalReachedNames, firstAnnouncement,
    playOnce, bestParlayPicks, trackBestParlayPicks, addBestParlayToTracker, parlayWinOdds, bestParlayLegsFor, bestParlayPlayerKey, rememberBestParlayRemoved,
    forgetBestParlayRemoved, syncBestParlayRemoved, trackerClock, suggestionsSettled, bookSuggestionPending, removalSuggestionPending,
@@ -558,6 +560,77 @@ test("each pick shows its game clock, the final or when the game starts", () => 
   const later = clockFor(at(3 * 24 * 60), { state: "pre" });
   assert.equal(later.tone, "pre");
   assert.ok(later.text.endsWith(` · ${time(3 * 24 * 60)}`) && !later.text.includes(" in "), later.text);
+});
+
+test("live tracker context is specific to the pick and the current game signals", () => {
+  const snapshot = live({ current: 12, remaining: 20, minutes: 20 });
+  const overNote = page.trackerInsight(over, snapshot);
+  const underNote = page.trackerInsight(under, snapshot);
+
+  assert.notEqual(overNote.text, underNote.text);
+  assert.match(overNote.text, /13 more PTS needed to reach 25\. 20:00 of game time left/);
+  assert.match(underNote.text, /Room for 12 more PTS; reaching 25 would cross the Under 24\.5 line/);
+  assert.equal(page.trackerInsight(under, live({ current: 24 })).text.includes("Room for 0 more PTS"), true);
+  assert.equal(page.trackerInsight(under, live({ current: 25 })).title, "Threshold missed");
+  assert.match(page.trackerInsight({ ...over, stat: "REB" }, snapshot).watch, /rebound|boards/);
+  assert.match(page.trackerInsight({ ...over, stat: "AST" }, snapshot).watch, /assists|playmaking/);
+  assert.deepEqual(plain(page.trackerInsight(over, snapshot)), plain(overNote), "unchanged data should not rotate the note");
+  const firstPlayer = { ...over, name: "Player A" };
+  const secondPlayer = { ...over, name: "Player B" };
+  assert.notEqual(page.trackerInsight(firstPlayer, snapshot).watch, page.trackerInsight(secondPlayer, snapshot).watch);
+  assert.deepEqual(plain(page.trackerInsight({ ...firstPlayer, key: "copy", parlay: "another" }, snapshot)), plain(page.trackerInsight(firstPlayer, snapshot)));
+
+  const contextNote = page.trackerInsight(
+    { ...over, target: 30 },
+    live({
+      current: 12,
+      remaining: 8,
+      onCourt: false,
+      fouls: 4,
+      injury: { status: "Questionable" },
+      replacements: ["Bench Guard"]
+    })
+  );
+  assert.equal(contextNote.title, "Availability watch");
+  assert.match(contextNote.text, /Questionable/);
+  assert.equal(page.trackerInsight(over, live({ fouls: 4 })).title, "Foul pressure");
+  const bench = page.trackerInsight(over, live({ onCourt: false, replacements: ["Bench Guard"] }));
+  assert.equal(bench.title, "Rotation watch");
+  assert.match(bench.watch, /Bench Guard/);
+});
+
+test("analysis notes distinguish missing data, sport context and final results", () => {
+  assert.equal(page.trackerInsight(over, live({ error: "Feed timed out" })).title, "Feed interrupted");
+  assert.match(page.trackerInsight(over, live({ error: "Feed timed out" })).text, /Feed timed out/);
+  assert.equal(page.trackerInsight(over, { state: "" }).title, "Awaiting a box score");
+  assert.equal(page.trackerInsight(over, { state: "pre" }).title, "Before the start");
+  assert.equal(page.trackerInsight(over, live({ current: null })).title, "Stat unavailable");
+  assert.equal(page.trackerInsight(under, live({ state: "post", found: false })).title, "Participation unconfirmed");
+  assert.match(page.trackerInsight(over, live({ state: "post", current: 28 })).text, /at the final/);
+  assert.match(page.trackerInsight(over, live({ remaining: undefined })).text, /needed to reach \d+\. Remaining game time is unconfirmed\./);
+  const baseball = page.trackerInsight({ ...over, sport: "baseball_mlb", stat: "H", target: 3 }, live({ current: 1, remaining: 4 }));
+  assert.match(baseball.text, /4 innings left/);
+  assert.match(baseball.watch, /plate appearances/);
+  const football = page.trackerInsight({ ...over, sport: "americanfootball_nfl" }, live({ fouls: 4, onCourt: false }));
+  assert.notEqual(football.title, "Foul pressure");
+  assert.notEqual(football.title, "Rotation watch");
+  const soccer = page.trackerInsight({ ...over, sport: "soccer_epl" }, live());
+  assert.match(soccer.watch, /regulation-time events/);
+});
+
+test("monitor counts follow the visible picks and separate outcomes from pending feeds", () => {
+  const picks = ["live", "waiting", "won", "lost", "void", "stale"].map(key => ({ ...under, key }));
+  trackerSnapshots.clear();
+  trackerSnapshots.set("live", live());
+  trackerSnapshots.set("waiting", { state: "pre", current: 0 });
+  trackerSnapshots.set("won", live({ state: "post", current: 20 }));
+  trackerSnapshots.set("lost", live({ current: 25 }));
+  trackerSnapshots.set("void", live({ state: "post", found: false, current: 0 }));
+  trackerSnapshots.set("stale", live({ state: "post", current: 20, error: "Feed timed out" }));
+  assert.deepEqual(plain(page.trackerMonitorCounts(picks)), { live: 1, waiting: 2, won: 1, lost: 1, void: 1 });
+  assert.deepEqual(plain(page.trackerMonitorCounts(picks.slice(0, 2))), { live: 1, waiting: 1, won: 0, lost: 0, void: 0 });
+  assert.deepEqual(plain(page.trackerMonitorCounts([])), { live: 0, waiting: 0, won: 0, lost: 0, void: 0 });
+  trackerSnapshots.clear();
 });
 
 test("goals and scores read as Over or Under", () => {

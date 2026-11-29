@@ -1355,7 +1355,7 @@
     html.embed body > :not(#tracker-dock):not(#bell-wrap):not(#simulate-alert):not(#toast-stack):not(script) { display: none !important; }
     html.embed #tracker-dock { right: 24px; bottom: 24px; width: min(600px, calc(100vw - 48px)); }
     html.embed #bell-wrap { position: fixed; top: 17px; right: 25px; z-index: 90; }
-    html.embed #tracker-panel { max-height: 440px; }
+    html.embed #tracker-panel { max-height: min(440px, calc(100dvh - 132px)); }
     html.embed .tracker-window-grid { grid-template-columns: minmax(0, 1fr); }
     html.embed .tracker-window { max-height: 320px; }
     #tracker-panel[hidden] { display: none; }
@@ -2666,8 +2666,6 @@
     /* Broadcast styling shares the existing tracker state, layout and settlement logic. */
     #tracker-dock { --monitor-surface: #101b24; --monitor-raised: #192832; --monitor-border: #344752; --monitor-text: #edf3f6; --monitor-muted: #a6b7c1; }
     #tracker-panel { padding: 10px; border-color: var(--monitor-border); border-radius: 18px; background: var(--monitor-surface); box-shadow: 0 18px 60px #0007, inset 0 1px #ffffff0d; }
-    .tracker-broadcast-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding: 4px 4px 12px; color: var(--monitor-muted); font-size: .64rem; }
-    .tracker-broadcast-heading strong { color: var(--monitor-text); font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; }
     #tracker-panel .tracker-window { --window-pad: 10px; --window-tint: transparent; --window-base: var(--monitor-surface); padding: var(--window-pad); border: 1px solid var(--monitor-border); border-top: 3px solid #93af69; border-radius: 12px; background: var(--monitor-surface); }
     #tracker-panel .tracker-window.tone-hype { border-top-color: #3ddc84; }
     #tracker-panel .tracker-window.tone-bad { border-top-color: #ee7777; }
@@ -2712,7 +2710,7 @@
     html[data-theme="light"] #tracker-panel .tracker-card.level-close { --pick-accent: #9a710d; }
     html[data-theme="light"] #tracker-panel .tracker-card.level-far { --pick-accent: #bd4545; }
     html[data-theme="light"] #tracker-panel .tracker-bar { background: #263d2614; }
-    html[data-theme="light"] .tracker-window-summary .tracker-dot-badge { color: #3d6208; }
+    html[data-theme="light"] .tracker-window-summary .tracker-dot-badge { background: var(--monitor-raised); color: #3d6208; }
     html[data-theme="light"] #tracker-dock #tracker-toggle { background: #f8faf5 !important; border-color: #bacab0 !important; box-shadow: 0 8px 30px #283a1620; }
     html[data-theme="light"] #tracker-dock #tracker-toggle:hover { background: #edf3e5 !important; }
     @media (max-width: 560px) {
@@ -2723,6 +2721,106 @@
     @media (prefers-reduced-motion: reduce) {
       #tracker-panel .tracker-bar span, #tracker-panel .tracker-card { transition: none; }
       #tracker-panel .tracker-card.bumped .tracker-current, #tracker-panel .tracker-court-dot { animation: none; }
+    }
+    /* Tracking desk: layered after the broadcast base so its panel, cards and analysis notes take precedence. */
+    #tracker-toggle {
+      min-height: 50px; padding: 8px 14px; border: 1px solid rgba(201,239,91,.38) !important;
+      border-radius: 15px; background: linear-gradient(135deg, rgba(24,36,37,.98), rgba(12,21,28,.98)) !important;
+      color: #eff5e5 !important; box-shadow: 0 12px 32px rgba(0,0,0,.38), inset 0 1px rgba(255,255,255,.07);
+      backdrop-filter: blur(16px); transition: transform .2s ease, box-shadow .25s ease, border-color .25s ease;
+    }
+    #tracker-toggle:hover { transform: translateY(-2px); border-color: rgba(201,239,91,.7) !important; box-shadow: 0 16px 36px rgba(0,0,0,.46), 0 0 22px rgba(201,239,91,.1); }
+    #tracker-toggle:active { transform: translateY(0) scale(.99); }
+    #tracker-toggle > span:first-child { display: flex; align-items: center; gap: 9px; font-size: .79rem; font-weight: 850; letter-spacing: .015em; }
+    #tracker-toggle > span:first-child::before {
+      width: 9px; height: 9px; border: 2px solid rgba(201,239,91,.28); border-radius: 50%;
+      background: #c9ef5b; box-shadow: 0 0 12px rgba(201,239,91,.72); content: "";
+      animation: tracker-status-glow 2.4s ease-in-out infinite;
+    }
+    @keyframes tracker-status-glow { 50% { box-shadow: 0 0 4px rgba(201,239,91,.32); } }
+    #tracker-arrow { flex: 0 0 auto; display: grid; width: 25px; height: 25px; place-items: center; border: 1px solid rgba(201,239,91,.2); border-radius: 8px; background: rgba(201,239,91,.08); color: #c9ef5b; font-size: .68rem; transition: transform .25s ease, background .25s ease; }
+    #tracker-panel {
+      max-height: min(76vh, 840px); padding: 14px; border: 1px solid rgba(151,177,170,.22);
+      border-radius: 20px; background: linear-gradient(145deg, rgba(20,30,34,.98), rgba(10,17,23,.98));
+      box-shadow: 0 22px 64px rgba(0,0,0,.5), inset 0 1px rgba(255,255,255,.045); backdrop-filter: blur(18px);
+    }
+    html.embed #tracker-panel { max-height: min(440px, calc(100dvh - 132px)); }
+    .tracker-monitor-head { display: grid; gap: 12px; margin: 0 0 14px; padding: 2px 2px 14px; border-bottom: 1px solid rgba(201,239,91,.13); }
+    .tracker-monitor-intro { min-width: 0; }
+    .tracker-monitor-kicker { margin: 0 0 4px; color: #c9ef5b; font-size: .58rem; font-weight: 900; letter-spacing: .14em; }
+    .tracker-monitor-intro h2 { margin: 0; color: #f1f5ef; font-size: 1.02rem; font-weight: 850; letter-spacing: -.025em; }
+    .tracker-monitor-copy { margin: 4px 0 0; color: #9caaa8; font-size: .66rem; line-height: 1.4; }
+    .tracker-monitor-stats { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px; }
+    .tracker-monitor-stat { display: grid; min-width: 0; gap: 5px; padding: 9px 5px; border: 1px solid rgba(255,255,255,.07); border-radius: 10px; background: rgba(255,255,255,.035); text-align: center; }
+    .tracker-monitor-stat strong { color: #e8eee8; font-size: 1.05rem; font-variant-numeric: tabular-nums; line-height: 1; }
+    .tracker-monitor-stat span { color: #aebbb9; font-size: .61rem; font-weight: 750; }
+    .tracker-monitor-stat.is-won strong { color: #71dfa2; }
+    .tracker-monitor-stat.is-live strong { color: #f0cb68; }
+    .tracker-monitor-stat.is-lost strong { color: #ff8880; }
+    .tracker-monitor-stat.is-waiting strong, .tracker-monitor-stat.is-void strong { color: #aab8ca; }
+    .tracker-window-grid { gap: 10px; }
+    .tracker-window-grid.is-masonry { margin-bottom: -10px; }
+    .tracker-window { border-color: rgba(201,239,91,.2); border-radius: 15px; background: linear-gradient(145deg, rgba(201,239,91,.045), rgba(255,255,255,.018)); box-shadow: 0 8px 24px rgba(0,0,0,.16); transition: border-color .22s ease, box-shadow .22s ease, transform .22s ease; }
+    .tracker-window:hover { border-color: rgba(201,239,91,.42); box-shadow: 0 12px 28px rgba(0,0,0,.24); }
+    .tracker-window-summary { min-height: 38px; border-radius: 9px; }
+    .tracker-window-summary:focus-visible, #tracker-toggle:focus-visible { outline: 2px solid #c9ef5b; outline-offset: 3px; }
+    .tracker-parlay { border-radius: 15px; }
+    #tracker-panel .tracker-card { margin-bottom: 10px; padding: 12px; border-radius: 12px; border-color: rgba(151,177,170,.22); border-left: 3px solid #728295; background: linear-gradient(135deg, #1b2834, #111b25); box-shadow: none; animation: none; }
+    #tracker-panel .tracker-card.level-hit { border-left-color: #71dfa2; }
+    #tracker-panel .tracker-card.level-close { border-left-color: #f0cb68; }
+    #tracker-panel .tracker-card.level-far { border-left-color: #ff8880; }
+    #tracker-panel .tracker-card-head { margin: -12px -12px 10px; padding: 10px 12px; }
+    #tracker-panel .tracker-current { font-size: 1.8rem; }
+    #tracker-panel .tracker-score { gap: 6px; margin-bottom: 8px; }
+    .tracker-progress-label { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 5px; color: #aebbb9; font-size: .64rem; }
+    #tracker-panel .tracker-mini { flex-wrap: wrap; gap: 6px 12px; margin: 10px 0; font-size: .64rem; }
+    #tracker-panel .tracker-bar span::before { animation: none; opacity: .35; }
+    #tracker-panel .tracker-bar span::after { animation-duration: 4s; }
+    #tracker-panel .tracker-card.level-hit .tracker-bar span { animation: none; box-shadow: none; }
+    #tracker-panel .tracker-card.is-settled .tracker-bar span::after { animation: none; display: none; }
+    #tracker-panel .tracker-window-enter .tracker-card { animation: tracker-card-arrive .45s ease-out both; animation-delay: var(--tracker-enter-delay, 0ms); }
+    @keyframes tracker-card-arrive { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+    .tracker-card-head { background: linear-gradient(100deg, rgba(255,255,255,.055), rgba(255,255,255,.018)); }
+    .tracker-insight { display: grid; gap: 6px; margin: 10px 0 0; padding: 10px 12px; border: 1px solid rgba(145,161,179,.18); border-radius: 10px; background: rgba(6,13,19,.34); }
+    .tracker-insight-label { color: #c9ef5b; font-size: .57rem; font-weight: 900; letter-spacing: .12em; }
+    .tracker-insight strong { color: #eff5e5; font-size: .88rem; }
+    .tracker-insight p { margin: 0; color: #c6d4cf; font-size: max(.8rem, 12px); line-height: 1.55; overflow-wrap: anywhere; }
+    .tracker-insight .tracker-insight-watch { padding-top: 6px; border-top: 1px solid rgba(145,161,179,.15); color: #9fb9c7; }
+    .tracker-insight.is-updated { animation: tracker-insight-update .65s ease-out; }
+    @keyframes tracker-insight-update { from { border-color: #c9ef5b; background: rgba(201,239,91,.12); } }
+    details.tracker-recap summary { cursor: pointer; font-size: .73rem; font-weight: 800; }
+    html[data-theme="light"] #tracker-toggle { border-color: rgba(77,122,11,.42) !important; background: linear-gradient(135deg, rgba(255,255,255,.99), rgba(244,249,234,.98)) !important; color: #1b2418 !important; box-shadow: 0 12px 30px rgba(40,58,22,.2), inset 0 1px #fff; }
+    html[data-theme="light"] #tracker-toggle > span:first-child::before { border-color: rgba(77,122,11,.2); background: #5c9010; box-shadow: 0 0 10px rgba(77,122,11,.35); }
+    html[data-theme="light"] #tracker-arrow { border-color: rgba(77,122,11,.18); background: rgba(77,122,11,.07); color: #3d6208; }
+    html[data-theme="light"] #tracker-panel { border-color: rgba(77,122,11,.25); background: linear-gradient(145deg, rgba(255,255,255,.99), rgba(246,250,239,.99)); box-shadow: 0 22px 55px rgba(40,58,22,.2), inset 0 1px #fff; }
+    html[data-theme="light"] .tracker-monitor-intro h2 { color: #1b2418; }
+    html[data-theme="light"] .tracker-monitor-copy, html[data-theme="light"] .tracker-progress-label { color: #526247; }
+    html[data-theme="light"] .tracker-monitor-kicker { color: #3d6208; }
+    html[data-theme="light"] .tracker-monitor-stat { border-color: rgba(40,58,22,.09); background: rgba(40,58,22,.035); }
+    html[data-theme="light"] .tracker-monitor-stat strong { color: #26321e; }
+    html[data-theme="light"] .tracker-monitor-stat span { color: #65705e; }
+    html[data-theme="light"] .tracker-window { background: linear-gradient(145deg, rgba(77,122,11,.045), rgba(255,255,255,.55)); box-shadow: 0 8px 22px rgba(40,58,22,.08); }
+    html[data-theme="light"] #tracker-panel .tracker-card { background: linear-gradient(135deg, #fff, #f8faf4); border-color: rgba(40,58,22,.18); border-left-color: #728295; }
+    html[data-theme="light"] #tracker-panel .tracker-card.level-hit { border-left-color: #27804a; }
+    html[data-theme="light"] #tracker-panel .tracker-card.level-close { border-left-color: #9a6b00; }
+    html[data-theme="light"] #tracker-panel .tracker-card.level-far { border-left-color: #b92b2b; }
+    html[data-theme="light"] .tracker-card-head { background: linear-gradient(100deg, rgba(40,58,22,.055), rgba(40,58,22,.018)); }
+    html[data-theme="light"] .tracker-insight { border-color: rgba(40,58,22,.12); background: rgba(40,58,22,.035); }
+    html[data-theme="light"] .tracker-insight-label { color: #3d6208; }
+    html[data-theme="light"] .tracker-insight strong { color: #26321e; }
+    html[data-theme="light"] .tracker-insight p { color: #34402d; }
+    html[data-theme="light"] .tracker-insight .tracker-insight-watch { color: #386078; }
+    @media (max-width: 560px) {
+      #tracker-panel { padding: 11px; border-radius: 16px; }
+      .tracker-monitor-head { grid-template-columns: minmax(0,1fr); gap: 9px; }
+      .tracker-monitor-stat { min-width: 0; padding: 6px 3px; }
+      #tracker-toggle { min-height: 46px; padding: 7px 11px; border-radius: 13px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #tracker-toggle, #tracker-arrow, .tracker-window { transition: none; }
+      #tracker-toggle > span:first-child::before { animation: none; }
+      #tracker-panel .tracker-window-enter .tracker-card, .tracker-insight.is-updated, #tracker-panel .tracker-bar span::after { animation: none; }
+      #tracker-panel .tracker-bar span { transition: none; }
     }
     #expert-picks { min-width: 0; margin: 0 0 16px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
     #expert-picks h2, #expert-picks h3, #expert-picks p { margin: 0 0 5px; }
@@ -7512,6 +7610,8 @@
     const renderedTrackerWindows = new Set();
     const collapsedTrackerWindows = new Set();
     const initializedTrackerParlays = new Set();
+    const expandedTrackerRecaps = new Set();
+    const renderedTrackerInsights = new Map();
     const trackerScorePops = new Map();
     const gainDurationMs = 3000;
     let trackerPollRunning = false;
@@ -9260,7 +9360,90 @@
       return 1 - Math.min(0.2, (snapshot.replacements?.length || 0) * 0.07);
     }
 
-    // Always-on performance read: his actual number, the time left and the bench cover.
+    function trackerInsight(tracker, snapshot) {
+      const short = trackerStats[tracker.stat].short;
+      const note = (title, text, watch = "") => ({ title, text, watch });
+      if (snapshot.error) return note("Feed interrupted", `${snapshot.error} Last reported values may be out of date.`, "Wait for a successful refresh before interpreting this pick.");
+      if (!snapshot.state) return note("Awaiting a box score", `${tracker.name}'s ${short} feed has not arrived. A displayed zero is not confirmed production.`);
+      if (snapshot.state === "pre") return note("Before the start", `${tracker.name}: ${pickGoal(tracker)} ${short}. There is no live performance to assess yet.`, "Check the confirmed lineup and the sportsbook's participation rules.");
+      if (snapshot.found === false) return note(snapshot.state === "post" ? "Participation unconfirmed" : "Not in the box score", `No participation is reported for ${tracker.name}.`, "Do not treat missing stats as an Under win; check the official result and sportsbook rules.");
+      if (snapshot.current == null || !Number.isFinite(Number(snapshot.current))) return note("Stat unavailable", `${tracker.name}'s ${short} total is missing; no progress read is available.`);
+      const current = Number(snapshot.current);
+      const under = isUnderPick(tracker);
+      const outcome = pickOutcome(tracker, snapshot);
+      if (outcome !== "live") {
+        return note(outcome === "won" ? "Threshold satisfied" : "Threshold missed",
+          `${tracker.name}: ${pickScore(tracker, current)}${snapshot.state === "post" ? " at the final" : snapshot.fouls >= 6 ? " after fouling out" : " so far"}.`,
+          "This is the tracker's result, not sportsbook settlement. Stat corrections and house rules still apply.");
+      }
+      const need = tracker.target - current;
+      const margin = under
+        ? `Room for ${tracker.target - 1 - current} more ${short}; reaching ${tracker.target} would cross the Under ${pickLine(tracker.target)} line.`
+        : `${need} more ${short} needed to reach ${tracker.target}.`;
+      const basketball = tracker.sport === "basketball_nba" || tracker.sport === "basketball_wnba";
+      if (snapshot.injury) return note("Availability watch", `${tracker.name} is listed ${snapshot.injury.status}. ${margin}`, "An injury listing does not confirm a return time; watch for an official participation update.");
+      if (basketball && snapshot.fouls >= 4) return note("Foul pressure", `${tracker.name} has ${snapshot.fouls} fouls. ${margin}`, under
+        ? "A shorter rotation can reduce opportunities, but foul trouble alone does not settle an Under."
+        : "Watch the next substitution: fewer available minutes would make this target harder to reach.");
+      if (snapshot.onCourt === false && (basketball || tracker.sport === "icehockey_nhl")) return note(basketball ? "Rotation watch" : "Shift watch",
+        `${tracker.name} is not currently reported in play. ${margin}`,
+        snapshot.replacements?.length
+          ? `Other reported options: ${snapshot.replacements.slice(0, 2).join(", ")}. Their presence does not establish how long this player will sit.`
+          : "A rest or shift change is not a confirmed exit. Watch for the player's return before extrapolating.");
+      // Stable wording varies by player, not by refresh or by copies in different parlays.
+      const wording = Array.from(`${tracker.name}|${tracker.stat}|${trackerSide(tracker)}`)
+        .reduce((hash, letter) => (hash * 31 + letter.codePointAt(0)) >>> 0, 0);
+      const choose = options => options[wording % options.length];
+      let watch;
+      if (isSoccer(tracker.sport)) watch = "Watch substitutions and regulation-time events; no basketball minutes forecast is used.";
+      else if (tracker.sport === "baseball_mlb") watch = baseballPitcherStats.has(tracker.stat)
+        ? "Watch pitch count and pitching changes; innings remaining do not guarantee another inning for this pitcher."
+        : "Watch the batting-order position and remaining plate appearances; a quiet inning is not a trend.";
+      else if (tracker.sport === "icehockey_nhl") watch = tracker.stat === "SAV"
+        ? "Watch shots faced and whether the goalie remains in net; saves depend on opponent volume."
+        : "Watch shift length and power-play time; game-clock time is not the same as ice time.";
+      else if (isFootballSport(tracker.sport)) watch = ["PYD", "PTD", "PCMP", "PATT", "PINT"].includes(tracker.stat)
+        ? "Watch passing volume and remaining possessions; a lead can change the pass-run balance."
+        : "Watch touches, targets and the game script; opportunity matters more than one explosive play.";
+      else if (tracker.stat === "REB") watch = choose([
+        "Watch missed-shot opportunities and positioning; the last rebound does not establish a steady rate.",
+        "Check whether the player is near the rim for missed shots; minutes alone do not create rebound chances.",
+        "Separate rebound opportunity from conversion: a fast game can still produce few available boards."
+      ]);
+      else if (tracker.stat === "AST") watch = choose([
+        "Watch ball-handling opportunities and teammate shot conversion; assists depend on both.",
+        "Check the player's passing role in the current lineup; more minutes do not always mean more potential assists.",
+        "Separate playmaking from teammate shooting: useful passes can go unrewarded when shots miss."
+      ]);
+      else watch = choose([
+        "Watch shot attempts and free-throw opportunities, not just the latest scoring run.",
+        "Compare scoring opportunities with shot-making; one hot stretch does not establish a sustainable rate.",
+        "Check whether the player is still getting touches in the current lineup before extending the recent scoring pace."
+      ]);
+      const remaining = snapshot.remaining;
+      const time = typeof remaining === "number" && Number.isFinite(remaining) && remaining >= 0
+        ? tracker.sport === "baseball_mlb" ? `${inningsLabel(remaining)} left` : `${formatMinutes(remaining)} of game time left`
+        : "Remaining game time is unconfirmed";
+      return note(under ? "Under margin" : tracker.sport === "baseball_mlb" ? "Inning outlook" : isSoccer(tracker.sport) ? "Match outlook" : remaining <= 5 ? "Late-game requirement" : "Opportunity watch",
+        `${tracker.name}: ${margin} ${time}.`, watch);
+    }
+
+    function trackerMonitorCounts(visibleTrackers) {
+      const counts = { live: 0, waiting: 0, won: 0, lost: 0, void: 0 };
+      for (const tracker of visibleTrackers) {
+        const snapshot = trackerSnapshots.get(tracker.key);
+        if (!snapshot?.state || snapshot.error || snapshot.state === "pre" ||
+            (snapshot.found === false && snapshot.state !== "post") ||
+            snapshot.current == null || !Number.isFinite(Number(snapshot.current))) {
+          counts.waiting += 1;
+        } else {
+          counts[pickOutcome(tracker, snapshot)] += 1;
+        }
+      }
+      return counts;
+    }
+
+    // Always-on performance read: the tracked number, the time left and the available context.
     function performanceVerdict(tracker, snapshot, assessment) {
       const short = trackerStats[tracker.stat].short;
       if (isSoccer(tracker.sport)) return { tone: assessment.level === "hit" ? "hype" : assessment.level === "far" ? "bad" : "idle",
@@ -10552,7 +10735,7 @@
           why.push(`There was a scare: the tracker flagged a cash-out at ${clock(trail.poorAt)} left, when he had ${trail.poorScore}.`);
           advice.push("Holding paid off this time, but a flagged pick is still a risk. Taking part of the return early is a valid way to lock in profit.");
         } else {
-          advice.push("He was on track all game. Targets close to a player's usual output are where picks tend to hit.");
+          advice.push("Review the opportunities behind this result; one successful pick does not establish a player's usual output.");
         }
         return { tone: "hype", title: "🎉 Game recap — pick hit", happened, why, advice };
       }
@@ -10563,7 +10746,7 @@
         advice.push("Check how foul-prone a player is before betting. Players averaging 4+ fouls are risky for high targets.");
       } else if (snapshot.fouls >= 4 || trail.foulTroubleAt !== undefined) {
         why.push(`Foul trouble (${snapshot.fouls} PF) cut into his playing time${trail.foulTroubleAt !== undefined ? ` from about ${clock(trail.foulTroubleAt)} left` : ""}.`);
-        advice.push("When a player picks up 4 fouls, consider cashing out if the pick still needs a lot.");
+        advice.push("Compare foul trouble with actual substitutions and remaining opportunities; the foul count alone does not show how many minutes were lost.");
       }
       if (trail.injury || snapshot.injury) {
         why.push(`Injury report: ${trail.injury || snapshot.injury.status}.`);
@@ -10584,9 +10767,9 @@
       if (need <= 2) advice.push("Near misses are common. A target one or two below the line gives more room for error.");
       else if (fullGame < tracker.target * 0.8) advice.push("The target looked too high for his output. Compare it to his season average before picking.");
       if (trail.poorAt !== undefined) {
-        advice.push(`The tracker flagged "Consider cashing out" at ${clock(trail.poorAt)} left, with ${trail.poorScore} ${label}. Cashing out then would have saved part of the stake.`);
+        advice.push(`A risk flag appeared at ${clock(trail.poorAt)} left, with ${trail.poorScore} ${label}. This does not establish that a cash-out offer was available or good value.`);
       } else {
-        advice.push("Watch the red verdict during the game. It is your signal to consider cashing out early.");
+        advice.push("Use the live analysis to separate opportunity changes from short-term variance; a warning color is not a cash-out valuation.");
       }
       advice.push("Spread your picks across several players and only wager what you can afford to lose.");
       return { tone: "bad", title: "📋 Game recap — pick missed", happened, why, advice };
@@ -10619,7 +10802,7 @@
         } else if (baseball) {
           advice.push("Baseball is high-variance, so an Under is never guaranteed. Taking part of the return early is a valid way to lock in profit.");
         } else {
-          advice.push("He was held in check all game. Unders tend to hit when minutes, the matchup or foul trouble limit a player.");
+          advice.push("Review whether low production came from fewer opportunities or conversion variance; the final total alone cannot distinguish them.");
         }
         return { tone: "hype", title: "🎉 Game recap — pick hit", happened, why, advice };
       }
@@ -10632,9 +10815,9 @@
       else if (timed && minutes > 0) why.push(`He produced more than expected: about ${(current / minutes).toFixed(2)} per minute, while staying under ${line} needs less than ${(line / model.full).toFixed(2)} over a full game.`);
       else why.push("He simply produced more than expected over the game.");
       if (trail.poorAt !== undefined) {
-        advice.push(`The tracker flagged "Consider cashing out" ${at(trail.poorAt)}, with ${trail.poorScore} ${label}. Cashing out then would have saved part of the stake.`);
+        advice.push(`A risk flag appeared ${at(trail.poorAt)}, with ${trail.poorScore} ${label}. The tracker does not know whether a cash-out offer was available or good value.`);
       } else {
-        advice.push("Watch the red verdict during the game. It is your signal to consider cashing out early.");
+        advice.push("Compare the Under's remaining room with actual opportunities; a warning color alone cannot value a cash-out offer.");
       }
       if (over <= 2) advice.push("Near misses are common. A line one or two higher gives more room for error.");
       advice.push(baseball
@@ -10948,6 +11131,9 @@
       const focusedWindowKey = focused?.classList.contains("tracker-window-summary")
         ? focused.parentElement.dataset.windowKey
         : null;
+      const focusedRecapKey = focused?.matches(".tracker-recap > summary")
+        ? focused.closest(".tracker-card").dataset.trackerKey
+        : null;
       const editing = trackerPanel.contains(focused) && focused.tagName === "INPUT"
         ? { label: focused.getAttribute("aria-label"), value: focused.value, start: focused.selectionStart, end: focused.selectionEnd }
         : null;
@@ -10955,6 +11141,9 @@
       shownSuggestionKeys.clear();
       const windowScrollPositions = new Map([...trackerPanel.querySelectorAll(".tracker-window")]
         .map(window => [window.dataset.windowKey, window.scrollTop]));
+      const currentKeys = new Set(trackers.map(tracker => tracker.key));
+      for (const key of renderedTrackerInsights.keys()) if (!currentKeys.has(key)) renderedTrackerInsights.delete(key);
+      for (const key of expandedTrackerRecaps) if (!currentKeys.has(key)) expandedTrackerRecaps.delete(key);
       syncParlayFilter();
       function createTrackerWindow(key, classes, label) {
         const group = element("details", trackerWindowClass(key, classes));
@@ -10983,7 +11172,7 @@
           : trackers;
       trackerCountElement.textContent = trackers.length ? `(${countedTrackers.length})` : "";
       const levels = new Map();
-      const cards = trackers.map(tracker => {
+      const cards = trackers.map((tracker, index) => {
         const snapshot = trackerSnapshots.get(tracker.key) || { current: 0, stats: {}, state: "", fouls: 0, minutes: 0 };
         const assessment = assessTracker(tracker, snapshot);
         levels.set(tracker.key, assessment.level);
@@ -11007,6 +11196,9 @@
         const bumped = snapshot.gainFresh === true;
         snapshot.gainFresh = false;
         const card = element("article", `tracker-card level-${assessment.level}${bumped ? " bumped" : ""}`);
+        card.dataset.trackerKey = tracker.key;
+        card.style.setProperty("--tracker-enter-delay", `${Math.min(index, 5) * 45}ms`);
+        card.classList.toggle("is-settled", !snapshot.error && snapshot.state !== "" && pickOutcome(tracker, snapshot) !== "live");
 
         const top = element("div", "tracker-top");
         const title = element("h3", "", tracker.name);
@@ -11032,6 +11224,20 @@
         }
 
         const bar = element("div", "tracker-bar");
+        bar.setAttribute("role", "progressbar");
+        bar.setAttribute("aria-label", `${tracker.name} ${trackerStats[tracker.stat].label}: ${under ? "toward Under limit" : "toward target"}`);
+        bar.setAttribute("aria-valuemin", "0");
+        bar.setAttribute("aria-valuemax", String(tracker.target));
+        const hasCurrent = snapshot.state && snapshot.state !== "pre" && !snapshot.error && snapshot.found !== false && Number.isFinite(snapshot.current);
+        if (hasCurrent) bar.setAttribute("aria-valuenow", String(Math.min(tracker.target, Math.max(0, snapshot.current))));
+        bar.setAttribute("aria-valuetext", hasCurrent ? pickScore(tracker, snapshot.current) : "Awaiting confirmed stats");
+        const progressLabel = element("div", "tracker-progress-label");
+        progressLabel.append(
+          element("span", "", under ? "Toward Under limit" : "Toward target"),
+          element("span", "", !hasCurrent ? "Awaiting data" : under
+            ? snapshot.current >= tracker.target ? "Line crossed" : `${tracker.target - 1 - snapshot.current} to spare`
+            : snapshot.current >= tracker.target ? "Target reached" : `${tracker.target - snapshot.current} ${snapshot.state === "post" ? "short at final" : "to go"}`)
+        );
         const fill = document.createElement("span");
         fill.style.width = `${Math.min(100, (snapshot.current / tracker.target) * 100)}%`;
         bar.append(fill);
@@ -11060,15 +11266,11 @@
           mini.append(item);
         }
         if ((snapshot.gainUntil || 0) > Date.now()) {
-          const verdict = pickMessage(tracker, snapshot);
-          const gain = element("div", `tracker-gain tone-${verdict.tone}`, `${sportEmoji(tracker)} +${snapshot.gainValue} ${trackerStats[tracker.stat].short}`);
-          if (verdict.short) gain.append(element("small", "", verdict.short));
+          const gain = element("div", `tracker-gain tone-${under ? "idle" : "hype"}`, `${sportEmoji(tracker)} +${snapshot.gainValue} ${trackerStats[tracker.stat].short}`);
+          gain.append(element("small", "", trackerInsight(tracker, snapshot).title));
           gain.style.animationDelay = `${snapshot.gainUntil - Date.now() - gainDurationMs}ms`;
           card.prepend(gain);
         }
-        const verdictInfo = performanceVerdict(tracker, snapshot, assessment);
-        const verdictBox = element("div", `tracker-verdict tone-${verdictInfo.tone}`);
-        verdictBox.append(element("strong", "", verdictInfo.title), element("p", "", verdictInfo.text));
         const head = element("header", "tracker-card-head");
         const clock = trackerClock(tracker, snapshot);
         const clockChip = element("span", `tracker-clock is-${clock.tone}`, clock.text);
@@ -11102,11 +11304,25 @@
             add.rel = "noopener noreferrer";
             card.append(add);
         }
-        card.append(score, bar, verdictBox);
+        const insight = element("aside", "tracker-insight");
+        const read = trackerInsight(tracker, snapshot);
+        const signature = JSON.stringify(read);
+        insight.setAttribute("aria-label", `Analysis for ${tracker.name}`);
+        insight.classList.toggle("is-updated", windowVisible && renderedTrackerInsights.has(tracker.key) && renderedTrackerInsights.get(tracker.key) !== signature);
+        if (windowVisible) renderedTrackerInsights.set(tracker.key, signature);
+        insight.append(element("span", "tracker-insight-label", "ANALYSIS NOTE"), element("strong", "", read.title), element("p", "", read.text));
+        if (read.watch) insight.append(element("p", "tracker-insight-watch", read.watch));
+        card.append(score, progressLabel, bar, mini, insight);
         if (snapshot.state === "post" && snapshot.found !== false) {
           const recap = gameRecap(tracker, snapshot);
-          const box = element("div", `tracker-recap tone-${recap.tone}`);
-          box.append(element("strong", "", recap.title), element("p", "", recap.happened));
+          const box = element("details", `tracker-recap tone-${recap.tone}`);
+          box.open = expandedTrackerRecaps.has(tracker.key);
+          box.addEventListener("toggle", () => {
+            if (!box.isConnected) return;
+            if (box.open) expandedTrackerRecaps.add(tracker.key);
+            else expandedTrackerRecaps.delete(tracker.key);
+          });
+          box.append(element("summary", "", recap.title), element("p", "", recap.happened));
           const whyList = element("ul", "tracker-recap-list");
           for (const item of recap.why) whyList.append(element("li", "", item));
           const adviceList = element("ul", "tracker-recap-list");
@@ -11115,7 +11331,6 @@
           box.append(element("b", "", "Next time"), adviceList);
           card.append(box);
         }
-        card.append(mini);
         card.dataset.game = tracker.eventId;
         return card;
       });
@@ -11186,24 +11401,41 @@
 
       syncParlayFilter();
       trackerPanel.parentElement.dataset.windows = String(Math.min(groupedCards.length, 3));
+      const insightCounts = [["In play", "live"], ["Waiting", "waiting"], ["Hit", "won"], ["Missed", "lost"], ["Void", "void"]];
+      const counts = trackerMonitorCounts(countedTrackers);
+      const monitorHead = element("header", "tracker-monitor-head");
+      const monitorIntro = element("div", "tracker-monitor-intro");
+      monitorIntro.append(
+        element("p", "tracker-monitor-kicker", "LIVE MONITOR"),
+        element("h2", "", "Tracking desk"),
+        element("p", "tracker-monitor-copy", "Automated scoreboard analysis · not human expert advice. No outcome is guaranteed.")
+      );
+      monitorHead.append(monitorIntro);
+      const monitorStats = element("div", "tracker-monitor-stats");
+      for (const [label, level] of insightCounts) {
+        const stat = element("div", `tracker-monitor-stat is-${level}`);
+        stat.append(
+          element("strong", "", String(counts[level])),
+          element("span", "", label)
+        );
+        monitorStats.append(stat);
+      }
+      monitorHead.append(monitorStats);
       trackerHeaderObserver?.disconnect();
       trackerMasonryObserver?.disconnect();
       if (groupedCards.length) {
         const windows = element("div", "tracker-window-grid");
         windows.setAttribute("aria-label", "Parlay and single-pick tracking windows");
         windows.append(...groupedCards);
-        trackerPanel.replaceChildren(windows);
+        trackerPanel.replaceChildren(monitorHead, windows);
         setupTrackerHeaders();
         for (const group of groupedCards) trackerMasonryObserver?.observe(group);
         layoutTrackerMasonry(windows);
       } else {
-        trackerPanel.replaceChildren(element("p", "tracker-empty", trackers.length
+        trackerPanel.replaceChildren(monitorHead, element("p", "tracker-empty", trackers.length
           ? "No picks in this view. Choose another option above."
-          : "Nothing tracked yet. On a player card in Player props (NBA), click 🎯 Track, choose points, rebounds or assists, pick Over or Under, and set your number."));
+          : "Your watchlist starts here. Choose Track on a supported player prop, then add the pick to a parlay or keep it as a single."));
       }
-      const monitorHeading = element("div", "tracker-broadcast-heading");
-      monitorHeading.append(element("strong", "", "Pick monitor"), element("span", "", `${countedTrackers.length} ${countedTrackers.length === 1 ? "pick" : "picks"} in this view`));
-      trackerPanel.prepend(monitorHeading);
       for (const group of trackerPanel.querySelectorAll(".tracker-window")) {
         group.scrollTop = windowScrollPositions.get(group.dataset.windowKey) || 0;
         if (group.dataset.windowKey === focusedWindowKey) {
@@ -11212,6 +11444,10 @@
         if (!group.open || !trackerPanelOpen) continue;
         const pops = trackerScorePops.get(group.dataset.windowKey) || [];
         group.querySelector(".tracker-window-events").append(...pops);
+      }
+      if (focusedRecapKey) {
+        const card = [...trackerPanel.querySelectorAll(".tracker-card")].find(item => item.dataset.trackerKey === focusedRecapKey);
+        card?.querySelector(".tracker-recap > summary")?.focus({ preventScroll: true });
       }
       if (editing) {
         const restored = [...trackerPanel.querySelectorAll("input")].find(item => item.getAttribute("aria-label") === editing.label);
