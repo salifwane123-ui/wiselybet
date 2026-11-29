@@ -11,6 +11,7 @@ const slice = (text, start, end) => {
   return text.slice(from, to);
 };
 const supportedSports = ["basketball_nba", "icehockey_nhl", "basketball_wnba", ...Object.keys(soccerSupport.leagues)];
+const pickEstimateCode = slice(html, "    function parlayPickEstimate(", "    function createParlayEvidence(");
 
 test("parlay pick evidence distinguishes live, odds-only, missing minutes and unreported people; totals use the shown basis", () => {
   const node = (tag, cls, text = "") => ({ tag, text, children: [], dataset: {}, style: { setProperty() {} },
@@ -80,11 +81,11 @@ test("game preference defaults to Live and changes the request while invalidatin
 test("client selected game mode gates all legs and replacements and pauses below two", () => {
   const c = { parlayLegTarget: () => 8, bestParlayPool: data => [...data.legs, ...(data.alternates || [])],
     isBestParlayRemoved: () => false, liveLegRead: leg => leg.read };
-  runInNewContext(slice(html, "    function bestParlayLegsFor(", "    function bestParlayOutcomeText("), c);
-  const legs = [{ live: true, price: 2, read: {} }, { live: false, price: 1.8 }, { live: true, price: 2 }];
+  runInNewContext(pickEstimateCode + slice(html, "    function bestParlayLegsFor(", "    function bestParlayOutcomeText("), c);
+  const legs = [{ live: true, price: 2, probability: 0.6, read: {} }, { live: false, price: 2.1, probability: 0.6 }, { live: true, price: 2, probability: 0.6 }];
   assert.equal(c.bestParlayLegsFor({ gameFilter: "both", rankBy: "mixed-performance", legs }).legs.length, 2);
   assert.equal(c.bestParlayLegsFor({ gameFilter: "live", rankBy: "live-performance", legs }).legs.length, 0);
-  assert.equal(c.bestParlayLegsFor({ gameFilter: "upcoming", rankBy: "pregame-probability", legs, alternates: [{ live: false, price: 1.9 }] }).legs.length, 2);
+  assert.equal(c.bestParlayLegsFor({ gameFilter: "upcoming", rankBy: "pregame-probability", legs, alternates: [{ live: false, price: 2, probability: 0.55 }] }).legs.length, 2);
 });
 
 test("phase-specific single and cross-sport caches cannot reuse another mode", async () => {
@@ -367,23 +368,24 @@ test("cross-sport pre-game picks fill in whenever the selected sports' live pick
 test("client shows pre-game fallback legs without a live read and explains an empty fallback", () => {
   const c = { parlayLegTarget: () => 8, bestParlayPool: data => data.legs, isBestParlayRemoved: leg => leg.removed,
     liveLegRead: leg => leg.read };
-  runInNewContext(slice(html, "    function bestParlayLegsFor(", "    function bestParlayOutcomeText("), c);
-  const leg = { live: false, price: 1.4, probability: 0.7 };
-  assert.equal(c.bestParlayLegsFor({ rankBy: "pregame-probability", legs: [leg, { ...leg, price: 1.6 }] }).legs.length, 2);
-  assert.equal(c.bestParlayLegsFor({ rankBy: "live-performance", legs: [leg, { ...leg, price: 1.6 }] }).legs.length, 0);
+  runInNewContext(pickEstimateCode + slice(html, "    function bestParlayLegsFor(", "    function bestParlayOutcomeText("), c);
+  const leg = { live: false, price: 2, probability: 0.7 };
+  assert.equal(c.bestParlayLegsFor({ rankBy: "pregame-probability", legs: [leg, { ...leg, price: 2.1 }] }).legs.length, 2);
+  assert.equal(c.bestParlayLegsFor({ rankBy: "live-performance", legs: [leg, { ...leg, price: 2.1 }] }).legs.length, 0);
   const e = { sportsbookTitle: () => "FanDuel", bestParlayMessage: (title, text) => ({ title, text }), bestParlayState: {},
     countText: (count, word) => `${count} ${word}`, liveSkipText: () => "" };
   runInNewContext(slice(html, "    function bestParlayEmptySlide(", "    function bestParlayAllRemovedSlide("), e);
   const empty = e.bestParlayEmptySlide({ rankBy: "pregame-probability", sport: "basketball_nba", legs: [], games: 3, bookGames: 3 }, "fanduel");
   assert.match(empty.title, /pre-game/i);
   assert.match(empty.text, /No game is live/);
+  assert.match(empty.text, /\+100 or higher.*55%/);
 });
 
 test("client pauses a live-positive parlay below two eligible legs, including after a player is removed", () => {
   const c = { parlayLegTarget: () => 8, bestParlayPool: data => data.legs, isBestParlayRemoved: leg => leg.removed,
     liveLegRead: leg => leg.read };
-  runInNewContext(slice(html, "    function bestParlayLegsFor(", "    function bestParlayOutcomeText("), c);
-  const leg = { live: true, price: 2, read: { clock: "Q2" } };
+  runInNewContext(pickEstimateCode + slice(html, "    function bestParlayLegsFor(", "    function bestParlayOutcomeText("), c);
+  const leg = { live: true, price: 2, probability: 0.55, read: { clock: "Q2" } };
   const data = { rankBy: "live-positive", legs: [leg, { ...leg, price: 2.1 }, { ...leg, price: 1.9 }, { ...leg, live: false }] };
   assert.equal(c.bestParlayLegsFor(data).legs.length, 2);
   data.legs[1].removed = true;
@@ -487,14 +489,20 @@ test("a failed refresh clears previous live suggestions", async () => {
   assert.equal(c.bestParlayState.error, "Feed unavailable");
 });
 
-test("live-performance client accepts both odds signs but still pauses below two eligible live picks", () => {
-  const c = { parlayLegTarget: () => 8, bestParlayPool: data => data.legs, isBestParlayRemoved: leg => leg.removed,
+test("live-performance client filters picks and replacements by positive odds and the displayed 55% estimate", () => {
+  const c = { parlayLegTarget: () => 2, bestParlayPool: data => [...data.legs, ...(data.alternates || [])], isBestParlayRemoved: leg => leg.removed,
     liveLegRead: leg => leg.read };
-  runInNewContext(slice(html, "    function bestParlayLegsFor(", "    function bestParlayOutcomeText("), c);
-  const leg = { live: true, price: 1.5, read: { clock: "Q2" } };
-  const data = { rankBy: "live-performance", legs: [leg, { ...leg, price: 3 }, { ...leg, price: 1 }, { ...leg, live: false }] };
-  assert.equal(c.bestParlayLegsFor(data).legs.length, 2);
-  data.legs[1].removed = true;
+  runInNewContext(pickEstimateCode + slice(html, "    function bestParlayLegsFor(", "    function bestParlayOutcomeText("), c);
+  const leg = { live: true, price: 2, probability: 0.5, estimatedHitProbability: 0.55, read: { clock: "Q2" } };
+  const data = { rankBy: "live-performance", legs: [
+    { ...leg, price: 1.99, estimatedHitProbability: 0.9 }, { ...leg, estimatedHitProbability: 0.54999 },
+    leg, { ...leg, price: 2.1 }, { ...leg, live: false }, { ...leg, estimatedHitProbability: Infinity },
+    { ...leg, estimatedHitProbability: 1.1 }, { ...leg, price: Infinity }
+  ], alternates: [{ ...leg, price: 1.5 }, { ...leg, price: 2.2 }] };
+  assert.deepEqual(Array.from(c.bestParlayLegsFor(data).legs, item => item.price), [2, 2.1]);
+  leg.removed = true;
+  assert.deepEqual(Array.from(c.bestParlayLegsFor(data).legs, item => item.price), [2.1, 2.2]);
+  data.legs[3].removed = true;
   assert.equal(c.bestParlayLegsFor(data).legs.length, 0);
   assert.ok(server.includes('bestParlayForAllSports(book, premium, sideFilter, "live-performance", selectedSports, gameFilter, smart)'));
   assert.ok(server.includes('bestParlayFor(sport, book, premium, { sideFilter, rankBy: "live-performance", gameFilter, smart })'));

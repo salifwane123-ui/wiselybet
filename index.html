@@ -4445,14 +4445,16 @@
     function bestParlayLegsFor(data, target = parlayLegTarget()) {
       const pool = bestParlayPool(data);
       const removed = pool.filter(isBestParlayRemoved);
-      const livePositive = data?.rankBy === "live-positive";
-      const liveOnly = livePositive || data?.rankBy === "live-performance";
+      const liveOnly = ["live-positive", "live-performance"].includes(data?.rankBy);
       const filtered = Boolean(data?.gameFilter);
-      const candidates = pool.filter(item => !isBestParlayRemoved(item) && Number.isFinite(Number(item.price)) &&
-        (!filtered || (data.gameFilter === "live" ? item.live === true && Boolean(liveLegRead(item))
-          : data.gameFilter === "upcoming" ? !item.live : !item.live || Boolean(liveLegRead(item)))) &&
-        (liveOnly ? Number(item.price) >= (livePositive ? 2 : 1) && Number(item.price) > 1 &&
-          item.live === true && Boolean(liveLegRead(item)) : Number(item.price) > 1));
+      const candidates = pool.filter(item => {
+        const chance = parlayPickEstimate(item);
+        return !isBestParlayRemoved(item) && Number.isFinite(item.price) && item.price >= 2 &&
+          Number.isFinite(chance) && chance >= 0.55 && chance <= 1 &&
+          (!filtered || (data.gameFilter === "live" ? item.live === true && Boolean(liveLegRead(item))
+            : data.gameFilter === "upcoming" ? !item.live : !item.live || Boolean(liveLegRead(item)))) &&
+          (!liveOnly || item.live === true && Boolean(liveLegRead(item)));
+      });
       if ((liveOnly || filtered) && candidates.length < 2) return { legs: [], removed };
       return { legs: candidates.slice(0, target), removed };
     }
@@ -4792,6 +4794,7 @@
 
     function bestParlayEmptySlide(data, book) {
       const title = sportsbookTitle(book);
+      const criteria = `Each pick needs +100 or higher odds at ${title} and at least a 55% estimated hit chance.`;
       if (!data) {
         if (bestParlayState.loading) {
           const slide = element("div", "bp-slide is-active bp-loading");
@@ -4803,36 +4806,36 @@
         return bestParlayMessage("Couldn't load the parlay.", bestParlayState.error || "Please try again in a minute.", true);
       }
       if (data.smart) return bestParlayMessage("No qualifying smart pair.",
-        `Need two different games in your selection. Each leg needs fresh, two-sided prices on the exact line from at least two books, each implying 75% or more after removing the margin. Live picks must also pass the performance check.`);
+        `Need two different games in your selection, with +100 or higher odds at ${title}. Each leg needs fresh, two-sided prices on the exact line from at least two books, each implying 75% or more after removing the margin. Live picks must also pass the performance check.`);
       if (data.gameFilter) return bestParlayMessage("Not enough qualifying picks.",
-        `At least two eligible ${data.gameFilter === "both" ? "live or upcoming" : data.gameFilter} picks from ${title} are needed. We will check again automatically.`);
+        `At least two eligible ${data.gameFilter === "both" ? "live or upcoming" : data.gameFilter} picks are needed. ${criteria} We will check again automatically.`);
       if (data.rankBy === "live-positive") {
         return bestParlayMessage("Not enough qualifying live picks.",
-          `Suggestions need at least two verified live picks at +100 or higher from ${title}. Upcoming games are excluded. We will check again automatically.`);
+          `Suggestions need at least two verified live picks. ${criteria} Upcoming games are excluded. We will check again automatically.`);
       }
       if (data.rankBy === "live-performance") {
         return bestParlayMessage("Not enough qualifying live picks.",
-          `Suggestions need at least two verified live picks from ${title} that pass performance and availability checks. Both positive and negative odds are allowed. We will check again automatically.`);
+          `Suggestions need at least two verified live picks that pass performance and availability checks. ${criteria} We will check again automatically.`);
       }
       if (data.sport === "all" && !data.legs?.length) {
         if (data.sportsUnavailable?.length) return bestParlayMessage("Some sports are unavailable.", "Showing cross-sport picks again when their odds feeds recover.");
-        return bestParlayMessage("No picks pass our checks right now.", "We check upcoming and live player props across the supported sports again soon.");
+        return bestParlayMessage("No picks pass our checks right now.", `${criteria} We check upcoming and live player props again soon.`);
       }
       if (data.live?.games) {
         const games = countText(data.live.games, "game");
         if (!data.live.bookGames) return bestParlayMessage(`${title} isn't pricing live player props for the ${games} on now.`, "Try another sportsbook, or check back at the next tip-off.");
         const skipped = liveSkipText(data.live.skipped);
         return bestParlayMessage("No live legs pass our checks right now.", skipped
-          ? `Left out: ${skipped}. We check again every minute.`
-          : `No player in the ${games} on now has a strong enough live line. We check again every minute.`);
+          ? `${criteria} Left out: ${skipped}. We check again every minute.`
+          : `${criteria} We check again every minute.`);
       }
       if (!data.games) return bestParlayMessage("No games on the board.", "Check back when the next games are posted.");
       if (!data.bookGames) return bestParlayMessage(`${title} hasn't posted player props for these games yet.`, "Try another sportsbook or check back closer to game time.");
       if (data.rankBy === "pregame-probability") {
         return bestParlayMessage("No pre-game picks qualify right now.",
-          `No game is live, and none of the upcoming ${title} player props has a 50%+ market-implied probability. We check again every minute.`);
+          `No game is live, and none of the upcoming player props qualifies. ${criteria} We check again every minute.`);
       }
-      return bestParlayMessage("No legs pass our checks right now.", `Each leg needs a ${title} price, the same line at 2+ sportsbooks and a 50%+ hit chance. Check back soon.`);
+      return bestParlayMessage("No legs pass our checks right now.", `${criteria} Check back soon.`);
     }
 
     function bestParlayAllRemovedSlide(removed, liveOnly = false, smart = false) {
@@ -4905,7 +4908,7 @@
       bpScopeLabel.hidden = !((pregame || ["live", "mixed"].includes(data?.scope)) && legs.length);
       bpSubText.textContent = pregame
         ? "Upcoming picks with the highest market-implied probability at your sportsbook"
-        : "Live performance · foul risk, playing time and role · positive or negative odds at your sportsbook";
+        : "Live performance · foul risk, playing time and role";
       bpSubText.title = pregame
         ? "Upcoming picks use market-implied estimates, with no live performance, foul or rotation checks yet."
         : "Ranking blends no-vig market probability with live performance signals. Playing time and substitutions are estimates, not guarantees; data coverage varies by sport.";
@@ -4920,6 +4923,7 @@
         bpSubText.textContent = "Smart pair · two different games · 75%+ per leg at two or more books";
         bpSubText.title = "Each book must price both sides of the exact line. The combined estimate assumes independent games; it is not a measured win rate.";
       }
+      bpSubText.textContent += settings.parlayStrategy !== "standard" ? " · +100 or higher odds" : " · +100 or higher odds · 55%+ per pick";
       window.clearTimeout(state.leaveTimer);
       state.shown = legs.length ? { legs, data } : null;
       if (!legs.length) {
@@ -5033,6 +5037,7 @@
       }
       const notes = element("ul", "bp-notes");
       const note = (text, warn = false) => notes.append(element("li", warn ? "bp-note-warn" : "", text));
+      note(`Only picks at +100 or higher odds at ${title} with at least a 55% estimated hit chance qualify, including replacements. Empty spots are never filled with weaker picks. Smart pair keeps its stricter 75% checks.`);
       if (stateSportsbooks.has(book) && !bettingStateName(settings.parlayState)) {
         note(`Choose your state so ${title} links open your state's ${title} site.`, true);
       }

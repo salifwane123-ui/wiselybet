@@ -40,6 +40,8 @@ export const parlayRules = {
   minLiveBooks: 1,
   minLiveLegs: 2,
   minProbability: 0.5,
+  minSuggestionProbability: 0.55,
+  minSuggestionPrice: 2,
   smartMinProbability: 0.75,
   minPrice: 1.25,
   maxPrice: 3.5,
@@ -937,7 +939,8 @@ const round4 = value => Math.round(value * 10_000) / 10_000;
 // the book's own line can stand alone, each leg carries the player's live read, and players in form rank higher.
 // "pregame-probability" (used while no game is live) ranks every line the book offers, main or alternate, by the
 // percentages the Player Props page shows (the best Over and best Under main-line price across books at a point,
-// normalized): its own line's, or that of a harder line it beats. 50% or more, highest first across all games.
+// normalized): its own line's, or that of a harder line it beats. Suggestions require +100 or higher and
+// an estimated chance of at least 55% per pick, highest first across all games.
 export function buildBestParlay({
   events = [], oddsByEvent = new Map(), book, markets = [], injured = new Set(), maxLegs = parlayRules.maxLegs,
   alternateLegs = parlayRules.alternateLegs, sport = "", liveGames = null, includeScore = false, sideFilter = "all", rankBy = "strength",
@@ -1035,9 +1038,7 @@ export function buildBestParlay({
             const books = support ? support.books : lineBooks;
             const price = outcome.price;
             const edge = price * probability - 1;
-            if (rankBy === "live-positive" && (!Number.isFinite(price) || price < 2 || !Number.isFinite(probability))) continue;
-            if (rankBy === "live-performance" && (!Number.isFinite(price) || price <= 1 || !Number.isFinite(probability))) continue;
-            if (pregame && (!(price > 1) || !(probability >= parlayRules.minProbability))) continue;
+            if ((liveOnly || pregame) && (!Number.isFinite(price) || price < parlayRules.minSuggestionPrice || !Number.isFinite(probability))) continue;
             if (!liveOnly && !pregame && rankBy !== "lowest-line" && (probability < parlayRules.minProbability || price < parlayRules.minPrice ||
               price > parlayRules.maxPrice || edge < parlayRules.minEdge)) continue;
             let live = null;
@@ -1054,6 +1055,9 @@ export function buildBestParlay({
             // The bounded bonus (at most 0.12) cannot turn an undecided pick into a certainty.
             const estimatedHitProbability = rankBy === "live-performance"
               ? probability + 4 * probability * (1 - probability) * live.bonus : null;
+            const pickEstimate = estimatedHitProbability ?? probability;
+            if ((liveOnly || pregame) && (!Number.isFinite(pickEstimate) ||
+              pickEstimate < parlayRules.minSuggestionProbability - 1e-9 || pickEstimate > 1)) continue;
             if (smart && estimatedHitProbability !== null && !(estimatedHitProbability >= parlayRules.smartMinProbability)) continue;
             const score = estimatedHitProbability ??
               (rankBy === "live-positive" || pregame ? probability : probability + 0.5 * Math.max(-0.08, Math.min(0.08, edge)) + (live ? live.bonus : 0));

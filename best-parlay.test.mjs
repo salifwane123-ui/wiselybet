@@ -49,7 +49,7 @@ function build(events, odds, options = {}) {
 
 test("smart pair uses exact fresh two-sided lines in distinct games; neither a weak leg nor a singleton fills a ticket", () => {
   const market = (...rows) => ({ player_points_alternate: rows });
-  const a = ["Alpha", 12.5, ...prices(.82)], b = ["Bravo", 14.5, ...prices(.90)], c = ["Charlie", 10.5, ...prices(.2)];
+  const a = ["Alpha", 12.5, ...prices(.82, -0.5)], b = ["Bravo", 14.5, ...prices(.90, -0.5)], c = ["Charlie", 10.5, ...prices(.2, -0.5)];
   const strong = eventOdds({ draftkings: market(a, b), fanduel: market(a, b) });
   const quote = (second, stamp = now) => eventOdds({ draftkings: market(c), fanduel: market(second) }, stamp);
   const go = (other, at = now) => smartTicket(build([game("a", now + hour), game("b", now + hour)], { a: strong, b: other },
@@ -299,39 +299,39 @@ test("pre-game probability ranks the book's lines across games by the Player Pro
   const odds = {
     g1: eventOdds({
       draftkings: {
-        player_points: [["Alpha Player", 20.5, 1.5, 2.6], ["Bravo Player", 18.5, 1.9, 1.9]],
-        player_rebounds: [["Alpha Player", 8.5, 1.4, 3]],
+        player_points: [["Alpha Player", 20.5, 2, 3], ["Bravo Player", 18.5, 3, 2]],
+        player_rebounds: [["Alpha Player", 8.5, 2, 4]],
         player_points_alternate: [["Bravo Player", 10.5, 1.05, 9]]
       },
-      fanduel: { player_points: [["Alpha Player", 20.5, 1.55, 2.5], ["Bravo Player", 18.5, 2.1, 1.75], ["Foxtrot Player", 12.5, 1.3, 3.5]] }
+      fanduel: { player_points: [["Alpha Player", 20.5, 2.1, 3], ["Bravo Player", 18.5, 3.2, 2], ["Foxtrot Player", 12.5, 1.3, 3.5]] }
     }),
     g2: eventOdds({
       draftkings: {
-        player_points: [["Hotel Player", 10.5, 1.2, 4.5]],
-        player_assists: [["Charlie Player", 6.5, 2.4, 1.6], ["Delta Player", 4.5, 1.7, 2.2], ["Echo Player", 3.5, ...prices(0.55)]]
+        player_points: [["Hotel Player", 10.5, 2, 5]],
+        player_assists: [["Charlie Player", 6.5, 4, 2], ["Delta Player", 4.5, 2, 3], ["Echo Player", 3.5, 2, 2 * 0.55 / 0.45]]
       }
     })
   };
   const options = { rankBy: "pregame-probability", maxLegs: 4, includeScore: true };
   const result = build(events, odds, options);
   const all = [...result.legs, ...result.alternates];
-  // Global order (not game by game), one pick per player, short prices allowed; lines the book doesn't offer, and its
+  // Global order (not game by game), one pick per player, positive prices only; lines the book doesn't offer, and its
   // alternate lines no book prices both ways in a main market, are left out.
   assert.deepEqual(all.map(leg => [leg.player, leg.market, leg.line, leg.side, leg.price]), [
-    ["Hotel Player", "player_points", 10.5, "over", 1.2],
-    ["Alpha Player", "player_rebounds", 8.5, "over", 1.4],
-    ["Charlie Player", "player_assists", 6.5, "under", 1.6],
-    ["Delta Player", "player_assists", 4.5, "over", 1.7],
-    ["Echo Player", "player_assists", 3.5, "over", prices(0.55)[0]],
-    ["Bravo Player", "player_points", 18.5, "under", 1.9]
+    ["Hotel Player", "player_points", 10.5, "over", 2],
+    ["Charlie Player", "player_assists", 6.5, "under", 2],
+    ["Alpha Player", "player_rebounds", 8.5, "over", 2],
+    ["Bravo Player", "player_points", 18.5, "under", 2],
+    ["Delta Player", "player_assists", 4.5, "over", 2],
+    ["Echo Player", "player_assists", 3.5, "over", 2]
   ]);
   assert.equal(result.legs.length, 4);
-  assert.equal(all[0].probability, rounded(chance(1.2, 4.5)));
+  assert.equal(all[0].probability, rounded(chance(2, 5)));
   assert.equal(all[0].books, 1, "a line only the chosen book quotes still counts, as in Player Props");
-  // The best Over (FanDuel 2.1) and best Under (DraftKings 1.9) across books set Bravo's percentage.
-  assert.equal(all[5].probability, rounded(1 - chance(2.1, 1.9)));
-  assert.equal(all[5].books, 2);
-  assert.ok(all.every(leg => !leg.alternate && leg.probability >= 0.5));
+  // The best Over (FanDuel 3.2) and best Under (2) across books set Bravo's percentage.
+  assert.equal(all[3].probability, rounded(1 - chance(3.2, 2)));
+  assert.equal(all[3].books, 2);
+  assert.ok(all.every(leg => !leg.alternate && leg.price >= 2 && leg.probability >= 0.55));
   assert.deepEqual(all.map(leg => leg._rank), [...all.map(leg => leg._rank)].sort((a, b) => b - a));
 
   const overs = build(events, odds, { ...options, sideFilter: "over" });
@@ -351,12 +351,12 @@ test("pre-game probability takes the book's alternate lines at another book's tw
       draftkings: {
         player_points: [["Alpha Player", 14.5, 1.9, 1.9], ["Bravo Player", 20.5, 1.85, 1.95], ["Charlie Player", 249.5, 1.88, 1.92]],
         player_points_alternate: [
-          ["Alpha Player", 10.5, 1.3, 3.4], ["Bravo Player", 15.5, 1.2, 4.6],
-          ["Charlie Player", 224.5, 1.45, 2.8], ["Charlie Player", 199.5, 1.2, 4.6]
+          ["Alpha Player", 10.5, 2, 6], ["Bravo Player", 15.5, 1.2, 4.6],
+          ["Charlie Player", 224.5, 2.1, 3.5], ["Charlie Player", 199.5, 2, 4.6]
         ]
       },
       bovada: {
-        player_points: [["Alpha Player", 14.5, 1.87, 1.93], ["Alpha Player", 10.5, 1.34, 3.15], ["Charlie Player", 229.5, 1.4, 2.9]],
+        player_points: [["Alpha Player", 14.5, 1.87, 1.93], ["Alpha Player", 10.5, 2.1, 5.8], ["Charlie Player", 229.5, 1.4, 2.9]],
         // Alternate ladders never set a percentage, as they don't on Player Props.
         player_points_alternate: [["Bravo Player", 15.5, 1.25, 4]]
       }
@@ -366,14 +366,32 @@ test("pre-game probability takes the book's alternate lines at another book's tw
   // The book has no Over 229.5 for Charlie, so its nearest easier line, Over 224.5, takes that line's percentage;
   // the even easier Over 199.5 shares it but pays less.
   assert.deepEqual(result.legs.map(leg => [leg.player, leg.line, leg.side, leg.price, leg.alternate]), [
-    ["Alpha Player", 10.5, "over", 1.3, true],
-    ["Charlie Player", 224.5, "over", 1.45, true],
-    ["Bravo Player", 20.5, "over", 1.85, false]
+    ["Alpha Player", 10.5, "over", 2, true],
+    ["Charlie Player", 224.5, "over", 2.1, true]
   ]);
-  assert.equal(result.legs[0].probability, rounded(chance(1.34, 3.15)));
+  assert.equal(result.legs[0].probability, rounded(chance(2.1, 5.8)));
   assert.equal(result.legs[0].books, 1);
   assert.equal(result.legs[1].probability, rounded(chance(1.4, 2.9)));
-  assert.equal(result.legs[2].probability, rounded(chance(1.85, 1.95)));
+});
+
+test("suggested picks and replacements clear +100 and 55% before rounding without hiding eligible alternate lines", () => {
+  const odds = eventOdds({ draftkings: {
+    player_points: [
+      ["Boundary Pick", 20.5, 2, 2 * 0.55 / 0.45],
+      ["Below Threshold", 20.5, 2, 2 * 0.54999 / (1 - 0.54999)],
+      ["Negative Price", 20.5, 1.99, 9],
+      ["Alternate Pick", 20.5, 1.8, 2.8]
+    ],
+    player_points_alternate: [["Alternate Pick", 19.5, 2.1, 3]]
+  } });
+  const options = { rankBy: "pregame-probability", sideFilter: "over", maxLegs: 1 };
+  const result = build([game("next", now + hour)], { next: odds }, options);
+  assert.deepEqual(result.legs.map(leg => [leg.player, leg.line, leg.price]), [["Alternate Pick", 19.5, 2.1]]);
+  assert.deepEqual(result.alternates.map(leg => [leg.player, leg.price, leg.probability]), [["Boundary Pick", 2, 0.55]]);
+  const excluded = build([game("next", now + hour)], { next: odds }, {
+    ...options, injured: new Set(["boundarypick", "alternatepick"])
+  });
+  assert.deepEqual([excluded.legs, excluded.alternates], [[], []]);
 });
 
 test("cross-sport aggregation ranks sides together and keeps sport identity", () => {
@@ -481,7 +499,7 @@ test("NBA shot volume changes ranking at equal odds without rewarding hot shooti
   const cold = hooper("Cold Volume", { MIN: 20, PTS: 12, FG: "4-18", "3PT": "2-8", FT: "2-2" });
   const hot = hooper("Hot Low Volume", { MIN: 20, PTS: 12, FG: "4-5", "3PT": "2-2", FT: "2-2" });
   const box = hoopsGame(2, "0:00", [side("HOME", 60, [cold, hot]), side("AWAY", 58, [])]);
-  const rows = [cold, hot].map(player => [player.name, 19.5, ...prices(0.55)]);
+  const rows = [cold, hot].map(player => [player.name, 19.5, ...prices(0.65, -0.5)]);
   const result = build([game("live", now - hour, true)], { live: eventOdds({ draftkings: { player_points: rows } }) },
     { sport: "basketball_nba", rankBy: "live-performance", sideFilter: "over", liveGames: new Map([["live", box]]) });
   assert.equal(result.legs.length, 2);
@@ -697,7 +715,7 @@ test("NFL second-half target distribution reorders equally priced receivers with
       `C.Quarterback pass short right to ${i < 2 ? "S.Receiver" : "T.Receiver"} for 5 yards.`))
   ];
   const box = withNflContext(nflBox(), plays);
-  const market = { player_reception_yds: ["Sam Receiver", "Taylor Receiver"].map(name => [name, 45.5, ...prices(0.55)]) };
+  const market = { player_reception_yds: ["Sam Receiver", "Taylor Receiver"].map(name => [name, 45.5, ...prices(0.65, -0.5)]) };
   const result = build([game("live", now - hour, true)], { live: eventOdds({ draftkings: market }) },
     { sport: "americanfootball_nfl", markets: ["player_reception_yds"], rankBy: "live-performance", sideFilter: "over", liveGames: new Map([["live", box]]) });
   assert.deepEqual(result.legs.map(leg => leg.player), ["Taylor Receiver", "Sam Receiver"]);
@@ -845,9 +863,9 @@ test("live-positive suggestions require verified live games and selected-book +1
   const box = hoopsGame(2, "0.0", [side("HOME", 50, players.map(name => hooper(name, { MIN: 20, PTS: 15 }))), side("AWAY", 45, [])], "Halftime");
   const quotes = eventOdds({
     draftkings: {
-      player_points: [[players[0], 25.5, 1.99, 1.85], [players[1], 25.5, 2, 1.9],
-        [players[2], 25.5, 2.2, 1.8], [players[3], 25.5, 3, 1.4]],
-      player_points_alternate: [[players[0], 26.5, 2.05, 1.85], [players[2], 26.5, 2.5, 1.6]]
+      player_points: [[players[0], 25.5, 1.99, 1.85], [players[1], 25.5, 2, 3],
+        [players[2], 25.5, 2.2, 3], [players[3], 25.5, 3, 4]],
+      player_points_alternate: [[players[0], 26.5, 2.05, 3], [players[2], 26.5, 2.5, 3.5]]
     },
     fanduel: { player_points: [[players[0], 25.5, 2.2, 1.8]] }
   });
@@ -870,14 +888,14 @@ test("live-positive ranking is global rather than spreading weaker picks across 
   const box = names => hoopsGame(2, "0.0", [side("HOME", 50, names.map(name => hooper(name, { MIN: 20, PTS: 4 }))), side("AWAY", 45, [])], "Halftime");
   const events = [game("a", now - hour, true), game("b", now - hour, true)];
   const odds = {
-    a: eventOdds({ draftkings: { player_points: [["Alpha Player", 25.5, 1.85, 2], ["Bravo Player", 25.5, 1.8, 2.05]] } }),
+    a: eventOdds({ draftkings: { player_points: [["Alpha Player", 25.5, 3, 2], ["Bravo Player", 25.5, 2.8, 2.05]] } }),
     b: eventOdds({ draftkings: { player_points: [["Charlie Player", 25.5, 1.2, 5]] } })
   };
   const result = build(events, odds, { sport: "basketball_nba", rankBy: "live-positive", sideFilter: "under", maxLegs: 2,
     liveGames: new Map([["a", box(["Alpha Player", "Bravo Player"])], ["b", box(["Charlie Player"])]]) });
   assert.deepEqual(result.legs.map(leg => leg.eventId), ["a", "a"]);
   assert.ok(result.legs.every(leg => leg.side === "under" && leg.price >= 2));
-  assert.equal(result.alternates[0].price, 5);
+  assert.deepEqual(result.alternates, [], "the weak longshot cannot fill a replacement slot");
 });
 
 test("live-positive rejects stale, pregame and unverified quote timestamps", () => {
@@ -886,7 +904,7 @@ test("live-positive rejects stale, pregame and unverified quote timestamps", () 
     hooper("Alpha Player", { MIN: 3, PTS: 4 })
   ]), side("AWAY", 6, [])])]]);
   const options = { sport: "basketball_nba", rankBy: "live-positive", liveGames, sideFilter: "over" };
-  const odds = updated => eventOdds({ draftkings: { player_points: [["Alpha Player", 25.5, 2, 1.9]] } }, updated);
+  const odds = updated => eventOdds({ draftkings: { player_points: [["Alpha Player", 25.5, 2, 3]] } }, updated);
   assert.equal(build([event], { live: odds(now) }, options).legs.length, 1);
   for (const updated of [now - 7 * minute, now - 4 * minute, now + minute]) {
     assert.equal(build([event], { live: odds(updated) }, options).legs.length, 0);
@@ -901,7 +919,7 @@ test("a favorable live box score cannot promote a sub-threshold or single-book l
   const box = hoopsGame(2, "0.0", [side("HOME", 50, [hooper("Strong Player", { MIN: 22, PTS: 18, PF: 0, FG: "7-11" })]), side("AWAY", 48, [])], "Halftime");
   const options = { sport: "basketball_nba", rankBy: "live-performance", sideFilter: "over", now, liveGames: new Map([["live", box]]) };
   const run = (p, smart, two = true) => {
-    const market = { player_points: [["Strong Player", 25.5, ...prices(p)]] };
+    const market = { player_points: [["Strong Player", 25.5, ...prices(p, -0.5)]] };
     return build([game("live", now - hour, true)], { live: eventOdds({ draftkings: market, ...(two ? { fanduel: market } : {}) }) }, { ...options, smart }).legs;
   };
   assert.ok(run(.74, false)[0].estimatedHitProbability > .75);
@@ -910,7 +928,7 @@ test("a favorable live box score cannot promote a sub-threshold or single-book l
   assert.equal(run(.80, true)[0].probability, .80);
 });
 
-test("live-performance mixes odds signs and ranks court performance above price alone", () => {
+test("live-performance requires positive odds and ranks qualifying court performance above price alone", () => {
   const strong = hooper("Strong Player", { MIN: 22, PTS: 18, PF: 0, FG: "7-11" });
   const weak = hooper("Weak Player", { MIN: 18, PTS: 16, PF: 3, FG: "5-15" }, { onCourt: false });
   const bench = [hooper("Bench One", { MIN: 8 }, { starter: false }), hooper("Bench Two", { MIN: 6 }, { starter: false })];
@@ -918,7 +936,7 @@ test("live-performance mixes odds signs and ranks court performance above price 
   const options = { sport: "basketball_nba", rankBy: "live-performance", sideFilter: "over",
     liveGames: new Map([["live", box]]) };
   const result = build([game("live", now - hour, true)], { live: eventOdds({
-    draftkings: { player_points: [["Strong Player", 25.5, 2, 1.9], ["Weak Player", 25.5, 1.9, 2]] }
+    draftkings: { player_points: [["Strong Player", 25.5, 2, 2.8], ["Weak Player", 25.5, 2, 3]] }
   }) }, options);
   assert.equal(result.legs.length, 2);
   assert.deepEqual(result.legs.map(leg => leg.player), ["Strong Player", "Weak Player"]);
@@ -935,8 +953,7 @@ test("live-performance mixes odds signs and ranks court performance above price 
     const anyPrice = build([game("live", now - hour, true)], { live: eventOdds({
       draftkings: { player_points_alternate: [["Strong Player", 25.5, price, 1.9]] }
     }) }, options);
-    assert.equal(anyPrice.legs[0].price, price);
-    assert.equal(anyPrice.legs[0].alternate, true);
+    assert.deepEqual(anyPrice.legs, [], "neither a negative price nor a weak longshot qualifies");
   }
   for (const state of ["pre", "post", ""]) {
     assert.equal(build([game("live", now - hour, true)], { live: eventOdds({
@@ -945,7 +962,7 @@ test("live-performance mixes odds signs and ranks court performance above price 
   }
 });
 
-test("live hit estimates stay inside probability bounds at extreme prices, including alternates", () => {
+test("extreme negative prices and weak positive alternates cannot become suggestions", () => {
   const players = ["Short Price", "Long Price"];
   const quotes = eventOdds({ draftkings: { player_points_alternate: [
     [players[0], 25.5, 1.01, 250], [players[1], 25.5, 500, 1.01]
@@ -953,17 +970,13 @@ test("live hit estimates stay inside probability bounds at extreme prices, inclu
   const box = hoopsGame(2, "0.0", [side("HOME", 50, players.map(name => hooper(name, { MIN: 20, PTS: 18 }))), side("AWAY", 48, [])], "Halftime");
   const result = build([game("live", now - hour, true)], { live: quotes }, { sport: "basketball_nba", rankBy: "live-performance",
     sideFilter: "over", liveGames: new Map([["live", box]]), maxLegs: 1 });
-  assert.equal(result.legs.length, 1);
-  assert.equal(result.alternates.length, 1);
-  for (const leg of [...result.legs, ...result.alternates]) {
-    assert.ok(leg.estimatedHitProbability > leg.probability && leg.estimatedHitProbability < 1);
-    assert.ok(leg.performanceAdjustment < 0.005, "a strong live read should barely move the most extreme odds");
-  }
+  assert.deepEqual(result.legs, []);
+  assert.deepEqual(result.alternates, []);
 });
 
 test("bettor counts belong only to the selected book's exact outcome and never affect the estimate", () => {
   const quotes = eventOdds({
-    draftkings: { player_points_alternate: [["Role Player", 22.5, 1.5, 2.4]] },
+    draftkings: { player_points_alternate: [["Role Player", 22.5, 2, 2.4]] },
     fanduel: { player_points: [["Role Player", 25.5, 1.5, 2.4]] }
   });
   const [over, under] = quotes.bookmakers[0].markets[0].outcomes;

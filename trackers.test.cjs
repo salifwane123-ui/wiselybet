@@ -34,6 +34,7 @@ const code = [
   slice("    function normalizeName(", "    function normalizeSignalName("),
   slice("    // Players the user took out of the best parlay", "    function bestParlayLegText("),
   slice("    function bestParlayOutcomeText(", "    // The book and state lists are declared"),
+  slice("    function parlayPickEstimate(", "    function createParlayEvidence("),
   slice("    const trackerHeaderAnimationStart =", "    function setupTrackerHeaders(")
 ].join("\n");
 const trackerSnapshots = new Map();
@@ -1342,9 +1343,9 @@ test("a player taken out of the best parlay stays out for his game, and an alter
   const removedKey = "courtside.bpRemoved.v1";
   const hours = count => count * 60 * 60_000;
   const names = ({ legs, removed }) => plain([legs.map(leg => leg.player), removed.map(leg => leg.player)]);
-  const pricedBrunson = { ...brunson, price: 1.3 };
-  const pricedTatum = { ...tatum, price: 1.4 };
-  const pricedHart = { ...hart, price: 1.5 };
+  const pricedBrunson = { ...brunson, price: 2, probability: 0.55 };
+  const pricedTatum = { ...tatum, price: 2.1, probability: 0.6 };
+  const pricedHart = { ...hart, price: 2.2, probability: 0.56 };
   const data = { legs: [pricedTatum, pricedBrunson], alternates: [pricedHart] };
   assert.deepEqual(names(page.bestParlayLegsFor(data)), [["Jayson Tatum", "Jalen Brunson"], []]);
   selectedParlayLegCount = 1;
