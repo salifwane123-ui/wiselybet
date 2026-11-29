@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { deleteAccount, displayName, firebaseEnabled, firebaseSignIn, firebaseWebConfig, getSessionUser, getSubscription, getUserData, logIn, logOut, pushDataKey, queueEmail, reportActive, signUp, subscribe, updateUserData } from "./auth.mjs";
 import { randomBytes } from "node:crypto";
 import { addSubscription, removeSubscription, sendTest, startPushChecker, vapidPublicKey, pushEnabled } from "./push.mjs";
-import { bestParlayMarkets, buildBestParlay, combineBestParlays, injuredPlayers, parlayBooks, parlayRules, propsTtlMs, selectSlate, smartTicket } from "./best-parlay.mjs";
+import { bestParlayMarkets, buildBestParlay, combineBestParlays, injuredPlayers, nbaRotationEvents, nflGameContext, parlayBooks, parlayRules, propsTtlMs, selectSlate, smartTicket } from "./best-parlay.mjs";
 import { createSportsDataIO, sportsDataIOApiKey } from "./sportsdataio.mjs";
 import { createFeedReader } from "./expert-feed.mjs";
 import soccerSupport from "./soccer.js";
@@ -416,6 +416,8 @@ async function fetchLiveGame(sport, date, home, away) {
             starter: Boolean(player.starter),
             starterConfirmed: typeof player.starter === "boolean",
             onCourt: statusType.state === "in" && Boolean(player.active),
+            ...(sport === "basketball_nba" ? { onCourtConfirmed: typeof player.active === "boolean", ejected: player.ejected === true } : {}),
+            ...(sport === "americanfootball_nfl" ? { shortName: player.athlete.shortName || "", ejected: player.ejected === true } : {}),
             stats: []
           };
           playerMap.set(playerKey, playerEntry);
@@ -473,6 +475,10 @@ async function fetchLiveGame(sport, date, home, away) {
       id: String(team.team?.id || ""),
       abbreviation: team.team?.abbreviation || "",
       homeAway: team.homeAway,
+      ...(sport === "americanfootball_nfl" ? {
+        possession: typeof team.possession === "boolean" ? team.possession : null,
+        scoreConfirmed: team.score !== null && team.score !== undefined && String(team.score).trim() !== ""
+      } : {}),
       score: team.score ?? "0",
       color: team.team?.color || "",
       logo: team.team?.logo || "",
@@ -611,11 +617,14 @@ async function fetchLiveGame(sport, date, home, away) {
     venue,
     teams,
     plays,
+    ...(sport === "basketball_nba" ? { rotation: nbaRotationEvents(orderedPlays) } : {}),
+    ...(sport === "americanfootball_nfl" ? { nflContext: nflGameContext(orderedPlays, teams, status.period, status.displayClock, summary.situation) } : {}),
     injuries: (summary.injuries || []).flatMap(group =>
       (group.injuries || []).map(injury => ({
         teamId: String(group.team?.id || ""),
         name: injury.athlete?.displayName || "",
         status: injury.status || injury.type?.description || "",
+        reportedAt: injury.date || "",
         detail: injury.shortComment || injury.details?.detail || injury.details?.type || ""
       }))
     ).filter(injury => injury.name),

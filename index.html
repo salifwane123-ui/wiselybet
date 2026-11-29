@@ -4314,9 +4314,13 @@
       minutes: "on short minutes",
       blowout: "in a blowout",
       late: "too late in the game",
+      settling: "waiting for second-quarter evidence",
+      volatile: "in a close, volatile final six minutes",
+      workload: "without enough live workload evidence",
+      role: "without confirmed recent workload",
       removed: "pulled from the game",
       decided: "already over their line",
-      unverified: "not found in the box score"
+      unverified: "without verified live player/game data"
     };
     const twoWordNicknames = ["Red Sox", "White Sox", "Blue Jays", "Red Wings", "Golden Knights", "Maple Leafs", "Trail Blazers", "Blue Jackets"];
     function bestParlaySport() {
@@ -5036,6 +5040,14 @@
       if (window.wiselyPremium) note(`Add to tracker follows the whole parlay live in your tracker, set to ${title}, without opening ${title}. A leg's own link opens that pick at ${title} and adds it to your tracker too.`);
       if (legs.some(leg => Number.isFinite(leg.estimatedHitProbability))) {
         note("Live hit estimates start with sportsbook odds after removing the margin. The player's performance adjusts that baseline. In basketball, more expected court time favors an Over; fewer minutes favor an Under. Coaching decisions can change the rotation.");
+      }
+      if (legs.some(leg => leg.read?.model === "nba-context")) {
+        note("NBA context checks minutes and foul risk, starter/bench blowout exposure, recorded substitutions, shot volume, available teammates and possession pace. First-quarter picks and close games inside the final six minutes are withheld. Fourth-quarter adjustments are reduced.");
+        note("Potential assists, rebound chances, touches and defensive assignments are not supplied by this feed. Missing signals receive no invented boost; each leg explains the evidence and limitations. These are uncalibrated heuristics, not expert-verified predictions.");
+      }
+      if (legs.some(leg => leg.read?.model === "nfl-context")) {
+        note("NFL live estimates use passing attempts, carries and targets; supported halftime workload shifts; recent sacks, explicit scrambles and short targets; score direction, recent participation, possession and available timeouts. Blowouts do not automatically mean easy yards. Overtime and the final two minutes are excluded.");
+        note("Double coverage, stacked boxes, true pressure rate, checkdown intent, prevent defense and planned starter rest are not verified by this feed. Play-log signals are proxies, and missing timeout counts are not zero. These adjustments are uncalibrated heuristics, not expert-verified predictions.");
       }
       if (data.smart) {
         note("Smart pair uses one player per game. At least two books must each imply 75% or more after removing the margin on the exact line; a live pick must also clear 75% after its performance adjustment. Upcoming picks have no performance forecast.");

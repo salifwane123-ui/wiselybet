@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import {
   bestParlayMarkets, buildBestParlay, combineBestParlays, injuredPlayers, liveClock, liveRead, normalizePlayerName, parlayBooks,
-  propsTtlMs, selectSlate, smartTicket
+  propsTtlMs, selectSlate, smartTicket, nbaRotationEvents, nflGameContext
 } from "./best-parlay.mjs";
 
 const now = Date.parse("2025-01-15T20:00:00Z");
@@ -438,6 +440,405 @@ const side = (abbreviation, score, players) => ({ abbreviation, score: String(sc
 const hoopsGame = (period, clock, teams, periodLabel = `${clock} - ${period}`) => ({ state: "in", period, clock, periodLabel, teams });
 const nbaRead = (game, player, line = 25.5, market = "player_points") =>
   liveRead({ sport: "basketball_nba", market, line, player, game });
+
+const contextRead = (box, { player = "Role Player", side: pickSide = "over", line = 25.5, market = "player_points" } = {}) =>
+  liveRead({ sport: "basketball_nba", market, line, player, game: box, side: pickSide, performance: true });
+const contextGame = (period = 2, clock = "0:00", numbers = {}, details = {}, gap = 2) =>
+  hoopsGame(period, clock, [
+    { ...side("HOME", 60, [hooper("Role Player", { MIN: 20, PTS: 18, FG: "6-14", "3PT": "2-6", FT: "4-4", ...numbers }, details)]), id: "home" },
+    { ...side("AWAY", 60 - gap, []), id: "away" }
+  ]);
+
+test("NBA context waits for Q2, applies quarter foul thresholds and withholds volatile closing games", () => {
+  const first = contextGame(1, "4:00", { MIN: 8, PTS: 9 });
+  assert.equal(contextRead(first).skip, "settling");
+  assert.equal(contextRead(first, { side: "under" }).skip, "settling");
+  for (const [period, clock, minutes, fouls] of [[1, "4:00", 8, 2], [2, "6:00", 14, 3], [3, "6:00", 24, 4]]) {
+    const box = contextGame(period, clock, { MIN: minutes, PF: fouls });
+    assert.equal(contextRead(box).skip, "fouls");
+  }
+  assert.equal(contextRead(contextGame(2, "12:00", { MIN: 10, PTS: 12 })).read.model, "nba-context");
+  assert.equal(contextRead(contextGame(4, "6:00", { MIN: 30 }), { side: "under", line: 40.5 }).skip, "volatile");
+  assert.ok(contextRead(contextGame(4, "6:01", { MIN: 30 }), { side: "under", line: 40.5 }).read);
+  const late = contextRead(contextGame(4, "8:00", { MIN: 30 }), { side: "under", line: 30.5 });
+  assert.ok(late.read.notes.some(note => /adjustment is halved/.test(note.text)));
+  assert.ok(Math.abs(late.bonus) <= 0.06);
+});
+
+test("NBA blowouts reduce starter Under minutes without inventing bench minutes", () => {
+  const read = (starter, gap, side = "under") =>
+    contextRead(contextGame(3, "5:00", { MIN: 24, PTS: 12 }, { starter }, gap), { side, line: 30.5 });
+  assert.equal(read(true, 20, "over").skip, "blowout");
+  assert.ok(read(true, 20).read.remainingMinutes < read(true, 10).read.remainingMinutes);
+  assert.ok(read(true, 20).bonus > read(true, 10).bonus);
+  assert.equal(read(false, 20).read.remainingMinutes, read(false, 10).read.remainingMinutes);
+  assert.ok(read(false, 20).read.notes.some(note => /no automatic extra minutes/.test(note.text)));
+  assert.ok(contextRead(contextGame(3, "5:00", { MIN: 24, PF: 4, PTS: 8 }), { side: "under" }).read.remainingMinutes <
+    contextRead(contextGame(3, "5:00", { MIN: 24, PF: 1, PTS: 8 }), { side: "under" }).read.remainingMinutes);
+});
+
+test("NBA shot volume changes ranking at equal odds without rewarding hot shooting alone", () => {
+  const cold = hooper("Cold Volume", { MIN: 20, PTS: 12, FG: "4-18", "3PT": "2-8", FT: "2-2" });
+  const hot = hooper("Hot Low Volume", { MIN: 20, PTS: 12, FG: "4-5", "3PT": "2-2", FT: "2-2" });
+  const box = hoopsGame(2, "0:00", [side("HOME", 60, [cold, hot]), side("AWAY", 58, [])]);
+  const rows = [cold, hot].map(player => [player.name, 19.5, ...prices(0.55)]);
+  const result = build([game("live", now - hour, true)], { live: eventOdds({ draftkings: { player_points: rows } }) },
+    { sport: "basketball_nba", rankBy: "live-performance", sideFilter: "over", liveGames: new Map([["live", box]]) });
+  assert.equal(result.legs.length, 2);
+  assert.deepEqual(result.legs.map(leg => leg.player), ["Cold Volume", "Hot Low Volume"]);
+  assert.equal(result.legs[0].probability, result.legs[1].probability);
+  assert.ok(result.legs[0].estimatedHitProbability > result.legs[1].estimatedHitProbability);
+  assert.ok(result.legs[0].read.projected > result.legs[1].read.projected);
+  assert.ok(result.legs[0].read.notes.some(note => /18 field-goal attempts/.test(note.text)));
+  assert.ok(result.legs[0].read.notes.some(note => /misses do not guarantee/.test(note.text)));
+});
+
+test("NBA full substitution history adjusts confirmed quarter entries and extended rests only", () => {
+  const substitution = (entered, exited, period = 2, clock = "11:30") => ({
+    type: { text: "Substitution" }, team: { id: "home" }, period: { number: period }, clock: { displayValue: clock },
+    text: `${entered} enters the game for ${exited}`
+  });
+  const plays = [substitution("Role Player", "Other Player"), ...Array.from({ length: 30 }, () => ({ text: "misses shot" }))];
+  const rotation = nbaRotationEvents(plays);
+  assert.equal(rotation.length, 1, "an entry older than the display play window is retained");
+  const box = contextGame(2, "8:00", { MIN: 12, PTS: 14 });
+  const normal = contextRead(box);
+  const entered = contextRead({ ...box, rotation });
+  assert.equal(entered.read.rotation, "quarter-entry");
+  assert.ok(entered.read.remainingMinutes > normal.read.remainingMinutes);
+  assert.equal(contextRead({ ...box, rotation: rotation.map(event => ({ ...event, teamId: "away" })) }).read.rotation, "unconfirmed");
+  box.teams[0].players[0].onCourt = false;
+  box.clock = "6:00";
+  const resting = contextRead({ ...box, rotation: nbaRotationEvents([substitution("Other Player", "Role Player")]) });
+  assert.equal(resting.read.rotation, "extended-rest");
+  assert.ok(resting.read.remainingMinutes < contextRead(box).read.remainingMinutes);
+  box.teams[0].players[0].onCourtConfirmed = false;
+  assert.equal(contextRead({ ...box, rotation }).read.rotation, "unconfirmed");
+  assert.deepEqual(nbaRotationEvents([substitution("A", "B", 5), substitution("A", "B", 2, "99:00"), { text: "Timeout" }]), []);
+});
+
+test("NBA departures require confirmed availability and supporting workload for role adjustments", () => {
+  const box = contextGame(2, "0:00");
+  box.date = iso(now - hour);
+  box.updatedAt = iso(now);
+  const helpers = Array.from({ length: 4 }, (_, i) =>
+    hooper(`Teammate ${i}`, { MIN: 12, FG: "2-5", "3PT": "0-0", FT: "0-0", TO: 1 }));
+  box.teams[0].players.push(...helpers);
+  const baseline = contextRead(box);
+  helpers[0].ejected = true;
+  const pivot = contextRead(box);
+  assert.deepEqual(pivot.read.unavailableTeammates, ["Teammate 0"]);
+  assert.ok(pivot.bonus > baseline.bonus);
+  assert.ok(pivot.read.notes.some(note => /redistribution is not confirmed/.test(note.text)));
+  assert.equal(contextRead(box, { player: "Teammate 0", side: "under" }).skip, "removed");
+  box.teams[0].players[0].onCourt = false;
+  const restingPivot = contextRead(box);
+  helpers[0].ejected = false;
+  assert.equal(restingPivot.bonus, contextRead(box).bonus, "an unavailable teammate cannot boost a resting player");
+  box.teams[0].players[0].onCourt = true;
+  box.teams[0].players[0].stats.find(stat => stat.label === "AST").value = "3";
+  helpers[3].stats = helpers[3].stats.filter(stat => stat.label !== "AST");
+  const assistBaseline = contextRead(box, { market: "player_assists", line: 4.5 }).bonus;
+  helpers[0].ejected = true;
+  assert.equal(contextRead(box, { market: "player_assists", line: 4.5 }).bonus, assistBaseline,
+    "incomplete team assists cannot support an injury-pivot boost");
+  helpers[0].ejected = false;
+  helpers[0].onCourt = false;
+  box.injuries = [{ teamId: "home", name: helpers[0].name, status: "Out", reportedAt: iso(now - minute) }];
+  assert.deepEqual(contextRead(box).read.unavailableTeammates, ["Teammate 0"]);
+  box.injuries[0].reportedAt = iso(now - 2 * hour);
+  assert.deepEqual(contextRead(box).read.unavailableTeammates, [], "old reports cannot establish an in-game exit");
+  box.injuries[0].reportedAt = iso(now - minute);
+  box.injuries[0].teamId = "away";
+  assert.deepEqual(contextRead(box).read.unavailableTeammates, [], "another team's report must not match");
+  box.teams[0].players[0].stats.find(stat => stat.label === "PF").value = "6";
+  assert.equal(contextRead(box, { side: "under" }).skip, "removed");
+});
+
+test("NBA possession pace uses full team volume, not score; missing opportunity data stays explicit", () => {
+  const box = contextGame(2, "0:00", { FT: "4-4", TO: 2, OREB: 1 });
+  const teammate = name => hooper(name, { MIN: 12, FG: "3-8", "3PT": "1-3", FT: "1-2", OREB: 1, TO: 2 });
+  box.teams[0].players.push(...Array.from({ length: 4 }, (_, i) => teammate(`Home ${i}`)));
+  box.teams[1].players = Array.from({ length: 5 }, (_, i) => teammate(`Away ${i}`));
+  const original = contextRead(box);
+  // Home: 46 FGA + .44*12 FTA - 5 OREB + 10 TO = 56.28; away = 49.4; pace = 105.68.
+  assert.equal(original.read.pacePer48, 105.7);
+  box.teams[0].score = "100"; box.teams[1].score = "98";
+  assert.equal(contextRead(box).read.pacePer48, original.read.pacePer48);
+  box.teams[1].players[0].stats = box.teams[1].players[0].stats.filter(stat => stat.label !== "TO");
+  assert.equal(contextRead(box).read.pacePer48, null);
+  assert.ok(contextRead(box).read.notes.some(note => /Possession pace unavailable/.test(note.text)));
+  for (const [market, pattern] of [["player_assists", /Potential assists.*not available/], ["player_rebounds", /Rebound chances.*not available/]]) {
+    const read = contextRead(box, { market, side: "under", line: 8.5 });
+    assert.ok(read.read.notes.some(note => pattern.test(note.text)));
+  }
+});
+
+test("NBA missing minutes, clock, score or confirmed starter data never becomes positive evidence", () => {
+  for (const field of ["MIN", "PF"]) {
+    const box = contextGame();
+    box.teams[0].players[0].stats = box.teams[0].players[0].stats.filter(stat => stat.label !== field);
+    assert.equal(contextRead(box).skip, "unverified");
+  }
+  for (const value of ["", "unknown"]) {
+    const box = contextGame(); box.clock = value;
+    assert.equal(contextRead(box).skip, "unverified");
+  }
+  const box = contextGame();
+  delete box.teams[1].score;
+  assert.equal(contextRead(box).skip, "unverified");
+  box.teams[1].score = "58";
+  box.teams[0].players[0].starterConfirmed = false;
+  assert.equal(contextRead(box).skip, "unverified");
+});
+
+test("NBA live-game adapter retains ejections, report times and substitutions older than display plays", async () => {
+  const competition = {
+    date: iso(now - hour), status: { type: { state: "in" }, period: 2, displayClock: "8:00" },
+    competitors: [
+      { team: { id: "home", displayName: "Home" }, homeAway: "home", score: "40" },
+      { team: { id: "away", displayName: "Away" }, homeAway: "away", score: "38" }
+    ]
+  };
+  const summary = {
+    header: { competitions: [competition] },
+    boxscore: { players: [{ team: { id: "home" }, statistics: [{
+      labels: ["MIN", "PTS", "PF"], athletes: [
+        { athlete: { id: "p1", displayName: "Role Player" }, starter: true, active: true, ejected: false, stats: ["12", "14", "1"] },
+        { athlete: { id: "p2", displayName: "Other Player" }, starter: true, ejected: true, stats: ["8", "6", "2"] }
+      ]
+    }] }] },
+    plays: [
+      { id: "sub", sequenceNumber: 1, type: { text: "Substitution" }, team: { id: "home" },
+        period: { number: 2 }, clock: { displayValue: "11:30" }, text: "Role Player enters the game for Other Player" },
+      ...Array.from({ length: 30 }, (_, i) => ({ id: `play${i}`, sequenceNumber: i + 2, text: "Missed shot" }))
+    ],
+    injuries: [{ team: { id: "home" }, injuries: [{ athlete: { displayName: "Other Player" }, status: "Out", date: iso(now - minute) }] }]
+  };
+  const source = readFileSync(new URL("./server.mjs", import.meta.url), "utf8");
+  const from = source.indexOf("async function fetchLiveGame("), to = source.indexOf("\nconst apiCache", from);
+  assert.ok(from >= 0 && to > from);
+  const context = {
+    URL, Date, nbaRotationEvents, espnScoreboardSports: { basketball_nba: "basketball/nba" },
+    soccerSupport: { isSoccer: () => false }, normalizeTeamName: name => name,
+    teamsMatch: (team, name) => team.displayName === name,
+    fetchEspnJson: async url => url.pathname.endsWith("scoreboard")
+      ? { events: [{ id: "g1", competitions: [competition] }] } : summary
+  };
+  runInNewContext(source.slice(from, to), context);
+  const box = await context.fetchLiveGame("basketball_nba", "2025-01-15", "Home", "Away");
+  assert.equal(box.plays.length, 25);
+  assert.equal(box.rotation.length, 1);
+  assert.equal(box.rotation[0].entered, "Role Player");
+  assert.equal(box.teams[0].players[1].ejected, true);
+  assert.equal(box.teams[0].players[1].onCourtConfirmed, false);
+  assert.equal(box.injuries[0].reportedAt, iso(now - minute));
+  const read = contextRead(box);
+  assert.equal(read.read.rotation, "quarter-entry");
+  assert.deepEqual(Array.from(read.read.unavailableTeammates), ["Other Player"]);
+});
+
+const nflPlayer = (id, name, values) => ({ id, name, stats: Object.entries(values).map(([label, value]) => ({ label, value: String(value) })) });
+const nflBox = (period = 3, clock = "8:00", score = [17, 14]) => ({
+  state: "in", period, clock,
+  teams: [
+    { id: "home", name: "Home Team", abbreviation: "HOME", homeAway: "home", score: String(score[0]), possession: true, players: [
+      nflPlayer("qb", "Casey Quarterback", { "passing C/ATT": "18/25", "passing YDS": 180, "rushing CAR": 6, "rushing YDS": 20 }),
+      nflPlayer("primary", "Sam Receiver", { "receiving REC": 5, "receiving TGTS": 8, "receiving YDS": 30 }),
+      nflPlayer("secondary", "Taylor Receiver", { "receiving REC": 5, "receiving TGTS": 8, "receiving YDS": 30 }),
+      nflPlayer("runner", "Robin Runner", { "rushing CAR": 10, "rushing YDS": 45, "receiving REC": 4, "receiving TGTS": 5, "receiving YDS": 30 })
+    ] },
+    { id: "away", name: "Away Team", abbreviation: "AWAY", homeAway: "away", score: String(score[1]), players: [] }
+  ]
+});
+const nflPlay = (id, type, text, period = 3, clock = "10:00", extra = {}) =>
+  ({ id: String(id), sequenceNumber: Number(id), type: { text: type }, text, period: { number: period }, clock: { displayValue: clock }, start: { team: { id: "home" } }, ...extra });
+const nflRead = (box, player = "Sam Receiver", market = "player_reception_yds", line = 45.5, side = "over") =>
+  liveRead({ sport: "americanfootball_nfl", market, line, side, player, game: box, performance: true });
+const withNflContext = (box, plays, situation) => ({ ...box, nflContext: nflGameContext(plays, box.teams, box.period, box.clock, situation) });
+
+test("NFL play context attributes offense, ignores invalid/duplicate plays, and preserves unknown timeout counts", () => {
+  const box = nflBox();
+  const sack = nflPlay(1, "Sack Opp Fumble Recovery", "(Shotgun) C.Quarterback sacked for -8 yards.", 3, "12:00", { team: { id: "away" } });
+  const plays = [sack, sack, nflPlay(2, "Rush", "C.Quarterback scrambles for 8 yards."),
+    nflPlay(3, "Rush", "C.Quarterback right end for 8 yards."),
+    nflPlay(4, "Rush", "C.Quarterback kneels for -1 yards."),
+    nflPlay(5, "Pass Incompletion", "C.Quarterback spiked the ball to stop the clock."),
+    nflPlay(6, "Pass Reception", "C.Quarterback pass short middle to S.Receiver for 8 yards."),
+    nflPlay(7, "Pass Reception", "C.Quarterback pass to S.Receiver. No Play."),
+    nflPlay(8, "Pass Reception", "C.Quarterback pass to S.Receiver.", 3, "10:00", { isPenalty: true }),
+    nflPlay(9, "Pass Reception", "C.Quarterback pass to S.Receiver.", 4, "10:00"),
+    nflPlay(10, "Timeout", "Timeout #3 by HOME at 00:20.", 2, "0:20"),
+    nflPlay(11, "Timeout", "Timeout #1 by AWAY at 10:00.")];
+  const context = nflGameContext(plays, box.teams, box.period, box.clock);
+  assert.deepEqual(context.plays.map(play => play.kind), ["sack", "scramble", "run", "pass"]);
+  assert.equal(context.plays[0].teamId, "home", "a sack-fumble return still belongs to the original offense");
+  assert.equal(context.plays[0].actor, "qb");
+  assert.equal(context.plays[3].target, "primary");
+  assert.equal(context.plays[3].short, true);
+  assert.equal(context.timeouts.home.remaining, null, "first-half timeouts do not carry into Q3");
+  assert.equal(context.timeouts.away.remaining, 2);
+  const reported = nflGameContext(plays, box.teams, 3, "8:00", { awayTimeouts: 0, homeTimeouts: "0" });
+  assert.equal(reported.timeouts.away.remaining, 0);
+  assert.equal(reported.timeouts.away.source, "reported");
+  assert.equal(reported.timeouts.home.remaining, null, "invalid reports must not become zero");
+  box.teams[0].players.push(nflPlayer("ambiguous", "Sean Receiver", {}));
+  assert.equal(nflGameContext(plays, box.teams, 3, "8:00", null).plays[3].target, "");
+  box.teams[0].players.push(nflPlayer("compound", "Amon-Ra St. Brown", {}));
+  assert.equal(nflGameContext([nflPlay(12, "Pass Reception", "C.Quarterback pass to A.St.Brown for 12 yards.")],
+    box.teams, 3, "8:00").plays[0].target, "compound");
+});
+
+test("NFL second-half target distribution reorders equally priced receivers without claiming a coverage change", () => {
+  const plays = [
+    ...Array.from({ length: 10 }, (_, i) => nflPlay(i + 1, "Pass Reception",
+      `C.Quarterback pass to ${i < 6 ? "S.Receiver" : "T.Receiver"} for 5 yards.`, 2, "8:00")),
+    ...Array.from({ length: 8 }, (_, i) => nflPlay(i + 20, "Pass Reception",
+      `C.Quarterback pass short right to ${i < 2 ? "S.Receiver" : "T.Receiver"} for 5 yards.`))
+  ];
+  const box = withNflContext(nflBox(), plays);
+  const market = { player_reception_yds: ["Sam Receiver", "Taylor Receiver"].map(name => [name, 45.5, ...prices(0.55)]) };
+  const result = build([game("live", now - hour, true)], { live: eventOdds({ draftkings: market }) },
+    { sport: "americanfootball_nfl", markets: ["player_reception_yds"], rankBy: "live-performance", sideFilter: "over", liveGames: new Map([["live", box]]) });
+  assert.deepEqual(result.legs.map(leg => leg.player), ["Taylor Receiver", "Sam Receiver"]);
+  assert.equal(result.legs[0].probability, result.legs[1].probability);
+  assert.ok(result.legs[0].estimatedHitProbability > result.legs[1].estimatedHitProbability);
+  assert.ok(result.legs[0].read.usageShift > 0 && result.legs[1].read.usageShift < 0);
+  assert.ok(result.legs[0].read.notes.some(note => /does not establish double coverage/.test(note.text)));
+  assert.ok(result.legs.every(leg => leg.estimatedHitProbability > 0 && leg.estimatedHitProbability < 1));
+  const unassigned = withNflContext(nflBox(), plays.map(play => play.period.number < 3 ? play :
+    { ...play, text: play.text.replace(/[ST]\.Receiver/g, "Unknown Receiver") }));
+  assert.equal(nflRead(unassigned).read.usageShift, 0, "unmatched target names must not manufacture a lost role");
+});
+
+test("NFL pressure proxies penalize passing but reward observed short targets and explicit QB scrambles", () => {
+  const history = sacks => [
+    ...Array.from({ length: 4 }, (_, i) => nflPlay(i + 1, "Pass Reception", "C.Quarterback pass short right to R.Runner for 6 yards.")),
+    ...Array.from({ length: 3 }, (_, i) => nflPlay(i + 10, "Rush", "C.Quarterback scrambles for 5 yards.")),
+    ...Array.from({ length: 3 }, (_, i) => nflPlay(i + 20, sacks ? "Sack" : "Pass Incompletion",
+      sacks ? "C.Quarterback sacked for -4 yards." : "C.Quarterback pass incomplete deep right.")),
+    nflPlay(30, "Rush", "R.Runner right end for 2 yards.")
+  ];
+  const clean = withNflContext(nflBox(), history(false)), pressured = withNflContext(nflBox(), history(true));
+  const pass = box => nflRead(box, "Casey Quarterback", "player_pass_yds", 260.5);
+  const receive = box => nflRead(box, "Robin Runner");
+  assert.ok(pass(pressured).bonus < pass(clean).bonus);
+  assert.ok(receive(pressured).bonus > receive(clean).bonus);
+  assert.equal(receive(pressured).read.recent.shortTargets, 4);
+  const designed = withNflContext(nflBox(), history(true).map(play =>
+    ({ ...play, text: play.text.replace("scrambles", "right end") })));
+  const rush = box => nflRead(box, "Casey Quarterback", "player_rush_yds", 29.5);
+  assert.ok(rush(pressured).bonus > rush(designed).bonus);
+  assert.equal(rush(designed).read.recent.scrambles, 0);
+  assert.ok(receive(pressured).read.notes.some(note => /Sacks are not all pressures/.test(note.text)));
+});
+
+test("NFL blowouts require ongoing workload instead of assuming prevent-defense yards or starter benching", () => {
+  const plays = Array.from({ length: 12 }, (_, i) => nflPlay(i + 1, "Pass Reception",
+    `C.Quarterback pass short left to ${i % 2 ? "S.Receiver" : "T.Receiver"} for 5 yards.`, 4, "11:00"));
+  const trailing = withNflContext(nflBox(4, "9:00", [10, 34]), plays);
+  const leading = withNflContext(nflBox(4, "9:00", [34, 10]), plays);
+  const read = box => nflRead(box, "Sam Receiver", "player_reception_yds", 34.5);
+  assert.ok(read(trailing).read && read(leading).read, "neither side of a blowout is automatically dropped");
+  assert.ok(read(trailing).bonus > read(leading).bonus);
+  assert.ok(Math.abs(read(trailing).bonus) <= 0.06);
+  assert.ok(read(trailing).read.notes.some(note => /Prevent coverage and easy yards are not assumed/.test(note.text)));
+  const noRole = withNflContext(nflBox(4, "9:00", [10, 34]), plays.map(play => ({ ...play, text: play.text.replace("S.Receiver", "T.Receiver") })));
+  assert.equal(read(noRole).skip, "role");
+  assert.equal(nflRead(noRole, "Sam Receiver", "player_reception_yds", 70.5, "under").skip, "role");
+  assert.equal(read(nflBox(4, "9:00", [10, 34])).skip, "role", "missing drive data cannot assure starter participation");
+  const stale = withNflContext(nflBox(4, "9:00", [10, 34]), plays.map(play => ({ ...play, period: { number: 2 } })));
+  assert.equal(read(stale).skip, "role", "first-half work is not recent fourth-quarter participation");
+  const replacement = nflBox(4, "9:00", [20, 17]);
+  replacement.teams[0].players.push(nflPlayer("backup", "Blair Backup", { "passing C/ATT": "5/8", "passing YDS": 40 }));
+  const backupWork = withNflContext(replacement, plays.map(play => ({ ...play, text: play.text.replace("C.Quarterback", "B.Backup") })));
+  assert.equal(nflRead(backupWork, "Casey Quarterback", "player_pass_yds", 300.5, "under").skip, "role",
+    "new picks wait when the original quarterback no longer has verified recent passing work");
+});
+
+test("NFL clock management distinguishes zero, unknown and available timeouts and respects exact late cutoff", () => {
+  const read = (timeouts, possession = true, side = "under") => {
+    const box = nflBox(4, "3:00", [17, 20]); box.teams[0].possession = possession;
+    return nflRead(withNflContext(box, [], { homeTimeouts: timeouts }), "Robin Runner", "player_rush_yds", 70.5, side);
+  };
+  assert.ok(read(0).bonus > read(3).bonus, "zero timeouts reduce late designed-run opportunity for a trailing offense");
+  assert.equal(read(undefined).bonus, read(3).bonus, "unknown is not zero");
+  assert.equal(read(0, false).bonus, read(3).bonus, "without possession no hurry-up opportunity is assumed");
+  assert.equal(read(undefined).read.timeouts, null);
+  for (const [clock, allowed] of [["2:01", true], ["2:00", false], ["1:59", false]]) {
+    const result = nflRead(withNflContext(nflBox(4, clock), []), "Robin Runner", "player_rush_yds", 70.5, "under");
+    assert.equal(Boolean(result.read), allowed);
+    if (!allowed) assert.equal(result.skip, "late");
+  }
+  assert.equal(nflRead(nflBox(5, "10:00")).skip, "late");
+});
+
+test("NFL context requires real workload and valid game data without an odds-only fallback", () => {
+  const missing = nflBox();
+  missing.teams[0].players[1].stats = missing.teams[0].players[1].stats.filter(stat => stat.label !== "receiving TGTS");
+  assert.equal(nflRead(missing).skip, "unverified");
+  const oneCatch = nflBox(); oneCatch.teams[0].players[1].stats = [
+    { label: "receiving REC", value: "1" }, { label: "receiving TGTS", value: "1" }, { label: "receiving YDS", value: "80" }
+  ];
+  assert.equal(nflRead(oneCatch, "Sam Receiver", "player_reception_yds", 90.5).skip, "workload");
+  assert.equal(nflRead(nflBox(1, "10:00")).skip, "workload");
+  for (const value of ["", "unknown", "19:00"]) {
+    const box = nflBox(); box.clock = value;
+    assert.equal(nflRead(box).skip, "unverified");
+  }
+  const box = nflBox(); delete box.teams[1].score;
+  assert.equal(nflRead(box).skip, "unverified");
+  const noId = nflBox(); delete noId.teams[0].players[1].id;
+  assert.equal(nflRead(noId).skip, "unverified", "an empty id cannot match unattributed plays");
+  const plain = nflRead(nflBox());
+  assert.equal(plain.read.timeouts, null);
+  assert.equal(plain.read.sackRate, null);
+  assert.ok(plain.read.notes.some(note => /Pressure rate and time-to-throw are unavailable/.test(note.text)));
+});
+
+test("NFL live-game adapter preserves full drive signals, possession and current-half timeouts", async () => {
+  const box = nflBox(3, "8:00");
+  const competition = { date: iso(now - hour), status: { type: { state: "in" }, period: 3, displayClock: "8:00" },
+    competitors: box.teams.map(team => ({ team: { id: team.id, displayName: team.name, abbreviation: team.abbreviation },
+      homeAway: team.homeAway, score: team.score, possession: team.possession })) };
+  const useful = [
+    nflPlay(1, "Pass Reception", "C.Quarterback pass short middle to S.Receiver for 8 yards."),
+    nflPlay(2, "Timeout", "Timeout #3 by HOME at 10:00.")
+  ];
+  const summary = {
+    header: { competitions: [competition] },
+    boxscore: { players: [{ team: { id: "home" }, statistics: ["passing", "rushing", "receiving"].map(group => ({
+      name: group, labels: group === "passing" ? ["C/ATT", "YDS"] : group === "rushing" ? ["CAR", "YDS"] : ["REC", "TGTS", "YDS"],
+      athletes: box.teams[0].players.filter(player => player.stats.some(stat => stat.label.startsWith(group))).map(player => ({
+        athlete: { id: player.id, displayName: player.name }, stats: player.stats.filter(stat => stat.label.startsWith(group)).map(stat => stat.value)
+      }))
+    })) }] },
+    drives: { previous: [{ team: { id: "home" }, plays: useful }], current: { team: { id: "home" }, plays:
+      Array.from({ length: 30 }, (_, i) => nflPlay(i + 10, "Official Timeout", "Official Timeout.")) } },
+    plays: [useful[0]]
+  };
+  const source = readFileSync(new URL("./server.mjs", import.meta.url), "utf8");
+  const from = source.indexOf("async function fetchLiveGame("), to = source.indexOf("\nconst apiCache", from);
+  assert.ok(from >= 0 && to > from);
+  const context = { URL, Date, nflGameContext, espnScoreboardSports: { americanfootball_nfl: "football/nfl" },
+    soccerSupport: { isSoccer: () => false }, normalizeTeamName: name => name,
+    teamsMatch: (team, name) => team.displayName === name,
+    fetchEspnJson: async url => url.pathname.endsWith("scoreboard")
+      ? { events: [{ id: "g1", competitions: [competition] }] } : summary };
+  runInNewContext(source.slice(from, to), context);
+  const result = await context.fetchLiveGame("americanfootball_nfl", "2025-01-15", "Home Team", "Away Team");
+  assert.equal(result.plays.length, 25);
+  assert.equal(result.nflContext.plays.length, 1, "duplicate plays collapse and old drives survive display trimming");
+  assert.equal(result.nflContext.plays[0].target, "primary");
+  assert.equal(result.nflContext.timeouts.home.remaining, 0);
+  assert.equal(result.nflContext.timeouts.away.remaining, null);
+  assert.equal(result.teams[0].possession, true);
+  assert.equal(nflRead(result).read.model, "nfl-context");
+  delete competition.competitors[1].score;
+  const unscored = await context.fetchLiveGame("americanfootball_nfl", "2025-01-15", "Home Team", "Away Team");
+  assert.equal(unscored.teams[1].scoreConfirmed, false);
+  assert.equal(nflRead(unscored).skip, "unverified", "the display's zero fallback is not verified game-script data");
+});
 
 test("live-positive suggestions require verified live games and selected-book +100 odds including alternate lines", () => {
   const players = ["Alpha Player", "Bravo Player", "Charlie Player", "Delta Player"];

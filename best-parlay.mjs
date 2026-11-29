@@ -285,6 +285,171 @@ function scoreNote(read, hoops) {
   return { tone: "neutral", text };
 }
 
+// Keep the whole substitution history, not just the last 25 display plays.
+export function nbaRotationEvents(plays) {
+  return (Array.isArray(plays) ? plays : []).flatMap(play => {
+    const match = /^(.+?) enters the game for (.+)$/.exec(String(play.text || ""));
+    const period = Number(play.period?.number);
+    const clock = String(play.clock?.displayValue || "");
+    if (play.type?.text !== "Substitution" || !match || !Number.isInteger(period) || period < 1 || period > 4 ||
+        !/^\d{1,2}:[0-5]\d$/.test(clock) || clockMinutes(clock) > 12) return [];
+    return [{ teamId: String(play.team?.id || ""), period, clock, entered: match[1], exited: match[2] }];
+  });
+}
+
+function shotPair(stats, label) {
+  const match = /^(\d+)-(\d+)$/.exec(stats.text(label).trim());
+  if (!match || Number(match[1]) > Number(match[2])) return null;
+  return { made: Number(match[1]), attempts: Number(match[2]) };
+}
+
+function nbaTeamVolume(team) {
+  const players = Array.isArray(team?.players) ? team.players : [];
+  if (players.length < 5) return null;
+  let attempts = 0, misses = 0, possessions = 0;
+  for (const player of players) {
+    const stats = statReader(player.stats);
+    const fg = shotPair(stats, "FG"), ft = shotPair(stats, "FT");
+    const offensive = stats.number("OREB"), turnovers = stats.number("TO");
+    if (!fg || !ft || offensive === null || turnovers === null || offensive < 0 || turnovers < 0) return null;
+    attempts += fg.attempts;
+    misses += fg.attempts - fg.made;
+    possessions += fg.attempts + 0.44 * ft.attempts - offensive + turnovers;
+  }
+  return possessions > 0 ? { attempts, misses, possessions } : null;
+}
+
+function nbaPerformanceRead({ market, line, game, clock, found, stats, read, side }) {
+  const { athlete, team, opponent } = found;
+  const under = side === "under";
+  const elapsed = 48 - clock.left;
+  const minuteText = stats.text("MIN").trim();
+  const minutes = /^\d+:[0-5]\d$/.test(minuteText)
+    ? Number(minuteText.split(":")[0]) + Number(minuteText.split(":")[1]) / 60
+    : /^\d+(?:\.\d+)?$/.test(minuteText) ? Number(minuteText) : null;
+  const fouls = stats.number("PF");
+  const period = Number(game.period);
+  const scoresKnown = [team.score, opponent?.score].every(score =>
+    score !== null && score !== undefined && String(score).trim() !== "" && Number.isInteger(Number(score)) && Number(score) >= 0);
+  if (minutes === null || minutes < 0 || minutes > elapsed + 1 || !Number.isInteger(fouls) || fouls < 0 || fouls > 6 ||
+      !scoresKnown || !Number.isInteger(period) || period < 1 ||
+      !/^(?:\d{1,2}:[0-5]\d(?:\.\d+)?|\d+(?:\.\d+)?)$/.test(String(game.clock)) ||
+      clockMinutes(game.clock) > 12 || typeof athlete.starter !== "boolean" || athlete.starterConfirmed === false ||
+      !Number.isInteger(read.current) || read.current < 0) return { skip: "unverified" };
+
+  const unavailable = (player, playerTeam) => {
+    if (player.ejected === true || (statReader(player.stats).number("PF") ?? 0) >= 6) return true;
+    if (player.onCourt !== false || player.onCourtConfirmed === false) return false;
+    return (game.injuries || []).some(injury => injury.teamId === playerTeam.id &&
+      normalizePlayerName(injury.name) === normalizePlayerName(player.name) && /^out$/i.test(injury.status) &&
+      Date.parse(injury.reportedAt) >= Date.parse(game.date) && Date.parse(injury.reportedAt) <= Date.parse(game.updatedAt));
+  };
+  if (unavailable(athlete, team)) return { skip: "removed" };
+  const quarter = clockMinutes(game.clock) === 0 ? Math.min(4, period + 1) : period;
+  const foulLimit = quarter + 1;
+  if (!under && fouls >= foulLimit) return { skip: "fouls" };
+  if (period === 1) return { skip: "settling" };
+  if (minutes < 6) return { skip: "minutes" };
+  const gap = Math.abs(read.teamScore - read.opponentScore);
+  if (period === 4 && clockMinutes(game.clock) <= 6 && gap <= 8) return { skip: "volatile" };
+  const starter = athlete.starter === true;
+  const onCourt = athlete.onCourtConfirmed === false ? null : athlete.onCourt;
+  const blowout = (gap >= 20 && clock.left <= 18) || (gap >= 15 && clock.left <= 12);
+  if (starter && blowout && !under) return { skip: "blowout" };
+  const oneAway = fouls >= 3 && fouls === foulLimit - 1;
+  const foulFactor = fouls >= foulLimit ? 0.7 : oneAway ? 0.88 : 1;
+  let share = clamp((minutes + (starter ? 0.7 : 0.4) * 12) / (elapsed + 12), 0, 1);
+  if (share < 0.35) return { skip: "minutes" };
+  const substitutions = (game.rotation || []).filter(event => event.teamId && event.teamId === team.id &&
+    (normalizePlayerName(event.entered) === normalizePlayerName(athlete.name) ||
+      normalizePlayerName(event.exited) === normalizePlayerName(athlete.name)))
+    .map(event => ({ ...event, elapsed: (event.period - 1) * 12 + 12 - clockMinutes(event.clock) }))
+    .filter(event => event.elapsed <= elapsed)
+    .sort((a, b) => a.elapsed - b.elapsed);
+  const lastSub = substitutions.at(-1);
+  const entered = lastSub && normalizePlayerName(lastSub.entered) === normalizePlayerName(athlete.name);
+  const quarterEntry = onCourt === true && entered && lastSub.period === period &&
+    [2, 4].includes(period) && clockMinutes(lastSub.clock) >= 10;
+  const extendedRest = onCourt === false && lastSub && !entered && elapsed - lastSub.elapsed >= 4;
+  share = clamp(share + (quarterEntry ? 0.05 : extendedRest ? -0.08 : 0), 0, 1);
+  const remainingMinutes = Math.min(clock.left, clock.left * share * foulFactor *
+    (starter && blowout ? 0.65 : starter && gap <= 8 ? 1.04 : 1));
+  const baselineRate = line / Math.max(12, share * 48);
+  let rate = (read.current + baselineRate * 10) / (minutes + 10);
+  const fg = shotPair(stats, "FG"), threes = shotPair(stats, "3PT"), ft = shotPair(stats, "FT");
+  let volumeFit = 0;
+  let opportunityPoints = null;
+  // Conservative conversion anchors damp hot/cold shooting; they are not player-specific forecasts.
+  if (market === "player_points" && fg && threes && ft && threes.attempts <= fg.attempts) {
+    opportunityPoints = (fg.attempts - threes.attempts) * 0.45 * 2 + threes.attempts * 0.35 * 3 + ft.attempts * 0.75;
+    const volumeRate = (opportunityPoints + baselineRate * 10) / (minutes + 10);
+    rate = (rate + volumeRate) / 2;
+    volumeFit = clamp((volumeRate / baselineRate - 1) * 0.045, -0.03, 0.035);
+  }
+  const projected = read.current + rate * remainingMinutes;
+  const ratio = projected / line;
+  if (under ? ratio >= 1 : ratio < 1) return { skip: under ? "ahead" : "behind" };
+  const responsibility = observedResponsibility("basketball_nba", market, team, read.current);
+  const teamVolume = nbaTeamVolume(team), opponentVolume = nbaTeamVolume(opponent);
+  const possessions = teamVolume && opponentVolume ? (teamVolume.possessions + opponentVolume.possessions) / 2 : null;
+  const pacePer48 = possessions === null ? null : possessions / elapsed * 48;
+  const shotShare = fg && teamVolume?.attempts > 0 ? fg.attempts / teamVolume.attempts : null;
+  const departures = (team.players || []).filter(player => player !== athlete &&
+    (statReader(player.stats).number("MIN") ?? 0) > 0 && unavailable(player, team));
+  const leadingDepartures = departures.filter(player => player.starter === true ||
+    (shotPair(statReader(player.stats), "FG")?.attempts ?? 0) >= 4 || (statReader(player.stats).number("AST") ?? 0) >= 2);
+  const bench = (team.players || []).filter(player => player !== athlete && player.starter === false &&
+    positionGroup(player.position) === positionGroup(athlete.position) &&
+    (statReader(player.stats).number("MIN") ?? 0) > 0 && !unavailable(player, team)).length;
+  const assistsKnown = (team.players || []).length >= 5 &&
+    team.players.every(player => statReader(player.stats).number("AST") !== null);
+  const roleOpportunity = onCourt === true && leadingDepartures.length > 0 &&
+    (market === "player_points" ? shotShare >= 0.2 : market === "player_assists" && assistsKnown && responsibility >= 0.25);
+  const exposure = clamp((remainingMinutes / clock.left - 0.55) * 0.1, -0.04, 0.035) - Math.min(bench, 3) * 0.003;
+  const paceFit = clamp((under ? 1 - ratio : ratio - 1) * 0.2, -0.04, 0.05);
+  const paceAdjustment = pacePer48 === null ? 0 : clamp((pacePer48 / 100 - 1) * 0.03, -0.008, 0.008);
+  let bonus = clamp(paceFit + (under ? -1 : 1) * (exposure + volumeFit + paceAdjustment + (roleOpportunity ? 0.008 : 0)), -0.12, 0.12);
+  if (period === 4) bonus *= 0.5;
+  const pace = under ? ratio <= 0.88 ? "hot" : "on" : ratio >= 1.12 ? "hot" : "on";
+  const result = {
+    ...read, model: "nba-context", side, minutes: round1(minutes), elapsed: round1(elapsed), fouls, foulLimit,
+    starter, onCourt, bench, remainingMinutes: round1(remainingMinutes), projected: round1(projected), pace,
+    responsibility: responsibility === null ? null : round4(responsibility),
+    shotShare: shotShare === null ? null : round4(shotShare), pacePer48: pacePer48 === null ? null : round1(pacePer48),
+    rotation: quarterEntry ? "quarter-entry" : extendedRest ? "extended-rest" : "unconfirmed",
+    unavailableTeammates: departures.map(player => player.name)
+  };
+  const notes = [
+    paceNote(result, line, pace, `in ${round1(minutes)} min`, side),
+    { tone: "neutral", text: `Minutes: about ${Math.round(remainingMinutes)} more estimated from observed playing time, score and foul risk; not a confirmed rotation.` },
+    { tone: fouls >= foulLimit || oneAway ? "warn" : "neutral", text: `Fouls: ${fouls}; ${fouls >= foulLimit ? "elevated bench risk reduces expected minutes" : oneAway ? "one more reaches this quarter's caution threshold" : "below this quarter's caution threshold"}.` },
+    { tone: blowout ? "warn" : "neutral", text: blowout
+      ? `Score: ${gap}-point gap. ${starter ? "Starter minutes are discounted; this supports an Under, not a guaranteed early exit" : "Bench minutes can rise in a blowout, but no automatic extra minutes are assumed"}.`
+      : gap <= 8 ? `Score: ${gap}-point game; competitive minutes may continue, but the closing lineup is not confirmed.`
+        : `Score: ${gap}-point gap; monitor whether the game stays competitive.` },
+    { tone: extendedRest ? "warn" : "neutral", text: quarterEntry
+      ? `Rotation: entered at Q${lastSub.period} ${lastSub.clock} and is on court now; a modest minutes adjustment, not a predicted stagger.`
+      : extendedRest ? "Rotation: a recorded substitution and at least four minutes on the bench reduce the minutes estimate."
+        : "Rotation: no confirmed current quarter-start stint. Substitute readiness and future check-ins are not available." }
+  ];
+  notes.push({ tone: "neutral", text: `Bench competition: ${bench} other same-position substitutes have played. This is observed participation, not a forecast of who checks in next.` });
+  if (market === "player_points") notes.push({ tone: "neutral", text: fg
+    ? `Shot volume: ${fg.attempts} field-goal attempts, ${fg.made} made${ft ? `, ${ft.attempts} free-throw attempts` : ""}${shotShare === null ? "" : `; ${Math.round(shotShare * 100)}% of team FGA`}. ${opportunityPoints === null ? "Incomplete shot detail; no shooting-efficiency adjustment." : "Hot/cold conversion is damped; misses do not guarantee a rebound in scoring."}`
+    : "Shot volume unavailable; no shooting-efficiency adjustment." });
+  if (market === "player_assists") notes.push({ tone: "neutral", text: `${read.current} recorded assists${responsibility === null ? "" : ` (${Math.round(responsibility * 100)}% of team assists)`}. Potential assists, touches and teammates' missed assisted shots are not available; no extra assists are assumed.` });
+  if (market === "player_rebounds") notes.push({ tone: "neutral", text: `${read.current} recorded rebounds${teamVolume && opponentVolume ? `; ${teamVolume.misses + opponentVolume.misses} missed field goals across both teams` : ""}. Rebound chances and player positioning are not available; missed shots are not individual chances.` });
+  notes.push({ tone: "neutral", text: pacePer48 === null
+    ? "Possession pace unavailable: incomplete team shot, free-throw, offensive-rebound or turnover data. Score alone is not used as pace."
+    : `Possession pace: about ${Math.round(pacePer48)} per team per 48 minutes, estimated from FGA + 0.44 x FTA - OREB + TO, not the score. This is a box-score proxy.` });
+  if (departures.length) notes.push({ tone: "warn", text: `Availability: ${departures.map(player => player.name).join(", ")} unavailable after participating. ${roleOpportunity ? "This player has an observed workload that may absorb some opportunity; redistribution is not confirmed." : "No automatic usage increase without supporting workload."}` });
+  const opponentDepartures = (opponent?.players || []).filter(player => unavailable(player, opponent));
+  notes.push({ tone: "neutral", text: `${opponentDepartures.length ? `Matchup: ${opponentDepartures.map(player => player.name).join(", ")} unavailable. ` : "Matchup: "}Defensive assignments, switches and coverage changes are not verified; no matchup boost is assumed.` });
+  notes.push({ tone: period === 4 ? "warn" : "neutral", text: period === 4
+    ? "Fourth-quarter volatility: fouling, free throws and closing lineups can change quickly. The live adjustment is halved; close games inside six minutes are excluded."
+    : "Timing: first-quarter picks are withheld. Second/third-quarter observations are steadier, not certainty." });
+  return { read: { ...result, notes }, bonus: round4(bonus) };
+}
+
 // Basketball: his scoring rate blended with the line's, over the minutes he is likely to get. Players in foul
 // trouble, on limited minutes, in a blowout or behind the pace the line needs are left out.
 function basketballRead({ sport, market, line, game, clock, found, stats, read, side = "over", performance = false }) {
@@ -391,6 +556,180 @@ function basketballRead({ sport, market, line, game, clock, found, stats, read, 
   };
 }
 
+function footballPlayPlayer(team, text) {
+  const matches = (team.players || []).filter(player => {
+    const words = nameWords(player.name);
+    const parts = String(player.name || "").split(/\s+/);
+    const aliases = [player.name, player.shortName, parts.length > 1 ? `${parts[0][0]}.${parts.slice(1).join(" ")}` : "",
+      words.length > 1 ? `${words[0][0]}.${words.at(-1)}` : ""].filter(Boolean);
+    return aliases.some(alias => {
+      const pattern = alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*").replace(/\\\./g, "\\.\\s*");
+      return new RegExp(`^${pattern}(?=\\s|\\(|$)`, "i").test(text);
+    });
+  });
+  return matches.length === 1 ? String(matches[0].id || "") : "";
+}
+
+// Normalize full drive history before the display feed is trimmed; start.team is the offense, even on turnovers.
+export function nflGameContext(rawPlays, teams, period, clock, situation = {}) {
+  const elapsed = (Number(period) - 1) * 15 + 15 - clockMinutes(clock);
+  const half = Number(period) <= 2 ? 1 : 2;
+  const timeouts = Object.fromEntries(teams.map(team => {
+    const reported = situation?.[`${team.homeAway}Timeouts`];
+    return [team.id, { remaining: Number.isInteger(reported) && reported >= 0 && reported <= 3 ? reported : null,
+      source: Number.isInteger(reported) && reported >= 0 && reported <= 3 ? "reported" : "unavailable" }];
+  }));
+  const unique = new Map();
+  for (const play of Array.isArray(rawPlays) ? rawPlays : []) {
+    const id = String(play.id || "");
+    if (id) unique.set(id, play);
+  }
+  const plays = [];
+  for (const play of [...unique.values()].sort((a, b) => Number(a.sequenceNumber) - Number(b.sequenceNumber))) {
+    const quarter = Number(play.period?.number), time = String(play.clock?.displayValue || "");
+    if (!Number.isInteger(quarter) || quarter < 1 || quarter > 4 || !/^\d{1,2}:[0-5]\d$/.test(time) ||
+        clockMinutes(time) > 15) continue;
+    const at = (quarter - 1) * 15 + 15 - clockMinutes(time);
+    if (at > elapsed) continue;
+    const text = String(play.text || "").replace(/^(?:\([^)]*\)\s*)+/, "").trim();
+    const timeout = /^Timeout #([1-3]) by (.+?) at\b/i.exec(text);
+    if (timeout && (quarter <= 2 ? 1 : 2) === half) {
+      const owners = teams.filter(team => [team.abbreviation, team.name].some(name =>
+        name && name.toLowerCase() === timeout[2].toLowerCase()));
+      if (owners.length === 1 && timeouts[owners[0].id].source !== "reported") {
+        timeouts[owners[0].id] = { remaining: 3 - Number(timeout[1]), source: "numbered timeout log" };
+      }
+    }
+    if (play.isPenalty || /\bno play\b|overturned|reversed|two.point|extra point attempt/i.test(text)) continue;
+    const type = String(play.type?.text || "");
+    const kind = /^Sack/i.test(type) ? "sack" : /^Pass/i.test(type) ? "pass"
+      : /^Rush/i.test(type) ? /\bscrambles?\b/i.test(text) ? "scramble" : "run" : "";
+    if (!kind || /\bkneels?\b|\bspik(?:e[sd]?|ing)\b/i.test(text)) continue;
+    const teamId = String(play.start?.team?.id ||
+      play.teamParticipants?.find(entry => entry.type === "offense")?.id || play.team?.id || "");
+    const team = teams.find(team => team.id === teamId);
+    if (!team) continue;
+    const actor = footballPlayPlayer(team, text);
+    const targetText = kind === "pass" ? /\bto\s+(.+)/i.exec(text)?.[1] || "" : "";
+    plays.push({
+      id: String(play.id), teamId, period: quarter, elapsed: at, kind, actor,
+      target: targetText ? footballPlayPlayer(team, targetText) : "",
+      short: kind === "pass" && /\bpass(?:es)?(?: incomplete)? short\b/i.test(text)
+    });
+  }
+  return { plays, timeouts };
+}
+
+function footballWorkload(plays, playerId) {
+  const count = predicate => plays.filter(predicate).length;
+  return {
+    plays: plays.length, passes: count(play => play.kind === "pass"),
+    runs: count(play => play.kind === "run"),
+    rushes: count(play => ["run", "scramble"].includes(play.kind)),
+    identifiedRushes: count(play => ["run", "scramble"].includes(play.kind) && play.actor),
+    dropbacks: count(play => play.kind !== "run"), sacks: count(play => play.kind === "sack"),
+    targets: count(play => play.target === playerId),
+    identifiedTargets: count(play => play.kind === "pass" && play.target),
+    shortTargets: count(play => play.target === playerId && play.short),
+    carries: count(play => play.actor === playerId && ["run", "scramble"].includes(play.kind)),
+    ownDropbacks: count(play => play.actor === playerId && play.kind !== "run"),
+    scrambles: count(play => play.actor === playerId && play.kind === "scramble")
+  };
+}
+
+function nflPerformanceRead({ market, line, game, found, stats, read, side }) {
+  const { athlete, team, opponent } = found;
+  const period = Number(game.period), clock = String(game.clock || "");
+  if (!String(athlete.id || "").trim() || !String(team.id || "").trim() ||
+      team.scoreConfirmed === false || opponent?.scoreConfirmed === false ||
+      !Number.isInteger(period) || period < 1 || !/^(?:\d{1,2}:[0-5]\d(?:\.\d+)?|\d+(?:\.\d+)?)$/.test(clock) ||
+      clockMinutes(clock) > 15 || ![team.score, opponent?.score].every(value =>
+        value !== null && value !== undefined && String(value).trim() !== "" && Number.isInteger(Number(value)) && Number(value) >= 0)) return { skip: "unverified" };
+  if (period > 4 || period === 4 && clockMinutes(clock) <= 2) return { skip: "late" };
+  if (athlete.ejected === true) return { skip: "removed" };
+  const elapsed = (period - 1) * 15 + 15 - clockMinutes(clock), left = 60 - elapsed;
+  const passing = market === "player_pass_yds", receiving = market === "player_reception_yds";
+  if (!passing && !receiving && market !== "player_rush_yds") return { skip: "unverified" };
+  const count = label => /^\d+$/.test(stats.text(label)) ? Number(stats.text(label)) : null;
+  const passPair = /^(\d+)\/(\d+)$/.exec(stats.text("passing C/ATT"));
+  const attempts = passPair && Number(passPair[1]) <= Number(passPair[2]) ? Number(passPair[2]) : null;
+  const quarterback = attempts !== null && attempts >= 6;
+  const targets = count("receiving TGTS"), receptions = count("receiving REC"), carries = count("rushing CAR");
+  const workload = passing ? attempts : receiving ? targets : carries;
+  if (workload === null || receiving && (receptions === null || receptions > targets) || !Number.isInteger(read.current)) return { skip: "unverified" };
+  if (elapsed < 7.5 || workload < (passing ? 6 : 3)) return { skip: "workload" };
+  const playerId = String(athlete.id || "");
+  const plays = (game.nflContext?.plays || []).filter(play => play.teamId === team.id && play.elapsed <= elapsed);
+  const first = footballWorkload(plays.filter(play => play.period <= 2), playerId);
+  const second = footballWorkload(plays.filter(play => play.period >= 3), playerId);
+  const recent = footballWorkload(plays.filter(play => play.elapsed >= elapsed - 12).slice(-12), playerId);
+  const observed = passing ? recent.ownDropbacks : receiving ? recent.targets : recent.carries;
+  const margin = read.teamScore - read.opponentScore;
+  const blowout = period === 4 && Math.abs(margin) >= 17;
+  // No-target stretches do not prove a benching. Withhold new blowout picks when participation is uncertain.
+  if (recent.plays >= 10 && observed === 0 && (passing || blowout)) return { skip: "role" };
+  if (blowout && (recent.plays < 8 || observed < (passing ? 3 : 2))) return { skip: "role" };
+  let usage = 0;
+  if (receiving && first.passes >= 8 && second.passes >= 6 &&
+      first.identifiedTargets >= first.passes * 0.7 && second.identifiedTargets >= second.passes * 0.7) {
+    usage = clamp(second.targets / second.passes - first.targets / first.passes, -0.25, 0.25);
+  } else if (!passing && !receiving && first.rushes >= 4 && second.rushes >= 4 &&
+      first.identifiedRushes >= first.rushes * 0.7 && second.identifiedRushes >= second.rushes * 0.7) {
+    usage = clamp(second.carries / second.rushes - first.carries / first.rushes, -0.25, 0.25);
+  } else if (passing && first.plays >= 10 && second.plays >= 8 && recent.ownDropbacks >= 3) {
+    usage = clamp(second.passes / second.plays - first.passes / first.plays, -0.25, 0.25);
+  }
+  const sackRate = recent.dropbacks >= 6 ? recent.sacks / recent.dropbacks : null;
+  const pressure = sackRate === null ? 0 : passing ? -Math.min(0.025, sackRate * 0.08)
+    : receiving && recent.shortTargets >= 2 && sackRate >= 0.1 ? 0.015
+      : !receiving && quarterback && recent.scrambles >= 2 ? Math.min(0.025, recent.scrambles / recent.dropbacks * 0.06) : 0;
+  let script = 0;
+  if (period >= 3 && recent.plays >= 8) {
+    const passHeavy = recent.passes / recent.plays >= 0.6;
+    if (margin <= -9 && passHeavy) script = passing || receiving && recent.targets >= 2 ? 0.015 : !receiving && !quarterback ? -0.02 : 0;
+    else if (margin >= 9 && recent.runs / recent.plays >= 0.5) script = !passing && !receiving && recent.carries >= 2 ? 0.015 : -0.015;
+  }
+  const timeout = game.nflContext?.timeouts?.[team.id];
+  const remainingTimeouts = Number.isInteger(timeout?.remaining) && timeout.remaining >= 0 && timeout.remaining <= 3 ? timeout.remaining : null;
+  const lateHalf = [2, 4].includes(period) && clockMinutes(clock) <= 5;
+  const clockAdjustment = lateHalf && margin <= 0 && team.possession === true && remainingTimeouts === 0
+    ? passing || receiving ? 0.012 : !quarterback ? -0.025 : 0 : 0;
+  const environment = usage * 0.08 + pressure + script + clockAdjustment;
+  const progress = elapsed / 60;
+  const rate = (read.current + line * 0.25) / (progress + 0.25);
+  const projected = read.current + Math.max(0, rate) * (left / 60) * clamp(1 + environment * 3, 0.75, 1.25);
+  const ratio = projected / line, under = side === "under";
+  if (under ? ratio >= 1 : ratio < 1) return { skip: under ? "ahead" : "behind" };
+  const pace = under ? ratio <= 0.88 ? "hot" : "on" : ratio >= 1.12 ? "hot" : "on";
+  let bonus = clamp(clamp((under ? 1 - ratio : ratio - 1) * 0.2, -0.04, 0.05) + (under ? -1 : 1) * environment, -0.12, 0.12);
+  if (blowout || lateHalf) bonus *= 0.5;
+  const result = { ...read, model: "nfl-context", projected: round1(projected), pace, workload,
+    firstHalf: first, secondHalf: second, recent, usageShift: round4(usage),
+    sackRate: sackRate === null ? null : round4(sackRate), timeouts: remainingTimeouts };
+  const notes = [
+    paceNote(result, line, pace, "so far", side),
+    { tone: "neutral", text: passing ? `Workload: ${attempts} passing attempts; recent classified plays include ${recent.ownDropbacks} dropbacks by this quarterback.`
+      : receiving ? `Workload: ${targets} targets, ${receptions} receptions. A target is an opportunity, not a promised catch.`
+        : `Workload: ${carries} carries; ${recent.scrambles} recent plays explicitly labeled scrambles. Designed runs and kneels are not counted as scrambles.` },
+    { tone: "neutral", text: usage !== 0
+      ? `Halftime workload shift: ${usage > 0 ? "increased" : "decreased"} ${receiving ? "target share" : passing ? "team pass share" : "carry share"} in classified second-half plays. This changes the estimate, but does not establish double coverage or a stacked box.`
+      : "Coverage: no supported halftime workload shift yet. Double teams, stacked boxes, coverage assignments and routes are not supplied; no coverage boost is assumed." },
+    { tone: sackRate !== null && sackRate >= 0.1 ? "warn" : "neutral", text: sackRate === null
+      ? "Pressure: too few classified dropbacks to compare sacks or scrambles. Pressure rate and time-to-throw are unavailable."
+      : `Pressure proxy: ${recent.sacks} sacks in ${recent.dropbacks} recent classified dropbacks; ${recent.shortTargets} short targets to this player. Sacks are not all pressures, and short passes do not prove checkdown intent.` },
+    { tone: blowout ? "warn" : "neutral", text: `Game script: ${margin === 0 ? "tied" : `${margin > 0 ? "leading" : "trailing"} by ${Math.abs(margin)}`}. ${blowout
+      ? "Recent workload is required and the adjustment is halved; starters may be pulled. Prevent coverage and easy yards are not assumed."
+      : "Pass/run lean changes only with supporting recent play volume, not the score alone."}` },
+    { tone: lateHalf ? "warn" : "neutral", text: remainingTimeouts === null
+      ? "Clock management: timeouts unavailable; missing data is not treated as zero. No timeout-based adjustment."
+      : `Clock management: ${remainingTimeouts} timeouts remaining (${timeout.source}). ${clockAdjustment
+        ? "Trailing/tied offense has possession late in the half with no timeouts: passing opportunity rises and designed-run opportunity falls; sideline routes are not verified."
+        : "Possession, score and remaining half time do not establish a no-timeout hurry-up adjustment."}` },
+    { tone: "neutral", text: `Participation: ${recent.plays} recent classified offensive plays. Snap counts, planned starter rest and future substitutions are not available. Overtime and the final two minutes are excluded.` }
+  ];
+  return { read: { ...result, notes }, bonus: round4(bonus) };
+}
+
 // Other sports: his total so far blended with the line over the share of the game left (for a pitcher, over the
 // innings a starter usually has left in a six-inning outing).
 function gameRead({ sport, market, line, clock, found, stats, read, side = "over", performance = false }) {
@@ -464,7 +803,7 @@ export function liveRead({ sport, market, line, player, game, side = "over", per
   if (current === null) return { skip: "unverified" };
   const need = Math.floor(line) + 1 - current;
   if (side === "under" ? current >= line : need <= 0) return { skip: "decided" };
-  if (clock.late) return { skip: "late" };
+  if (clock.late && !(sport === "americanfootball_nfl" && performance)) return { skip: "late" };
   const read = {
     clock: clock.label,
     left: clock.left,
@@ -482,6 +821,8 @@ export function liveRead({ sport, market, line, player, game, side = "over", per
   };
   read.leftText = `${timeLeftText(read)} left`;
   const context = { sport, market, line, game, clock, found, stats, read, side, performance };
+  if (sport === "basketball_nba" && performance) return nbaPerformanceRead(context);
+  if (sport === "americanfootball_nfl" && performance) return nflPerformanceRead(context);
   return hoopsShapes[sport] ? basketballRead(context) : gameRead(context);
 }
 
