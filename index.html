@@ -2968,6 +2968,10 @@
                 <option value="upcoming">Upcoming only</option>
                 <option value="both">Both</option>
               </select>
+              <select id="bp-markets-select" class="bp-select bp-side-select" aria-label="Markets for parlay suggestions">
+                <option value="on">Props + totals</option>
+                <option value="off">Player props only</option>
+              </select>
               <select id="bp-book" class="bp-select bp-book-select" aria-label="Your sportsbook"><option value="">Your sportsbook…</option></select>
               <select id="bp-state" class="bp-select bp-state-select" aria-label="Your state" hidden></select>
               <select id="bp-legs" class="bp-select" aria-label="Number of legs"></select>
@@ -3660,6 +3664,7 @@
       parlaySport: "all",
       parlaySide: "all",
       parlayGames: "live",
+      parlayTotals: true,
       parlayBook: "",
       parlayState: "",
       parlayLegs: 8,
@@ -3723,6 +3728,7 @@
     const bpSportSelect = document.querySelector("#bp-sport-select");
     const bpSideSelect = document.querySelector("#bp-side-select");
     const bpGamesSelect = document.querySelector("#bp-games-select");
+    const bpMarketsSelect = document.querySelector("#bp-markets-select");
     const bpBookSelect = document.querySelector("#bp-book");
     const bpStateSelect = document.querySelector("#bp-state");
     const bpLegsSelect = document.querySelector("#bp-legs");
@@ -4492,6 +4498,10 @@
     function bestParlayGames() {
       return ["live", "upcoming", "both"].includes(settings.parlayGames) ? settings.parlayGames : "live";
     }
+    // Whether game and team totals can join the suggestions alongside player props.
+    function bestParlayTotals() {
+      return settings.parlayTotals !== false;
+    }
     function bestParlayBook() {
       return sportsbookTitles.has(settings.parlayBook) ? settings.parlayBook : "";
     }
@@ -4707,6 +4717,7 @@
       fillStateOptions(bpStateSelect);
       bpSideSelect.value = bestParlaySide();
       bpGamesSelect.value = bestParlayGames();
+      bpMarketsSelect.value = bestParlayTotals() ? "on" : "off";
       bpBookSelect.value = bestParlayBook();
       bpLegsSelect.value = settings.parlayStrategy === "smart" ? "smart" : String(parlayLegTarget());
     }
@@ -4755,7 +4766,7 @@
     let bestParlayPrevious = null;
     function bestParlaySelectionKey() {
       return JSON.stringify([bestParlaySport(), bestParlayBook(), bestParlaySide(), bestParlayGames(),
-        settings.parlayStrategy === "smart" ? "smart" : "standard", parlayLegTarget()]);
+        settings.parlayStrategy === "smart" ? "smart" : "standard", parlayLegTarget(), bestParlayTotals()]);
     }
     function rememberBestParlay(data) {
       if (!data || data.stale || data.previous) return;
@@ -4832,7 +4843,7 @@
       if (!state.data) renderBestParlay();
       try {
         const scope = sport.includes(",") ? `sport=all&sports=${encodeURIComponent(sport)}` : `sport=${encodeURIComponent(sport)}`;
-        const data = await getJson(`/api/best-parlay?${scope}&side=${encodeURIComponent(side)}&book=${encodeURIComponent(book)}&games=${encodeURIComponent(games)}&strategy=${strategy}`);
+        const data = await getJson(`/api/best-parlay?${scope}&side=${encodeURIComponent(side)}&book=${encodeURIComponent(book)}&games=${encodeURIComponent(games)}&strategy=${strategy}&totals=${bestParlayTotals() ? "on" : "off"}`);
         if (request !== state.request) return;
         if (!Array.isArray(data?.legs)) throw new Error("We couldn't build a parlay right now. Please try again in a minute.");
         state.data = data;
@@ -6074,6 +6085,11 @@
       });
       bpGamesSelect.addEventListener("change", () => {
         settings.parlayGames = bpGamesSelect.value;
+        saveSettings();
+        void loadBestParlay();
+      });
+      bpMarketsSelect.addEventListener("change", () => {
+        settings.parlayTotals = bpMarketsSelect.value !== "off";
         saveSettings();
         void loadBestParlay();
       });
@@ -12569,7 +12585,8 @@
         applyVolume();
         if (settings.parlayBook !== previous.parlayBook || settings.parlaySport !== previous.parlaySport ||
             JSON.stringify(settings.parlaySports) !== JSON.stringify(previous.parlaySports) || settings.parlaySide !== previous.parlaySide ||
-            settings.parlayGames !== previous.parlayGames || settings.parlayStrategy !== previous.parlayStrategy) void loadBestParlay();
+            settings.parlayGames !== previous.parlayGames || settings.parlayStrategy !== previous.parlayStrategy ||
+            settings.parlayTotals !== previous.parlayTotals) void loadBestParlay();
         else if (["parlayState", "parlayLegs", "oddsFormat"].some(key => settings[key] !== previous[key])) renderBestParlay();
         if (settings.parlayState !== previous.parlayState) renderTrackers();
       } else if (event.key === historyKey) {

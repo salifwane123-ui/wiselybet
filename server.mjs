@@ -735,14 +735,14 @@ async function fetchEventOdds(endpoint, parameters, load) {
   }));
 }
 
-async function parlayEventOdds(sport, event, book, premium, now, rankBy = "strength") {
+async function parlayEventOdds(sport, event, book, premium, now, rankBy = "strength", sportMarkets = bestParlayMarkets[sport]) {
   const endpoint = `sports/${encodeURIComponent(sport)}/events/${encodeURIComponent(event.id)}/odds/`;
   const load = params => fetchEventOdds(endpoint, params);
   const withAlternates = markets => ["lowest-line", "live-positive", "live-performance", "pregame-probability"].includes(rankBy)
     ? markets.flatMap(market => marketsWithoutAlternates.has(market) ? [market] : [market, alternateMarketKey(market)])
     : markets;
-  const allMarkets = withAlternates(bestParlayMarkets[sport]).join(",");
-  const guestMarkets = withAlternates(bestParlayMarkets[sport].slice(0, 1)).join(",");
+  const allMarkets = withAlternates(sportMarkets).join(",");
+  const guestMarkets = withAlternates(sportMarkets.slice(0, 1)).join(",");
   const full = { regions, markets: allMarkets, oddsFormat: "decimal", includeLinks: "true" };
   let entry = await load(premium ? full : { ...full, markets: guestMarkets });
   if (us2Books.has(book) && !regions.split(",").map(region => region.trim()).includes("us2")) {
@@ -759,16 +759,18 @@ async function parlayEventOdds(sport, event, book, premium, now, rankBy = "stren
   return entry;
 }
 
-async function buildParlayResponse(sport, book, premium, { maxGames = parlayRules.maxGames, includeScore = false, sideFilter = "all", rankBy = "strength", gameFilter = "", smart = false } = {}) {
+async function buildParlayResponse(sport, book, premium, { maxGames = parlayRules.maxGames, includeScore = false, sideFilter = "all", rankBy = "strength", gameFilter = "", smart = false, totals = true } = {}) {
   const liveOnly = ["live-positive", "live-performance"].includes(rankBy);
   const contextOnly = rankBy === "live-performance" && contextParlaySport(sport);
   const skipPregame = contextOnly && gameFilter === "upcoming";
   const injuriesTask = skipPregame ? null : cached(`parlay-injuries:${sport}`, 10 * 60_000, () => fetchPlayerInjuries(sport)).then(injuredPlayers, () => null);
   const now = Date.now();
   const events = skipPregame ? [] : await fetchOddsApi(`sports/${encodeURIComponent(sport)}/events`, {});
-  const markets = premium ? bestParlayMarkets[sport] : bestParlayMarkets[sport].slice(0, 1);
+  // Suggestions can be limited to player props when the user turns game and team totals off.
+  const sportMarkets = totals ? bestParlayMarkets[sport] : bestParlayMarkets[sport].filter(market => !gameTotalMarkets.has(market));
+  const markets = premium ? sportMarkets : sportMarkets.slice(0, 1);
   const price = async (list, mode = rankBy) => {
-    const settled = await Promise.allSettled(list.map(event => parlayEventOdds(sport, event, book, premium, now, mode)));
+    const settled = await Promise.allSettled(list.map(event => parlayEventOdds(sport, event, book, premium, now, mode, sportMarkets)));
     const oddsByEvent = new Map();
     settled.forEach((outcome, index) => {
       if (outcome.status === "fulfilled" && outcome.value) oddsByEvent.set(list[index].id, outcome.value);
@@ -799,7 +801,7 @@ async function buildParlayResponse(sport, book, premium, { maxGames = parlayRule
     ...(contextOnly ? { contextSports: [sport] } : {}),
     ...(gameFilter ? { gameFilter } : {}),
     scope,
-    markets: bestParlayMarkets[sport],
+    markets: sportMarkets,
     games: slateEvents.length,
     bookGames: result.bookGames,
     legs: result.legs,
@@ -972,12 +974,13 @@ async function reviewParlay(request, userKey, address) {
 async function bestParlayFor(sport, book, premium, options = {}) {
   const smart = options.smart === true;
   const gameFilter = options.gameFilter || "";
+  const totals = options.totals !== false;
   const maxGames = Number.isInteger(options.maxGames) ? options.maxGames : parlayRules.maxGames;
   const includeScore = options.includeScore === true;
   const sideFilter = options.sideFilter === "over" || options.sideFilter === "under" ? options.sideFilter : "all";
   const rankBy = ["lowest-line", "live-positive", "live-performance"].includes(options.rankBy) ? options.rankBy : "strength";
   const extraKey = maxGames === parlayRules.maxGames && !includeScore && sideFilter === "all" && rankBy === "strength" ? "" : `|${maxGames}|${includeScore ? "ranked" : "plain"}|${sideFilter}|${rankBy}`;
-  const key = `best-parlay:${sport}|${book}|${premium ? "full" : "guest"}${extraKey}${smart ? "|smart" : ""}${gameFilter ? `|games:${gameFilter}` : ""}`;
+  const key = `best-parlay:${sport}|${book}|${premium ? "full" : "guest"}${extraKey}${smart ? "|smart" : ""}${gameFilter ? `|games:${gameFilter}` : ""}${totals ? "" : "|props-only"}`;
   const lastGood = () => {
     if (gameFilter || ["live-positive", "live-performance"].includes(rankBy)) return null;
     const saved = parlayLastGood.get(key);
@@ -988,7 +991,7 @@ async function bestParlayFor(sport, book, premium, options = {}) {
   const fresh = cachedValue(key);
   if (fresh) return fresh;
   try {
-    const value = await cached(key, 60_000, () => buildParlayResponse(sport, book, premium, { maxGames, includeScore, sideFilter, rankBy, gameFilter, smart }));
+    const value = await cached(key, 60_000, () => buildParlayResponse(sport, book, premium, { maxGames, includeScore, sideFilter, rankBy, gameFilter, smart, totals }));
     parlayLastGood.set(key, value);
     return value;
   } catch (error) {
@@ -1001,10 +1004,10 @@ async function bestParlayFor(sport, book, premium, options = {}) {
   }
 }
 
-async function bestParlayForAllSports(book, premium, sideFilter = "all", rankBy = "strength", selectedSports = Object.keys(bestParlayMarkets), gameFilter = "", smart = false) {
+async function bestParlayForAllSports(book, premium, sideFilter = "all", rankBy = "strength", selectedSports = Object.keys(bestParlayMarkets), gameFilter = "", smart = false, totals = true) {
   const sports = Object.keys(bestParlayMarkets).filter(sport => selectedSports.includes(sport));
   const scope = sports.length === Object.keys(bestParlayMarkets).length ? "all" : [...sports].sort().join(",");
-  const key = `best-parlay:${scope}|${book}|${premium ? "full" : "guest"}|${sideFilter}|${rankBy}${smart ? "|smart" : ""}${gameFilter ? `|games:${gameFilter}` : ""}`;
+  const key = `best-parlay:${scope}|${book}|${premium ? "full" : "guest"}|${sideFilter}|${rankBy}${smart ? "|smart" : ""}${gameFilter ? `|games:${gameFilter}` : ""}${totals ? "" : "|props-only"}`;
   const lastGood = () => {
     if (gameFilter || ["live-positive", "live-performance"].includes(rankBy)) return null;
     const saved = parlayLastGood.get(key);
@@ -1017,7 +1020,7 @@ async function bestParlayForAllSports(book, premium, sideFilter = "all", rankBy 
     const unavailable = [];
     for (const sport of sports) {
       try {
-        results.push(await bestParlayFor(sport, book, premium, { maxGames: 2, includeScore: true, sideFilter, rankBy, gameFilter, smart }));
+        results.push(await bestParlayFor(sport, book, premium, { maxGames: 2, includeScore: true, sideFilter, rankBy, gameFilter, smart, totals }));
       } catch (error) {
         unavailable.push(sport);
         console.error(`All-sports parlay skipped ${sport}:`, error.message);
@@ -1096,9 +1099,10 @@ async function parlayForAlerts(settings) {
   const sideFilter = ["all", "over", "under"].includes(settings.parlaySide) ? settings.parlaySide : "all";
   const gameFilter = ["live", "upcoming", "both"].includes(settings.parlayGames) ? settings.parlayGames : "live";
   const smart = parlayAlerts.strategy(settings) === "smart";
+  const totals = settings.parlayTotals !== false;
   const result = sports.length === 1
-    ? await bestParlayFor(sports[0], book, true, { sideFilter, rankBy: "live-performance", gameFilter, smart })
-    : await bestParlayForAllSports(book, true, sideFilter, "live-performance", sports, gameFilter, smart);
+    ? await bestParlayFor(sports[0], book, true, { sideFilter, rankBy: "live-performance", gameFilter, smart, totals })
+    : await bestParlayForAllSports(book, true, sideFilter, "live-performance", sports, gameFilter, smart, totals);
   return smart ? smartTicket(result) : result;
 }
 
@@ -1673,13 +1677,15 @@ const server = createServer(async (request, response) => {
         await sendJson(response, 400, { error: "Choose all sides, Over only, or Under only." });
         return;
       }
+      // Game and team totals join the suggestions unless the user turns them off.
+      const totals = url.searchParams.get("totals") !== "off";
       if (sport === "all") {
         const selectedSports = url.searchParams.has("sports") ? url.searchParams.get("sports").split(",") : Object.keys(bestParlayMarkets);
         if (!selectedSports.length || selectedSports.some(key => !Object.hasOwn(bestParlayMarkets, key))) {
           await sendJson(response, 400, { error: "Select at least one supported sport." });
           return;
         }
-        const result = await bestParlayForAllSports(book, premium, sideFilter, "live-performance", selectedSports, gameFilter, smart);
+        const result = await bestParlayForAllSports(book, premium, sideFilter, "live-performance", selectedSports, gameFilter, smart, totals);
         await sendJson(response, 200, smart ? smartTicket(result) : result);
         return;
       }
@@ -1687,7 +1693,7 @@ const server = createServer(async (request, response) => {
         await sendJson(response, 400, { error: "Best parlays are not available for this sport." });
         return;
       }
-      const result = await bestParlayFor(sport, book, premium, { sideFilter, rankBy: "live-performance", gameFilter, smart });
+      const result = await bestParlayFor(sport, book, premium, { sideFilter, rankBy: "live-performance", gameFilter, smart, totals });
       await sendJson(response, 200, smart ? smartTicket(result) : result);
       return;
     }

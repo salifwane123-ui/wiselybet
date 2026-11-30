@@ -172,6 +172,7 @@ function setup(settings = {}) {
     querySelectorAll() { return this.children.map(label => label.children[0]); } };
   const context = {
     settings, supportedSports, soccerSupport, isSoccer: soccerSupport.isSoccer, bestParlayGames: () => "live",
+    bestParlayTotals: () => true,
     parlayLegTarget: () => 2, bestParlayLegsFor: data => parlayAlerts.selectLegs(data, 2),
     playerPropSports: {}, bpSportSelect: { querySelector: () => options },
     document: { createElement: () => ({ dataset: {} }), createTextNode: value => value,
@@ -548,6 +549,7 @@ test("a failed refresh clears unverified current suggestions", async () => {
     bestParlayElement: {}, embedMode: false, settings: {},
     bestParlayState: { sport: "basketball_nba", side: "all", book: "fanduel", request: 0, data: { legs: [{ price: 2 }] } },
     bestParlaySport: () => "basketball_nba", bestParlaySide: () => "all", bestParlayBook: () => "fanduel", bestParlayGames: () => "live",
+    bestParlayTotals: () => true,
     renderBestParlay() {}, getJson: async () => { throw new Error("Feed unavailable"); }
   };
   runInNewContext(slice(html, "    async function loadBestParlay(", "    function refreshBestParlayIfOld("), c);
@@ -568,6 +570,7 @@ test("the latest qualifying parlay survives empty and failed refreshes without b
   const c = {
     settings: { parlayStrategy: "standard" }, bestParlayElement: {}, embedMode: false, bestParlayState: { request: 0 },
     bestParlaySport: () => "basketball_nba", bestParlayBook: () => book, bestParlaySide: () => "all", bestParlayGames: () => "live",
+    bestParlayTotals: () => true,
     parlayLegTarget: () => 2, bestParlayLegsFor: value => parlayAlerts.selectLegs(value, 2, () => removed),
     localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
     renderBestParlay() {}, announceBestParlaySuggestions: async value => alerts.push(value),
@@ -639,6 +642,6 @@ test("live-performance client takes any odds at the displayed 55% estimate, whil
   data.legs[0].removed = true;
   data.alternates[0].removed = true;
   assert.equal(c.bestParlayLegsFor(data).legs.length, 0);
-  assert.ok(server.includes('bestParlayForAllSports(book, premium, sideFilter, "live-performance", selectedSports, gameFilter, smart)'));
-  assert.ok(server.includes('bestParlayFor(sport, book, premium, { sideFilter, rankBy: "live-performance", gameFilter, smart })'));
+  assert.ok(server.includes('bestParlayForAllSports(book, premium, sideFilter, "live-performance", selectedSports, gameFilter, smart, totals)'));
+  assert.ok(server.includes('bestParlayFor(sport, book, premium, { sideFilter, rankBy: "live-performance", gameFilter, smart, totals })'));
 });

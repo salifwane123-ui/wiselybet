@@ -381,17 +381,20 @@ test("background suggestions use the saved sportsbook, sports, game mode and str
   const settings = { parlayBook: "fanduel", parlaySports: ["icehockey_nhl"], parlaySide: "under", parlayGames: "upcoming", parlayStrategy: "standard" };
   await c.parlayForAlerts(settings);
   assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), ["icehockey_nhl", "fanduel", true,
-    { sideFilter: "under", rankBy: "live-performance", gameFilter: "upcoming", smart: false }]);
+    { sideFilter: "under", rankBy: "live-performance", gameFilter: "upcoming", smart: false, totals: true }]);
   assert.equal((await c.parlayForAlerts({ parlayBook: "fanduel" })).smart, undefined, "Standard is the default");
   assert.equal(calls[1][5], "live");
   assert.equal(calls[1][6], false);
+  assert.equal(calls[1][7], true, "totals ride along unless turned off");
   assert.deepEqual(Array.from(calls[1][4]), ["basketball_nba", "icehockey_nhl"]);
   assert.equal((await c.parlayForAlerts({ parlayBook: "fanduel", parlayStrategy: "smart" })).smart, undefined, "an old saved default is not a choice");
   assert.equal((await c.parlayForAlerts({ parlayBook: "fanduel", parlayStrategy: "smart", parlayStrategyChosen: true })).smart, true);
   assert.equal(calls[3][6], true);
+  await c.parlayForAlerts({ ...settings, parlayTotals: false });
+  assert.equal(calls[4][3].totals, false, "the props-only preference reaches the builder");
   assert.equal(await c.parlayForAlerts({ ...settings, parlaySports: [] }), null);
   assert.equal(await c.parlayForAlerts({ ...settings, parlayBook: "" }), null);
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 5);
 });
 
 test("suggestion push retains the ticket ID when opening existing or closed windows", async () => {

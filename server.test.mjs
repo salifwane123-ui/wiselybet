@@ -141,6 +141,11 @@ test("upcoming NBA/NFL suggestions return no market-based picks even without an 
     assert.deepEqual(result.legs, []);
     assert.deepEqual(result.alternates, []);
   }
+  // The player-props-only preference is accepted and the markets list drops game and team totals.
+  const propsOnly = await request("/api/best-parlay?sport=americanfootball_nfl&book=fanduel&games=upcoming&strategy=smart&totals=off");
+  assert.equal(propsOnly.status, 200);
+  const trimmed = await propsOnly.json();
+  assert.ok(!(trimmed.markets || []).some(market => market === "totals" || market === "team_totals"));
 });
 
 function request(path, { method = "GET", body, cookie, headers = {}, redirect = "follow" } = {}) {
