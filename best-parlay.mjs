@@ -8,16 +8,22 @@ const hour = 60 * minute;
 
 // Core markets per sport. Each one has a live tracker stat, and the first is the market guests can open.
 export const bestParlayMarkets = {
-  basketball_nba: ["player_points", "player_rebounds", "player_assists"],
-  basketball_wnba: ["player_points", "player_rebounds", "player_assists"],
-  icehockey_nhl: ["player_points", "player_shots_on_goal", "player_total_saves"],
-  baseball_mlb: ["batter_hits", "batter_hits_runs_rbis", "pitcher_strikeouts"],
-  americanfootball_nfl: ["player_pass_yds", "player_rush_yds", "player_reception_yds"],
-  americanfootball_ncaaf: ["player_pass_yds", "player_rush_yds", "player_reception_yds"]
+  basketball_nba: ["player_points", "player_rebounds", "player_assists", "totals", "team_totals"],
+  basketball_wnba: ["player_points", "player_rebounds", "player_assists", "totals", "team_totals"],
+  icehockey_nhl: ["player_points", "player_shots_on_goal", "player_total_saves", "totals", "team_totals"],
+  baseball_mlb: ["batter_hits", "batter_hits_runs_rbis", "pitcher_strikeouts", "totals", "team_totals"],
+  americanfootball_nfl: ["player_pass_yds", "player_rush_yds", "player_reception_yds", "totals", "team_totals"],
+  americanfootball_ncaaf: ["player_pass_yds", "player_rush_yds", "player_reception_yds", "totals", "team_totals"]
 };
 for (const [key, league] of Object.entries(soccerSupport.leagues)) {
-  if (league.props) bestParlayMarkets[key] = soccerSupport.markets.map(([market]) => market);
+  if (league.props) bestParlayMarkets[key] = [...soccerSupport.markets.map(([market]) => market), "totals", "team_totals"];
 }
+
+// Game-level Over/Unders join the parlay flow as "players": the whole game (keyed by the matchup) or one team.
+export const scoreParlayMarkets = new Set(["totals", "team_totals"]);
+// The Odds API names game total ladders "alternate_{market}"; adapters may use "{market}_alternate".
+const alternateKeysFor = market => (scoreParlayMarkets.has(market) ? [`${market}_alternate`, `alternate_${market}`] : [`${market}_alternate`]);
+const scoreUnit = sport => (sport === "icehockey_nhl" || soccerSupport.isSoccer(sport) ? "goals" : sport === "baseball_mlb" ? "runs" : "points");
 
 // The sportsbooks offered in the app's sportsbook pickers.
 export const parlayBooks = new Set([
@@ -794,11 +800,59 @@ function gameRead({ sport, market, line, clock, found, stats, read, side = "over
   };
 }
 
+// Game and team totals read the scoreboard instead of a box score: the score so far blended with the line
+// over the share of the game left.
+function totalsRead({ sport, market, line, player, game, clock, side }) {
+  const teams = Array.isArray(game?.teams) ? game.teams : [];
+  if (teams.length < 2) return { skip: "unverified" };
+  const score = team => Number.parseInt(team?.score, 10) || 0;
+  let team = null;
+  if (market === "team_totals") {
+    const wanted = normalizePlayerName(player);
+    team = teams.find(item => normalizePlayerName(item?.name) === wanted) ||
+      teams.find(item => nameWords(item?.name).pop() === nameWords(player).pop());
+    if (!team) return { skip: "unverified" };
+  }
+  const current = team ? score(team) : teams.reduce((sum, item) => sum + score(item), 0);
+  const need = Math.floor(line) + 1 - current;
+  const under = side === "under";
+  if (under ? current >= line : need <= 0) return { skip: "decided" };
+  if (clock.late) return { skip: "late" };
+  const opponent = team ? teams.find(item => item !== team) : null;
+  const read = {
+    clock: clock.label, left: clock.left, unit: clock.unit, leftText: "", progress: clock.progress,
+    team: String((team || teams[0])?.abbreviation || ""),
+    opponent: String((opponent || teams[1])?.abbreviation || ""),
+    teamScore: score(team || teams[0]),
+    opponentScore: score(opponent || teams[1]),
+    stat: `${market === "team_totals" ? "team" : "game"} ${scoreUnit(sport)}`,
+    side, current, need
+  };
+  read.leftText = `${timeLeftText(read)} left`;
+  const early = clock.progress < 0.125;
+  const rate = (current + line * 0.25) / (clock.progress + 0.25);
+  const projected = current + Math.max(0, rate) * (1 - clock.progress);
+  const ratio = projected / line;
+  if (!under && (early ? ratio < 0.8 : ratio < 1)) return { skip: "behind" };
+  if (under && (early ? ratio > 1.2 : ratio >= 1)) return { skip: "ahead" };
+  const pace = early ? "early" : (under ? ratio <= 0.88 : ratio >= 1.12) ? "hot" : "on";
+  const result = { ...read, projected: round1(projected), pace };
+  const notes = [
+    paceNote(result, line, pace, "so far", side),
+    { tone: "neutral", text: "Scoreboard pace only: the score so far blended with the line over the time left. No possession, pace-of-play or lineup forecast is applied." }
+  ];
+  return {
+    read: { ...result, notes },
+    bonus: round4(pace === "hot" || pace === "on" ? clamp((under ? 1 - ratio : ratio - 1) * 0.2, -0.04, 0.05) : 0)
+  };
+}
+
 // A live read for one pick: his numbers so far, the clock, the score, what stands in his way, and a small
 // ranking bonus for players in form. Returns { skip: reason } when the leg should be left out.
 export function liveRead({ sport, market, line, player, game, side = "over", performance = false }) {
   const clock = liveClock(sport, game);
   if (!clock || !Number.isFinite(line) || line <= 0 || !["over", "under"].includes(side)) return { skip: "unverified" };
+  if (scoreParlayMarkets.has(market)) return totalsRead({ sport, market, line, player, game, clock, side });
   const found = findLivePlayer(game, player);
   if (!found) return { skip: "unverified" };
   const stats = statReader(found.athlete.stats);
@@ -838,13 +892,16 @@ function quoteIsFresh(market, bookmaker, fetchedAt, limit = parlayRules.staleQuo
   return !Number.isFinite(updated) || !Number.isFinite(fetchedAt) || fetchedAt - updated <= limit;
 }
 
-// player key -> { player, lines: point -> { over, under } } for one book's market.
-function playerLines(market) {
+// player key -> { player, lines: point -> { over, under } } for one book's market. Whole-game totals carry no
+// outcome description, so they group under the supplied game subject (the matchup name).
+function playerLines(market, gameSubject = "") {
   const players = new Map();
-  const alternate = String(market?.key || "").endsWith("_alternate");
+  const marketKeyName = String(market?.key || "");
+  const alternate = marketKeyName.endsWith("_alternate") || marketKeyName.startsWith("alternate_");
+  const wholeGame = marketKeyName.replace(/^alternate_/, "").replace(/_alternate$/, "") === "totals";
   for (const outcome of market?.outcomes || []) {
     const side = String(outcome?.name || "").toLowerCase();
-    const player = String(outcome?.description || "").trim();
+    const player = String(outcome?.description || "").trim() || (wholeGame ? gameSubject : "");
     if ((side !== "over" && side !== "under") || !player) continue;
     if (typeof outcome.point !== "number" || !Number.isFinite(outcome.point)) continue;
     if (typeof outcome.price !== "number" || !(outcome.price > 1)) continue;
@@ -858,10 +915,10 @@ function playerLines(market) {
   return players;
 }
 
-function playerLinesAcrossMarkets(markets) {
+function playerLinesAcrossMarkets(markets, gameSubject = "") {
   const players = new Map();
   for (const market of markets || []) {
-    for (const [key, entry] of playerLines(market)) {
+    for (const [key, entry] of playerLines(market, gameSubject)) {
       if (!players.has(key)) players.set(key, { player: entry.player, lines: new Map() });
       const mergedLines = players.get(key).lines;
       for (const [point, pair] of entry.lines) {
@@ -1005,8 +1062,9 @@ export function buildBestParlay({
     };
     const best = new Map();
     let offered = false;
+    const gameSubject = [event.home_team, event.away_team].filter(Boolean).join(" vs ") || "Game total";
     for (const market of markets) {
-      const marketKeys = rankBy === "lowest-line" || liveOnly || pregame ? [market, `${market}_alternate`] : [market];
+      const marketKeys = rankBy === "lowest-line" || liveOnly || pregame ? [market, ...alternateKeysFor(market)] : [market];
       const targetMarkets = (target.markets || []).filter(item => marketKeys.includes(item?.key));
       if (!targetMarkets.length) continue;
       offered = true;
@@ -1020,11 +1078,11 @@ export function buildBestParlay({
         const bookMarkets = (bookmaker?.markets || []).filter(item => (pregame && !smart ? item?.key === market : marketKeys.includes(item?.key)) &&
           eligibleQuote(item, bookmaker));
         if (bookMarkets.length && (!smart || bookmaker.key && !seenBooks.has(bookmaker.key))) {
-          quotes.push(playerLinesAcrossMarkets(bookMarkets));
+          quotes.push(playerLinesAcrossMarkets(bookMarkets, gameSubject));
           seenBooks.add(bookmaker.key);
         }
       }
-      for (const [key, { player, lines }] of playerLinesAcrossMarkets(freshTargetMarkets)) {
+      for (const [key, { player, lines }] of playerLinesAcrossMarkets(freshTargetMarkets, gameSubject)) {
         const selectedLines = liveOnly || pregame
           ? [...lines].filter(([, pair]) => contextOnly || pregame || (pair.over && pair.under)).map(([point, pair]) => ({ point, ...pair }))
           : [mainLine(lines, sideFilter, rankBy)];
@@ -1489,6 +1547,30 @@ export function reviewParlayLeg({ sport, market, player, side, line, book, odds,
     return finish("unavailable", { notes: [{ tone: "warn", text: "This pick can't be reviewed" }] });
   }
   if (game?.state === "post") return finish("final", { notes: [{ tone: "neutral", text: "The game is over" }] });
+  // Game and team totals settle on the scoreboard; the review only reports hits, it does not re-line them.
+  if (scoreParlayMarkets.has(market)) {
+    if (game?.state === "in") {
+      const teams = Array.isArray(game?.teams) ? game.teams : [];
+      const teamScore = team => Number.parseInt(team?.score, 10) || 0;
+      const wanted = normalizePlayerName(player);
+      const team = market === "team_totals"
+        ? teams.find(item => normalizePlayerName(item?.name) === wanted) ||
+          teams.find(item => nameWords(item?.name).pop() === nameWords(player).pop())
+        : null;
+      const current = market === "team_totals"
+        ? (team ? teamScore(team) : null)
+        : (teams.length ? teams.reduce((sum, item) => sum + teamScore(item), 0) : null);
+      if (current !== null) {
+        base.current = current;
+        if (current >= Math.floor(line) + 1) {
+          return side === "under"
+            ? finish("lost", { estimate: 0, from: { line, estimate: 0 }, notes: [{ tone: "warn", text: `Already at ${current}, over the ${line} line` }] })
+            : finish("won", { estimate: 1, from: { line, estimate: 1 }, notes: [{ tone: "good", text: `Already at ${current} — this leg has hit` }] });
+        }
+      }
+    }
+    return finish("kept", { notes: [{ tone: "neutral", text: "Game and team totals follow the scoreboard; this review does not re-line them." }] });
+  }
   const key = normalizePlayerName(player);
   const live = game?.state === "in";
   const statName = soccerSupport.isSoccer(sport) ? soccerSupport.marketStats[market] || "" : liveStatNames[market] || "";

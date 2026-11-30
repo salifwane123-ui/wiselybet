@@ -4506,7 +4506,8 @@
     function propMarketPhrase(sport, market) {
       const label = playerPropSports[sport]?.markets.find(([key]) => key === market)?.[1]
         || String(market).replace(/^(player|batter|pitcher)_/, "").replace(/_/g, " ");
-      return label.charAt(0).toLowerCase() + label.slice(1);
+      // "Game total points (O/U)" reads as "game total points" inside a pick line.
+      return (label.charAt(0).toLowerCase() + label.slice(1)).replace(/\s*\(o\/u\)$/i, "");
     }
     function formatSlateTime(value) {
       const date = new Date(value);

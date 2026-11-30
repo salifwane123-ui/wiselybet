@@ -1426,3 +1426,51 @@ test("expert review settles legs already decided and leaves alone what it can't 
   const alone = review(reviewBox(), { odds: { data: eventOdds({ draftkings: { player_points: [["Role Player", 25.5, ...prices(.5)]] } }), fetchedAt: now } });
   assert.deepEqual([alone.status, alone.line], ["kept", 25.5]);
 });
+
+test("game and team totals become parlay legs named by the matchup or team", () => {
+  const overUnder = (point, over, under, description) => ([
+    { name: "Over", point, price: over, ...(description ? { description } : {}) },
+    { name: "Under", point, price: under, ...(description ? { description } : {}) }
+  ]);
+  const totalsBook = key => ({
+    key, title: key, last_update: iso(now), link: `https://${key}.example/event`,
+    markets: [
+      { key: "totals", last_update: iso(now), outcomes: overUnder(221.5, ...prices(0.6)) },
+      { key: "team_totals", last_update: iso(now), outcomes: overUnder(112.5, ...prices(0.58), "Boston Celtics") }
+    ]
+  });
+  const event = { id: "e1", home_team: "Boston Celtics", away_team: "New York Knicks", commence_time: iso(now + hour) };
+  const result = buildBestParlay({
+    events: [event],
+    oddsByEvent: new Map([["e1", { data: { bookmakers: [totalsBook("draftkings"), totalsBook("fanduel")] }, fetchedAt: now }]]),
+    book: "draftkings", markets: ["totals", "team_totals"], sport: "basketball_nba", now
+  });
+  const names = result.legs.map(leg => leg.player).sort();
+  assert.deepEqual(names, ["Boston Celtics", "Boston Celtics vs New York Knicks"]);
+  const gameLeg = result.legs.find(leg => leg.market === "totals");
+  assert.equal(gameLeg.line, 221.5);
+  assert.equal(gameLeg.eventId, "e1");
+  const teamLeg = result.legs.find(leg => leg.market === "team_totals");
+  assert.equal(teamLeg.player, "Boston Celtics");
+});
+
+test("live totals legs are read from the scoreboard instead of a box score", () => {
+  const game = { state: "in", period: 3, clock: "6:00", teams: [
+    { homeAway: "home", name: "Boston Celtics", abbreviation: "BOS", score: "61", players: [] },
+    { homeAway: "away", name: "New York Knicks", abbreviation: "NYK", score: "55", players: [] }
+  ] };
+  const matchup = "Boston Celtics vs New York Knicks";
+  const behind = liveRead({ sport: "basketball_nba", market: "totals", line: 219.5, player: matchup, game, side: "over" });
+  assert.equal(behind.skip, "behind");
+  const under = liveRead({ sport: "basketball_nba", market: "totals", line: 219.5, player: matchup, game, side: "under" });
+  assert.equal(under.skip, undefined);
+  assert.equal(under.read.current, 116);
+  assert.equal(under.read.stat, "game points");
+  assert.ok(under.bonus > 0, "an under on pace earns a form bonus");
+  const team = liveRead({ sport: "basketball_nba", market: "team_totals", line: 120.5, player: "New York Knicks", game, side: "under" });
+  assert.equal(team.read.current, 55);
+  assert.equal(team.read.team, "NYK");
+  assert.equal(team.read.stat, "team points");
+  assert.equal(liveRead({ sport: "basketball_nba", market: "team_totals", line: 120.5, player: "Chicago Bulls", game, side: "under" }).skip,
+    "unverified");
+});

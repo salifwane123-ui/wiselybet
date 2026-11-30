@@ -22,6 +22,7 @@ async function setup({ start = initialTime + 3 * 60 * minute, empty = false, mis
   const context = {
     Date: class extends Date { static now() { return now; } },
     propsTtlMs, bestParlayMarkets, regions: "us", oddsProvider, marketsWithoutAlternates: new Set(),
+    alternateMarketKey: market => `${market}_alternate`,
     sportsDataIO: { request: async () => { throw new Error("SportsDataIO was not expected"); } },
     requestOddsApi: async (path, parameters) => {
       requests.push({ path, parameters: plain(parameters) });

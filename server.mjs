@@ -739,7 +739,7 @@ async function parlayEventOdds(sport, event, book, premium, now, rankBy = "stren
   const endpoint = `sports/${encodeURIComponent(sport)}/events/${encodeURIComponent(event.id)}/odds/`;
   const load = params => fetchEventOdds(endpoint, params);
   const withAlternates = markets => ["lowest-line", "live-positive", "live-performance", "pregame-probability"].includes(rankBy)
-    ? markets.flatMap(market => marketsWithoutAlternates.has(market) ? [market] : [market, `${market}_alternate`])
+    ? markets.flatMap(market => marketsWithoutAlternates.has(market) ? [market] : [market, alternateMarketKey(market)])
     : markets;
   const allMarkets = withAlternates(bestParlayMarkets[sport]).join(",");
   const guestMarkets = withAlternates(bestParlayMarkets[sport].slice(0, 1)).join(",");
