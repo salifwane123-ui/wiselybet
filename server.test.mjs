@@ -4,7 +4,9 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
+import parlayAlerts from "./parlay-alerts.js";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -93,6 +95,39 @@ test("best parlay rejects an unsupported game selection before requesting odds",
   const reply = await request("/api/best-parlay?sport=basketball_nba&book=fanduel&games=finished");
   assert.equal(reply.status, 400);
   assert.match((await reply.json()).error, /Live only, Upcoming only, or Both/);
+});
+
+test("notification tickets are account-owned and cannot be supplied by client account data", async () => {
+  const id = "12345678-1234-1234-1234-123456789abc";
+  assert.equal((await request(`/api/parlay-alert?id=${id}`)).status, 401);
+  const cookie = await signUp("notified-player");
+  await save(cookie, { "courtside.parlayAlertTickets.v1": JSON.stringify([{ id }]) });
+  assert.equal((await savedData(cookie))["courtside.parlayAlertTickets.v1"], undefined);
+  assert.equal((await get(`/api/parlay-alert?id=${id}`, cookie)).status, 404);
+
+  const source = await readFile(join(directory, "server.mjs"), "utf8");
+  const start = source.indexOf('    if (url.pathname === "/api/parlay-alert")');
+  const end = source.indexOf('    if (url.pathname === "/api/preview")', start);
+  const ticket = {
+    id, createdAt: Date.now(), sport: "basketball_nba", book: "fanduel",
+    legs: ["A", "B"].map(player => ({ player, sport: "basketball_nba", eventId: player, market: "player_points",
+      line: 20.5, side: "over", price: 1.8, home: "Home", away: "Away", start: new Date().toISOString() }))
+  };
+  let account = "owner";
+  const read = runInNewContext(`async (url, response, userKey) => { ${source.slice(start, end)} }`, {
+    parlayAlertTicketsKey: "tickets", parlayAlerts,
+    getUserData: async key => key === account ? { tickets: JSON.stringify([ticket]) } : {},
+    sendJson: (response, status, data) => Object.assign(response, { status, data })
+  });
+  const readFor = async key => {
+    const result = {};
+    await read(new URL(`https://example.test/api/parlay-alert?id=${id}`), result, key);
+    return result;
+  };
+  assert.deepEqual(JSON.parse(JSON.stringify((await readFor("owner")).data)), ticket);
+  assert.equal((await readFor("someone-else")).status, 404);
+  ticket.createdAt -= 25 * 3600000;
+  assert.equal((await readFor("owner")).status, 404);
 });
 
 function request(path, { method = "GET", body, cookie, headers = {}, redirect = "follow" } = {}) {

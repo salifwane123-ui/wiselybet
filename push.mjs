@@ -1,5 +1,5 @@
 import webpush from "web-push";
-import { breakDataKey, breakUntil, getSubscription, getUserData, listPushUsers, parlayAlertDataKey, pushDataKey, updateUserData } from "./auth.mjs";
+import { breakDataKey, breakUntil, getSubscription, getUserData, listPushUsers, parlayAlertDataKey, parlayAlertTicketsKey, pushDataKey, updateUserData } from "./auth.mjs";
 import soccerSupport from "./soccer.js";
 import footballSupport from "./football.js";
 import parlayAlerts from "./parlay-alerts.js";
@@ -283,6 +283,12 @@ async function checkParlaySuggestions({ userKey, data }, settings, userState, fe
         selectionKey(currentSettings) !== selection || breakUntil(current[breakDataKey]) > Date.now() ||
         current["courtside.bpRemoved.v1"] !== data["courtside.bpRemoved.v1"]) return;
     if ((await getSubscription(userKey))?.status === "expired") return;
+    const tickets = JSON.parse(current[parlayAlertTicketsKey] || "[]");
+    if (!Array.isArray(tickets)) throw new Error("Invalid saved parlay notifications.");
+    const ticket = parlayAlerts.validateTicket(next.ticket, now);
+    const retained = [...tickets.filter(item => now - item.createdAt <= 24 * 60 * 60_000), ticket].slice(-20);
+    // Save before sending: a phone can open the notification as soon as the push service accepts it.
+    await updateUserData(userKey, { data: { [parlayAlertTicketsKey]: JSON.stringify(retained) } }, true);
     const sent = await deliver(userKey, currentSubs, { ...next.message, silent: Boolean(currentSettings.muted) });
     if (!sent) throw new Error("The push service did not accept the new parlay alert.");
   }

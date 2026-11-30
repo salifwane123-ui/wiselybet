@@ -34,6 +34,30 @@
     return JSON.stringify([leg.sport || sport, leg.eventId, leg.player, leg.market, leg.side || "over", leg.line]);
   }
 
+  function ticket(data, legs, now = Date.now()) {
+    return {
+      id: globalThis.crypto.randomUUID(), createdAt: now, sport: data.sport, book: data.book,
+      legs: legs.map(leg => ({
+        player: leg.player, sport: leg.sport || data.sport, eventId: leg.eventId,
+        market: leg.market, line: leg.line, side: leg.side || "over", price: leg.price,
+        home: leg.home, away: leg.away, start: leg.start
+      }))
+    };
+  }
+
+  function validateTicket(value, now = Date.now()) {
+    if (!value || !/^[\da-f-]{36}$/i.test(value.id || "") || !Number.isFinite(value.createdAt) ||
+        now - value.createdAt > 24 * 60 * 60_000) throw new Error("This parlay notification has expired. Choose a current suggestion instead.");
+    if (typeof value.book !== "string" || !Array.isArray(value.legs) || value.legs.length < 2 || value.legs.length > 8 ||
+        value.legs.some(leg => !leg || ["player", "sport", "eventId", "market", "home", "away", "start"].some(key =>
+          typeof leg[key] !== "string" || !leg[key].trim() || leg[key].length > 200) ||
+          !Number.isFinite(Date.parse(leg.start)) || !Number.isFinite(leg.line) || leg.line < 0 ||
+          !Number.isFinite(leg.price) || leg.price <= 1 || !["over", "under"].includes(leg.side))) {
+      throw new Error("This notification does not contain a complete parlay. No picks were added.");
+    }
+    return value;
+  }
+
   function check(previous, data, target, isRemoved = () => false, now = Date.now()) {
     if (!data || data.stale || data.previous) return null;
     if (!Array.isArray(data.legs)) throw new Error("Invalid parlay alert response.");
@@ -56,18 +80,20 @@
         seen[key] = Math.max(Number.isFinite(start) ? start : now, now) + 12 * 60 * 60_000;
       }
     }
+    const snapshot = sameScope && added ? ticket(data, legs, now) : null;
     return {
       state: { scope, seen },
+      ticket: snapshot,
       message: sameScope && added ? {
         title: "New parlay suggestions",
-        body: `${legs.length} qualifying picks are ready in Best parlay. Review the latest odds; estimates are not guarantees.`,
+        body: `${legs.length} qualifying picks are ready. Tap to add this parlay to your tracker. Estimates are not guarantees.`,
         tag: "wb-parlay-suggestions",
-        url: "/#best-parlay"
+        url: `/?parlayAlert=${snapshot.id}#tracker-dock`
       } : null
     };
   }
 
-  const support = { strategy, legTarget, selectLegs, check };
+  const support = { strategy, legTarget, selectLegs, check, validateTicket };
   if (typeof module !== "undefined" && module.exports) module.exports = support;
   else root.parlayAlerts = support;
 })(globalThis);

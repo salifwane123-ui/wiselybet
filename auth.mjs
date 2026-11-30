@@ -318,6 +318,7 @@ export async function getUserData(userKey) {
 // Push subscriptions live in the same record but only the server may write them (internal = true).
 export const pushDataKey = "courtside.push.v1";
 export const parlayAlertDataKey = "courtside.parlayAlerts.v1";
+export const parlayAlertTicketsKey = "courtside.parlayAlertTickets.v1";
 
 export async function listPushUsers() {
   if (firebaseEnabled) {
@@ -341,7 +342,7 @@ export async function updateUserData(userKey, body, internal = false) {
     const now = Date.now();
     for (const [key, value] of Object.entries(body.data)) {
       if (!/^courtside\.[\w.-]{1,60}$/.test(key)) continue;
-      if ((key === pushDataKey || key === parlayAlertDataKey) && !internal) continue;
+      if ((key === pushDataKey || key === parlayAlertDataKey || key === parlayAlertTicketsKey) && !internal) continue;
       if (key === breakDataKey) {
         const activeUntil = breakUntil(current[key]);
         if (activeUntil > now && (value === null || breakUntil(value) < activeUntil)) continue;

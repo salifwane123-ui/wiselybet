@@ -1222,7 +1222,7 @@ test("Add to tracker puts the whole parlay in the tracker and opens the tracker 
   assert.doesNotMatch(button, /href|target=/);
   assert.doesNotMatch(html, /id="bp-open"/);
   assert.ok(html.includes('bpTrackButton.addEventListener("click", addBestParlayToTracker);'));
-  assert.doesNotMatch(slice("    function addBestParlayToTracker(", "    // A short note that the picks are in the tracker"), /window\.open|\.href\b/);
+  assert.doesNotMatch(slice("    function addBestParlayToTracker(", "    const pendingParlayAlertKey ="), /window\.open|\.href\b/);
 });
 
 test("the Add to tracker button shows when the parlay is tracked, locked or only partly trackable", () => {
@@ -1319,6 +1319,22 @@ test("picks opened at the sportsbook keep their price there for the payout", () 
   assert.equal(page.parlayWinOdds(parlay, [priced]), 1.87);
   // A leg without a price means no payout figure, rather than a wrong one.
   assert.equal(page.parlayWinOdds(parlay, [priced, unpriced]), null);
+});
+
+test("a notified ticket keeps its exact lines and odds and does not duplicate on repeat clicks", () => {
+  noParlays();
+  const existing = openAtBook([brunson, tatum], true).parlay;
+  const legs = [{ ...brunson, line: 26.5, price: 1.8 }, { ...tatum, side: "under", price: 1.9 }];
+  const data = { ...draftkings, notificationId: "notification-1" };
+  const added = openAtBook(legs, true, data);
+  assert.notEqual(added.parlay.id, existing.id);
+  assert.deepEqual(ticketLegs(added.parlay), [["Jalen Brunson", "PTS", 27], ["Jayson Tatum", "REB", 9]]);
+  const tracked = context.trackers.filter(item => item.parlay === added.parlay.id);
+  assert.deepEqual(tracked.map(item => item.odds.price), [1.8, 1.9]);
+  assert.equal(tracked[1].side, "under");
+  assert.equal(openAtBook(legs, true, data).parlay.id, added.parlay.id);
+  assert.equal(openAtBook(legs, true, { ...data, notificationId: "same-push-ticket" }).parlay.id, added.parlay.id);
+  assert.equal(context.parlays.length, 2);
 });
 
 test("best-parlay Under picks keep their side, price and distinct tracker identity", () => {

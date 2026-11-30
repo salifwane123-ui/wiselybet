@@ -170,6 +170,7 @@ test("subscription storage errors propagate instead of looking like an unsubscri
 const alertNow = Date.parse("2026-11-29T20:00:00Z");
 const alertLeg = (player, extra = {}) => ({
   player, eventId: `game-${player}`, market: "player_points", line: 20.5, side: "over",
+  home: "Home Team", away: "Away Team",
   price: 2, probability: 0.55, start: new Date(alertNow + 3600000).toISOString(), ...extra
 });
 const alertData = (legs = [], extra = {}) => ({
@@ -190,7 +191,8 @@ test("suggestion alerts require a new eligible ticket, not first load, odds upda
   assert.equal(check(initial.state, alertData([a, { ...b, probability: 0.54999 }])).message, null);
   const ready = check(initial.state, alertData([a, b]));
   assert.equal(ready.message.tag, "wb-parlay-suggestions");
-  assert.equal(ready.message.url, "/#best-parlay");
+  assert.equal(ready.message.url, `/?parlayAlert=${ready.ticket.id}#tracker-dock`);
+  assert.deepEqual(ready.ticket.legs.map(leg => [leg.player, leg.line, leg.price]), [["Alpha", 20.5, 2], ["Bravo", 20.5, 2]]);
   assert.equal(check(ready.state, alertData([{ ...b, price: 2.2 }, { ...a, probability: 0.65 }])).message, null);
   const absent = check(ready.state, alertData());
   assert.equal(check(absent.state, alertData([a, b])).message, null);
@@ -204,7 +206,7 @@ test("suggestion alerts require a new eligible ticket, not first load, odds upda
 
 test("new suggestions use a distinct rising sound while other alerts keep the bell", () => {
   const sounds = [];
-  const node = () => ({ children: [], classList: { remove() {}, add() {} }, append(...items) { this.children.push(...items); } });
+  const node = () => ({ children: [], classList: { remove() {}, add() {} }, addEventListener() {}, append(...items) { this.children.push(...items); } });
   const c = {
     settings: { alerts: {} }, firstAnnouncement: () => true, notificationFeed: [], maxFeedItems: 10,
     playTones: tones => sounds.push(tones), prepareAudio() {}, saveFeed() {}, renderNotificationFeed() {},
@@ -212,7 +214,7 @@ test("new suggestions use a distinct rising sound while other alerts keep the be
     element: node, toastStackElement: node(), window: { setTimeout() {} }
   };
   const soundFrom = html.indexOf("    function playBellSound(");
-  const notifyFrom = html.indexOf("    function pushNotification(");
+  const notifyFrom = html.indexOf("    function parlayNotificationLink(");
   runInNewContext(html.slice(soundFrom, html.indexOf("    // True once a pick's stat reached", soundFrom)) +
     html.slice(notifyFrom, html.indexOf("    let bellUnread =", notifyFrom)), c);
   c.pushNotification("suggestion", "New suggestions");
@@ -270,12 +272,16 @@ test("closed-app parlay checks run without tracked players, survive restarts and
   } };
   const c = {
     parlayAlerts, states: new Map(), forgetFinishedPicks() {},
-    breakUntil: value => Number(value) || 0, breakDataKey: "break", pushDataKey: "push", parlayAlertDataKey: "seen",
+    breakUntil: value => Number(value) || 0, breakDataKey: "break", pushDataKey: "push", parlayAlertDataKey: "seen", parlayAlertTicketsKey: "tickets",
     getSubscription: async () => expired ? { status: "expired" } : null,
     getUserData: async () => user.data,
     Date: class extends Date { static now() { return now; } },
     updateUserData: async (key, body, internal) => { assert.equal(internal, true); Object.assign(user.data, body.data); },
-    deliver: async (key, subs, message) => { accepted.push(message); return 1; },
+    deliver: async (key, subs, message) => {
+      const stored = JSON.parse(user.data.tickets);
+      assert.ok(stored.some(ticket => message.url.includes(ticket.id)), "exact ticket is saved before push delivery");
+      accepted.push(message); return 1;
+    },
     console: { error: (...args) => errors.push(args.join(" ")) }
   };
   const from = serverSource.indexOf("async function checkParlaySuggestions(");
@@ -377,7 +383,7 @@ test("background suggestions use the saved sportsbook, sports, game mode and str
   assert.equal(calls.length, 4);
 });
 
-test("suggestion push displays a notification and opens Best parlay in existing or closed windows", async () => {
+test("suggestion push retains the ticket ID when opening existing or closed windows", async () => {
   const events = {}, shown = [], opened = [];
   let pending, windows = [];
   const c = { self: {
@@ -387,17 +393,83 @@ test("suggestion push displays a notification and opens Best parlay in existing 
   } };
   const source = /const serviceWorker = `([\s\S]*?)`;/m.exec(httpSource)[1];
   runInNewContext(source, c);
-  const data = { title: "New parlay suggestions", body: "Two picks", tag: "wb-parlay-suggestions", url: "/#best-parlay", silent: true };
+  const data = { title: "New parlay suggestions", body: "Two picks", tag: "wb-parlay-suggestions", url: "/?parlayAlert=12345678-1234-1234-1234-123456789abc#tracker-dock", silent: true };
   events.push({ data: { json: () => data }, waitUntil: work => { pending = work; } });
   await pending;
   assert.equal(shown[0].options.silent, true);
   const click = () => events.notificationclick({ notification: { close() {}, data: shown[0].options.data }, waitUntil: work => { pending = work; } });
   click();
   await pending;
-  assert.deepEqual(opened, ["/#best-parlay"]);
+  assert.deepEqual(opened, [data.url]);
   let focused = false;
-  windows = [{ focus() {}, navigate: async url => { assert.equal(url, "/#best-parlay"); return { focus: () => { focused = true; } }; } }];
+  windows = [{ focus() {}, navigate: async url => { assert.equal(url, data.url); return { focus: () => { focused = true; } }; } }];
   click();
   await pending;
   assert.equal(focused, true);
+});
+
+test("notification clicks use saved picks, persist tracking, and keep the ticket through sign-in", async () => {
+  const storage = new Map(), session = new Map(), added = [], redirects = [], errors = [];
+  const id = "12345678-1234-1234-1234-123456789abc";
+  const ticket = { id, createdAt: Date.now(), sport: "basketball_nba", book: "fanduel",
+    legs: [alertLeg("Alpha", { sport: "basketball_nba" }), alertLeg("Bravo", { sport: "basketball_nba", side: "under", price: 1.8 })] };
+  const c = {
+    parlayAlerts, URL, URLSearchParams, location: { href: `https://example.test/?parlayAlert=${id}`, search: "" },
+    history: { replaceState() {} }, navigator: { locks: { request: async (key, add) => add() } },
+    window: { wiselyPremium: false, location: { assign: url => redirects.push(url) } },
+    sessionStorage: { getItem: key => session.get(key), setItem: (key, value) => session.set(key, value), removeItem: key => session.delete(key) },
+    localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
+    sportsbookTitles: new Map([["fanduel", "FanDuel"]]), bestParlayPicks: legs => legs.map(leg => ({ identity: leg.player })),
+    trackerStorageKey: "trackers", parlayStorageKey: "parlays", trackers: [], parlays: [],
+    trackerPanelOpen: false, revealTrackerParlay() {}, showTrackedToast() {},
+    getJson: async path => { assert.equal(path, `/api/parlay-alert?id=${id}`); return ticket; },
+    trackBestParlayPicks: (legs, data, whole) => {
+      added.push({ legs, data, whole }); c.trackers = legs; c.parlays = [{ id: "tracked" }];
+      return { parlay: c.parlays[0], added: legs, created: true };
+    },
+    console: { error() {} }, showBanner: message => errors.push(message)
+  };
+  const from = html.indexOf("    const pendingParlayAlertKey =");
+  runInNewContext(html.slice(from, html.indexOf("    // A short note that the picks are in the tracker", from)), c);
+  await c.openParlayNotification(id, ticket);
+  assert.deepEqual(redirects, ["/login#signup"]);
+  assert.equal(added.length, 0);
+  assert.equal(JSON.parse(session.values().next().value).ticket.id, id);
+  c.window.wiselyPremium = true;
+  c.window.wiselyUser = "tester";
+  c.resumeParlayNotification();
+  await settle();
+  assert.equal(added.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(added[0].legs)), ticket.legs, "the snapshot, not a refreshed suggestion, is tracked");
+  assert.equal(added[0].data.notificationId, id);
+  assert.equal(added[0].whole, true);
+  assert.equal(session.size, 0);
+  assert.equal(JSON.parse(storage.get("trackers"))[1].price, 1.8);
+  await c.openParlayNotification(id);
+  assert.equal(added.length, 2, "push resolves its own saved snapshot");
+  await c.openParlayNotification(id, { ...ticket, createdAt: Date.now() - 25 * 3600000 });
+  assert.equal(added.length, 2);
+  assert.match(errors.pop(), /expired/);
+  c.getJson = async () => { throw new Error("Notification unavailable"); };
+  await c.openParlayNotification(id);
+  assert.equal(added.length, 2);
+  assert.equal(errors.pop(), "Notification unavailable");
+});
+
+test("toast and bell links act on their own notification snapshot", () => {
+  let click;
+  const opened = [];
+  const from = html.indexOf("    function parlayNotificationLink(");
+  const c = {
+    element: () => ({ addEventListener: (kind, action) => { click = action; } }),
+    setBellOpen() {}, openParlayNotification: (...args) => opened.push(args)
+  };
+  runInNewContext(html.slice(from, html.indexOf("    function pushNotification(", from)), c);
+  const ticket = { id: "notified-ticket" };
+  const link = c.parlayNotificationLink({ kind: "suggestion", text: "Add this parlay", ticket });
+  assert.equal(link.href, "#tracker-dock");
+  let prevented = false;
+  click({ preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.deepEqual(opened, [["notified-ticket", ticket]]);
 });

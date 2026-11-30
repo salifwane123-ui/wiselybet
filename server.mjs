@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { deleteAccount, displayName, firebaseEnabled, firebaseSignIn, firebaseWebConfig, getSessionUser, getSubscription, getUserData, logIn, logOut, parlayAlertDataKey, pushDataKey, queueEmail, reportActive, signUp, subscribe, updateUserData } from "./auth.mjs";
+import { deleteAccount, displayName, firebaseEnabled, firebaseSignIn, firebaseWebConfig, getSessionUser, getSubscription, getUserData, logIn, logOut, parlayAlertDataKey, parlayAlertTicketsKey, pushDataKey, queueEmail, reportActive, signUp, subscribe, updateUserData } from "./auth.mjs";
 import { randomBytes } from "node:crypto";
 import { addSubscription, removeSubscription, sendTest, startPushChecker, vapidPublicKey, pushEnabled } from "./push.mjs";
 import { bestParlayMarkets, buildBestParlay, combineBestParlays, injuredPlayers, nbaRotationEvents, nflGameContext, parlayBooks, parlayRules, propsTtlMs, selectSlate, smartTicket } from "./best-parlay.mjs";
@@ -1096,8 +1096,9 @@ self.addEventListener("notificationclick", event => {
   const target = (event.notification.data && event.notification.data.url) || "/";
   event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
     for (const client of list) if ("focus" in client) {
-      if (target === "/#best-parlay" && "navigate" in client) {
-        return client.navigate(target).then(page => page ? page.focus() : self.clients.openWindow(target));
+      if (target === "/#best-parlay" || target.startsWith("/?parlayAlert=")) {
+        if ("navigate" in client) return client.navigate(target).then(page => page ? page.focus() : self.clients.openWindow(target));
+        continue;
       }
       return client.focus();
     }
@@ -1470,11 +1471,24 @@ const server = createServer(async (request, response) => {
         data = { ...(await getUserData(userKey)) };
         delete data[pushDataKey];
         delete data[parlayAlertDataKey];
+        delete data[parlayAlertTicketsKey];
       } catch (caught) {
         console.error("Could not load account data:", caught.message);
         return await sendJson(response, 503, { error: "Account data is temporarily unavailable. Please try again." });
       }
       return await sendJson(response, 200, { username: displayName(userKey), data, subscription: sub });
+    }
+
+    if (url.pathname === "/api/parlay-alert") {
+      const id = url.searchParams.get("id");
+      const data = await getUserData(userKey);
+      const tickets = JSON.parse(data[parlayAlertTicketsKey] || "[]");
+      if (!Array.isArray(tickets)) throw new Error("Saved parlay notifications could not be read.");
+      const ticket = tickets.find(item => item.id === id);
+      if (!ticket || Date.now() - ticket.createdAt > 24 * 60 * 60_000) {
+        return await sendJson(response, 404, { error: "This parlay notification has expired or belongs to another account. No picks were added." });
+      }
+      return await sendJson(response, 200, parlayAlerts.validateTicket(ticket));
     }
 
     if (url.pathname === "/api/preview") {

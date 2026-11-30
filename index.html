@@ -4641,7 +4641,7 @@
         } catch (error) {
           console.warn("Parlay alert history could not be saved:", error);
         }
-        if (next.message) pushNotification("suggestion", `${next.message.title}. ${next.message.body}`);
+        if (next.message) pushNotification("suggestion", `${next.message.title}. ${next.message.body}`, { ticket: next.ticket });
       };
       if (navigator.locks) await navigator.locks.request("wiselybet-parlay-alert", announce);
       else announce();
@@ -5333,10 +5333,15 @@
       const open = openBookTicket(book);
       let parlay = null;
       if (whole) {
-        const same = bookParlayWith(identities, book, true);
+        const same = data.notificationId
+          ? parlays.find(item => item.notificationId === data.notificationId) || [...parlays].reverse().find(item =>
+            item.sportsbook === book && parlayPickIdentities(item).size === picks.length && picks.every(pick =>
+              trackers.some(tracker => tracker.parlay === item.id && pickIdentity(tracker) === pick.identity &&
+                tracker.target === Math.floor(pick.leg.line) + 1)))
+          : bookParlayWith(identities, book, true);
         if (same) return { parlay: same, created: false, added: [], picks };
         // A ticket built leg by leg grows into the whole parlay.
-        if (open && [...parlayPickIdentities(open)].every(identity => identities.includes(identity))) parlay = open;
+        if (!data.notificationId && open && [...parlayPickIdentities(open)].every(identity => identities.includes(identity))) parlay = open;
       } else if (open) {
         parlay = open;
       } else {
@@ -5345,6 +5350,7 @@
       }
       const created = !parlay;
       if (created) parlay = createParlay(bestParlayTicketName(book));
+      if (data.notificationId) parlay.notificationId = data.notificationId;
       const held = parlayPickIdentities(parlay);
       const added = [];
       for (const { leg, stat, sport: legSport, identity } of picks) {
@@ -5398,6 +5404,72 @@
       if (trackerPanelOpen) renderTrackers();
       else setTrackerPanelOpen(true);
       trackerPanel.querySelector(`[data-window-key="parlay:${parlay.id}"]`)?.scrollIntoView({ block: "nearest" });
+    }
+
+    const pendingParlayAlertKey = "wiselybet.pendingParlayAlert.v1";
+    async function openParlayNotification(id, ticket = null) {
+      try {
+        if (!/^[\da-f-]{36}$/i.test(id || "")) throw new Error("This older notification has no saved parlay. Choose a current suggestion instead.");
+        sessionStorage.setItem(pendingParlayAlertKey, JSON.stringify({ id, ticket, owner: window.wiselyUser || null }));
+        if (!window.wiselyPremium) {
+          window.location.assign(window.wiselyUser ? "/subscribe" : "/login#signup");
+          return;
+        }
+        const snapshot = parlayAlerts.validateTicket(ticket || await getJson(`/api/parlay-alert?id=${encodeURIComponent(id)}`));
+        const picks = bestParlayPicks(snapshot.legs, snapshot.sport);
+        if (snapshot.id !== id || !sportsbookTitles.has(snapshot.book) || picks.length !== snapshot.legs.length ||
+            new Set(picks.map(pick => pick.identity)).size !== picks.length) {
+          throw new Error("This notification's complete parlay cannot be tracked. No picks were added.");
+        }
+        const add = () => {
+          // Another tab may have handled the same notification while this one was loading.
+          const savedTrackers = JSON.parse(localStorage.getItem(trackerStorageKey) || "null");
+          const savedParlays = JSON.parse(localStorage.getItem(parlayStorageKey) || "null");
+          if (savedTrackers !== null) {
+            if (!Array.isArray(savedTrackers)) throw new Error("Saved trackers could not be read.");
+            trackers = savedTrackers;
+          }
+          if (savedParlays !== null) {
+            if (!Array.isArray(savedParlays)) throw new Error("Saved parlays could not be read.");
+            parlays = savedParlays;
+          }
+          const wasOpen = trackerPanelOpen;
+          const result = trackBestParlayPicks(snapshot.legs, { ...snapshot, notificationId: id }, true);
+          if (!result) throw new Error("This notification's parlay could not be added.");
+          localStorage.setItem(trackerStorageKey, JSON.stringify(trackers));
+          localStorage.setItem(parlayStorageKey, JSON.stringify(parlays));
+          revealTrackerParlay(result.parlay);
+          showTrackedToast(result, true, !wasOpen);
+          sessionStorage.removeItem(pendingParlayAlertKey);
+          const url = new URL(location.href);
+          if (url.searchParams.has("parlayAlert")) {
+            url.searchParams.delete("parlayAlert");
+            history.replaceState(null, "", url);
+          }
+        };
+        if (navigator.locks?.request) await navigator.locks.request("wiselybet-track-notification", add);
+        else add();
+      } catch (error) {
+        console.error("Notification parlay could not be added:", error);
+        showBanner(error.message || "The notification parlay could not be added.", { retry: () => void openParlayNotification(id, ticket) });
+      }
+    }
+
+    function resumeParlayNotification() {
+      try {
+        const id = new URLSearchParams(location.search).get("parlayAlert");
+        if (id) { void openParlayNotification(id); return; }
+        const pending = JSON.parse(sessionStorage.getItem(pendingParlayAlertKey) || "null");
+        if (!pending) return;
+        if (pending.owner && pending.owner !== window.wiselyUser) {
+          sessionStorage.removeItem(pendingParlayAlertKey);
+          throw new Error("Sign in to the account that received this parlay notification.");
+        }
+        void openParlayNotification(pending.id, pending.ticket);
+      } catch (error) {
+        console.error("Pending parlay notification could not be opened:", error);
+        showBanner(error.message);
+      }
     }
 
     // A short note that the picks are in the tracker, with Undo. Only the latest one is kept: { parlayId, ...showActionToast }.
@@ -7048,19 +7120,19 @@
       const stored = JSON.parse(localStorage.getItem(feedStorageKey) || "[]");
       for (const item of Array.isArray(stored) ? stored.slice(0, maxFeedItems) : []) {
         if (item && item.text && item.kind && Number.isFinite(item.time)) {
-          notificationFeed.push({ kind: item.kind, text: item.text, time: new Date(item.time) });
+          notificationFeed.push({ kind: item.kind, text: item.text, time: new Date(item.time), ticket: item.ticket });
         }
       }
-    } catch {
-      // Start with an empty feed.
+    } catch (error) {
+      console.warn("Notification history could not be read:", error);
     }
     function saveFeed() {
       try {
         localStorage.setItem(feedStorageKey, JSON.stringify(
-          notificationFeed.slice(0, 20).map(item => ({ kind: item.kind, text: item.text, time: item.time.getTime() }))
+          notificationFeed.slice(0, 20).map(item => ({ kind: item.kind, text: item.text, time: item.time.getTime(), ticket: item.ticket }))
         ));
-      } catch {
-        // History just won't carry over between pages.
+      } catch (error) {
+        console.warn("Notification history could not be saved:", error);
       }
     }
     let followedPollRunning = false;
@@ -7230,14 +7302,26 @@
       }
     }
 
-    function pushNotification(kind, text, { force = false } = {}) {
+    function parlayNotificationLink(entry) {
+      const link = element("a", `kind-${entry.kind}`, entry.text);
+      link.href = "#tracker-dock";
+      link.title = "Add this notification's parlay to your tracker";
+      link.addEventListener("click", event => {
+        event.preventDefault();
+        setBellOpen(false);
+        void openParlayNotification(entry.ticket?.id, entry.ticket);
+      });
+      return link;
+    }
+
+    function pushNotification(kind, text, { force = false, ticket = null } = {}) {
       if (!force && settings.alerts[kind] === false) return;
       if (!force && kind !== "score" && kind !== "suggestion") {
         const lowered = normalizeTeamName(text);
         if (goalReachedNames().some(name => lowered.includes(name))) return;
       }
       if (!force && !firstAnnouncement(`alert|${kind}|${text}`)) return;
-      const entry = { kind, text, time: new Date() };
+      const entry = { kind, text, time: new Date(), ...(kind === "suggestion" && ticket ? { ticket } : {}) };
       if (kind === "suggestion") playSuggestionSound();
       else playBellSound();
       notificationFeed.unshift(entry);
@@ -7258,9 +7342,7 @@
 
       const toast = element("div", `toast kind-${kind}`, kind === "suggestion" ? "" : text);
       if (kind === "suggestion") {
-        const link = element("a", "", text);
-        link.href = "#best-parlay";
-        toast.append(link);
+        toast.append(parlayNotificationLink(entry));
       }
       const stack = toastStackElement;
       stack.append(toast);
@@ -7293,8 +7375,7 @@
       }
       list.replaceChildren(...notificationFeed.slice(0, 10).map(entry => {
         const item = element("li");
-        const text = element(entry.kind === "suggestion" ? "a" : "span", `kind-${entry.kind}`, entry.text);
-        if (entry.kind === "suggestion") text.href = "#best-parlay";
+        const text = entry.kind === "suggestion" ? parlayNotificationLink(entry) : element("span", `kind-${entry.kind}`, entry.text);
         item.append(
           element("time", "", entry.time.toLocaleTimeString()),
           text
@@ -7365,7 +7446,7 @@
         const item = element("li", index === 0 && Date.now() - entry.time.getTime() < 1000 ? "is-new" : "");
         item.append(
           element("time", "", entry.time.toLocaleTimeString()),
-          element("span", `kind-${entry.kind}`, entry.text)
+          entry.kind === "suggestion" ? parlayNotificationLink(entry) : element("span", `kind-${entry.kind}`, entry.text)
         );
         return item;
       }));
@@ -12272,6 +12353,7 @@
         }
       }, playerPropsRefreshIntervalMs);
       initialize();
+      resumeParlayNotification();
     } else {
       // Embedded on other pages (e.g. the game tracker): only the tracker dock, bell and alerts run.
       document.body.append(document.querySelector("#bell-wrap"));
