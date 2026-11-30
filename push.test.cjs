@@ -182,7 +182,11 @@ test("suggestion alerts require a new eligible ticket, not first load, odds upda
   const initial = check(null, alertData());
   assert.equal(initial.message, null);
   assert.equal(check(null, alertData([a, b])).message, null, "existing suggestions seed the first visit");
-  assert.equal(check(initial.state, alertData([a, { ...b, price: 1.99 }])).message, null);
+  assert.equal(check(initial.state, alertData([a, { ...b, price: 1 }])).message, null);
+  const smartInitial = check(null, alertData([], { smart: true }));
+  assert.equal(check(smartInitial.state, alertData([a, { ...b, price: 1.99 }], { smart: true })).message, null, "Smart pair still needs +100");
+  assert.ok(check(smartInitial.state, alertData([a, b], { smart: true })).message);
+  assert.ok(check(initial.state, alertData([a, { ...b, price: 1.5 }])).message, "a 55%+ pick at minus odds qualifies");
   assert.equal(check(initial.state, alertData([a, { ...b, probability: 0.54999 }])).message, null);
   const ready = check(initial.state, alertData([a, b]));
   assert.equal(ready.message.tag, "wb-parlay-suggestions");
@@ -350,7 +354,7 @@ test("slow parlay odds checks do not block or overlap the live-score notificatio
 test("background suggestions use the saved sportsbook, sports, game mode and strategy", async () => {
   const calls = [];
   const c = {
-    bestParlayMarkets: { basketball_nba: [], icehockey_nhl: [] }, parlayBooks: new Set(["fanduel"]),
+    bestParlayMarkets: { basketball_nba: [], icehockey_nhl: [] }, parlayBooks: new Set(["fanduel"]), parlayAlerts,
     bestParlayFor: async (...args) => { calls.push(args); return alertData(); },
     bestParlayForAllSports: async (...args) => { calls.push(args); return alertData(); },
     smartTicket: data => ({ ...data, smart: true })
@@ -361,12 +365,16 @@ test("background suggestions use the saved sportsbook, sports, game mode and str
   await c.parlayForAlerts(settings);
   assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), ["icehockey_nhl", "fanduel", true,
     { sideFilter: "under", rankBy: "live-performance", gameFilter: "upcoming", smart: false }]);
-  assert.equal((await c.parlayForAlerts({ parlayBook: "fanduel" })).smart, true);
+  assert.equal((await c.parlayForAlerts({ parlayBook: "fanduel" })).smart, undefined, "Standard is the default");
   assert.equal(calls[1][5], "live");
+  assert.equal(calls[1][6], false);
   assert.deepEqual(Array.from(calls[1][4]), ["basketball_nba", "icehockey_nhl"]);
+  assert.equal((await c.parlayForAlerts({ parlayBook: "fanduel", parlayStrategy: "smart" })).smart, undefined, "an old saved default is not a choice");
+  assert.equal((await c.parlayForAlerts({ parlayBook: "fanduel", parlayStrategy: "smart", parlayStrategyChosen: true })).smart, true);
+  assert.equal(calls[3][6], true);
   assert.equal(await c.parlayForAlerts({ ...settings, parlaySports: [] }), null);
   assert.equal(await c.parlayForAlerts({ ...settings, parlayBook: "" }), null);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 4);
 });
 
 test("suggestion push displays a notification and opens Best parlay in existing or closed windows", async () => {

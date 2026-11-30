@@ -257,7 +257,7 @@ async function checkParlaySuggestions({ userKey, data }, settings, userState, fe
   }
   const now = Date.now();
   const selectionKey = value => JSON.stringify([value.parlayBook, value.parlaySports || value.parlaySport,
-    value.parlaySide, value.parlayGames, value.parlayStrategy, value.parlayLegs]);
+    value.parlaySide, value.parlayGames, parlayAlerts.strategy(value), value.parlayLegs]);
   const selection = selectionKey(settings);
   const checked = userState.get("parlay-check");
   if (checked?.selection === selection && now - checked.at < 60_000) return;

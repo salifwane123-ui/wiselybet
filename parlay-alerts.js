@@ -1,6 +1,11 @@
 (function (root) {
+  // Smart pair used to be the default, so a saved "smart" counts only once it is picked from the strategy menu.
+  function strategy(settings) {
+    return settings?.parlayStrategy === "smart" && settings.parlayStrategyChosen === true ? "smart" : "standard";
+  }
+
   function legTarget(settings) {
-    if (settings.parlayStrategy !== "standard") return 2;
+    if (strategy(settings) === "smart") return 2;
     const count = Math.round(Number(settings.parlayLegs));
     return Number.isFinite(count) ? Math.min(8, Math.max(2, count)) : 8;
   }
@@ -10,10 +15,11 @@
     const removed = pool.filter(isRemoved);
     const liveOnly = ["live-positive", "live-performance"].includes(data?.rankBy);
     const filtered = Boolean(data?.gameFilter);
+    const plusMoney = Boolean(data?.smart) || data?.rankBy === "live-positive";
     const hasLiveRead = leg => leg.live === true && typeof leg.read?.clock === "string";
     const candidates = pool.filter(leg => {
       const chance = Number.isFinite(leg.estimatedHitProbability) ? leg.estimatedHitProbability : leg.probability;
-      return !isRemoved(leg) && Number.isFinite(leg.price) && leg.price >= 2 &&
+      return !isRemoved(leg) && Number.isFinite(leg.price) && (plusMoney ? leg.price >= 2 : leg.price > 1) &&
         Number.isFinite(chance) && chance >= 0.55 && chance <= 1 &&
         (!filtered || (data.gameFilter === "live" ? hasLiveRead(leg)
           : data.gameFilter === "upcoming" ? !leg.live : !leg.live || hasLiveRead(leg))) &&
@@ -61,7 +67,7 @@
     };
   }
 
-  const support = { legTarget, selectLegs, check };
+  const support = { strategy, legTarget, selectLegs, check };
   if (typeof module !== "undefined" && module.exports) module.exports = support;
   else root.parlayAlerts = support;
 })(globalThis);

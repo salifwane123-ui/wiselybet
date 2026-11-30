@@ -3570,17 +3570,20 @@
       parlayBook: "",
       parlayState: "",
       parlayLegs: 8,
-      parlayStrategy: "smart",
+      parlayStrategy: "standard",
       reminder: 60
     };
     function readSettings() {
       try {
         const stored = JSON.parse(localStorage.getItem(settingsKey) || "{}") || {};
-        return {
+        const merged = {
           ...defaultSettings,
           ...stored,
           alerts: { ...defaultSettings.alerts, ...(stored.alerts || {}) }
         };
+        // Smart pair used to be the default, so a saved "smart" counts only once it is picked from the strategy menu.
+        if (merged.parlayStrategy !== "smart" || merged.parlayStrategyChosen !== true) merged.parlayStrategy = "standard";
+        return merged;
       } catch {
         return { ...defaultSettings, alerts: { ...defaultSettings.alerts } };
       }
@@ -4539,7 +4542,7 @@
       bpSideSelect.value = bestParlaySide();
       bpGamesSelect.value = bestParlayGames();
       bpBookSelect.value = bestParlayBook();
-      bpLegsSelect.value = settings.parlayStrategy === "standard" ? String(parlayLegTarget()) : "smart";
+      bpLegsSelect.value = settings.parlayStrategy === "smart" ? "smart" : String(parlayLegTarget());
     }
 
     function fillBestParlaySportCheckboxes() {
@@ -4586,7 +4589,7 @@
     let bestParlayPrevious = null;
     function bestParlaySelectionKey() {
       return JSON.stringify([bestParlaySport(), bestParlayBook(), bestParlaySide(), bestParlayGames(),
-        settings.parlayStrategy === "standard" ? "standard" : "smart", parlayLegTarget()]);
+        settings.parlayStrategy === "smart" ? "smart" : "standard", parlayLegTarget()]);
     }
     function rememberBestParlay(data) {
       if (!data || data.stale || data.previous) return;
@@ -4651,7 +4654,7 @@
       const side = bestParlaySide();
       const games = bestParlayGames();
       const book = bestParlayBook();
-      const strategy = settings.parlayStrategy === "standard" ? "standard" : "smart";
+      const strategy = settings.parlayStrategy === "smart" ? "smart" : "standard";
       if (state.sport !== sport || state.side !== side || state.book !== book || state.games !== games || state.strategy !== strategy) Object.assign(state, { sport, side, book, games, strategy, data: null, error: "", index: 0 });
       const request = ++state.request;
       if (!sport || !book) {
@@ -4858,7 +4861,7 @@
 
     function bestParlayEmptySlide(data, book) {
       const title = sportsbookTitle(book);
-      const criteria = `Each pick needs +100 or higher odds at ${title} and at least a 55% estimated hit chance.`;
+      const criteria = `Each pick needs at least a 55% estimated hit chance at ${title}'s current odds.`;
       if (!data) {
         if (bestParlayState.loading) {
           const slide = element("div", "bp-slide is-active bp-loading");
@@ -4875,7 +4878,7 @@
         `At least two eligible ${data.gameFilter === "both" ? "live or upcoming" : data.gameFilter} picks are needed. ${criteria} We will check again automatically.`);
       if (data.rankBy === "live-positive") {
         return bestParlayMessage("Not enough qualifying live picks.",
-          `Suggestions need at least two verified live picks. ${criteria} Upcoming games are excluded. We will check again automatically.`);
+          `Suggestions need at least two verified live picks at +100 or higher odds at ${title}, each with at least a 55% estimated hit chance. Upcoming games are excluded. We will check again automatically.`);
       }
       if (data.rankBy === "live-performance") {
         return bestParlayMessage("Not enough qualifying live picks.",
@@ -4958,7 +4961,7 @@
       const state = bestParlayState;
       const book = bestParlayBook();
       let data = state.data?.sport === sport && state.data.side === bestParlaySide() && state.data.book === book &&
-        state.data.gameFilter === bestParlayGames() && Boolean(state.data.smart) === (settings.parlayStrategy !== "standard") ? state.data : null;
+        state.data.gameFilter === bestParlayGames() && Boolean(state.data.smart) === (settings.parlayStrategy === "smart") ? state.data : null;
       let { legs, removed } = bestParlayLegsFor(data);
       if (legs.length < 2) {
         const previous = previousBestParlay();
@@ -4994,11 +4997,11 @@
         bpSubText.textContent = "Live and upcoming games · live performance plus upcoming market estimates";
         bpSubText.title = "Both can form a mixed parlay. Only live picks have live-performance checks; upcoming picks use market estimates.";
       }
-      if (settings.parlayStrategy !== "standard") {
+      if (settings.parlayStrategy === "smart") {
         bpSubText.textContent = "Smart pair · two different games · 75%+ per leg at two or more books";
         bpSubText.title = "Each book must price both sides of the exact line. The combined estimate assumes independent games; it is not a measured win rate.";
       }
-      bpSubText.textContent += settings.parlayStrategy !== "standard" ? " · +100 or higher odds" : " · +100 or higher odds · 55%+ per pick";
+      bpSubText.textContent += settings.parlayStrategy === "smart" ? " · +100 or higher odds" : " · 55%+ per pick";
       if (data?.previous) {
         bpSubText.textContent = "Previous suggestion · saved odds, not currently verified";
         bpSubText.title = bpPreviousNote.textContent;
@@ -5013,7 +5016,7 @@
           ? bestParlayAllRemovedSlide(removed, ["live-positive", "live-performance"].includes(data?.rankBy), data?.smart)
           : book
             ? bestParlayEmptySlide(data, book)
-            : bestParlayMessage("Choose your sportsbook", settings.parlayStrategy !== "standard" ? "to look for a two-game smart pair. We skip the ticket if fewer than two games qualify." : "and we'll build a player-prop parlay from your selected games at its odds, ready to add to your Live tracker."));
+            : bestParlayMessage("Choose your sportsbook", settings.parlayStrategy === "smart" ? "to look for a two-game smart pair. We skip the ticket if fewer than two games qualify." : "and we'll build a player-prop parlay from your selected games at its odds, ready to add to your Live tracker."));
         bpStats.replaceChildren();
         bpDetails.replaceChildren();
         setBestParlayExpanded(false);
@@ -5124,7 +5127,9 @@
         syncBestParlayTracked();
         return;
       }
-      note(`Only picks at +100 or higher odds at ${title} with at least a 55% estimated hit chance qualify, including replacements. Empty spots are never filled with weaker picks. Smart pair keeps its stricter 75% checks.`);
+      note(data.smart
+        ? `Smart pair legs need +100 or higher odds at ${title} and 75% or more at every pricing book. Empty spots are never filled with weaker picks.`
+        : `Only picks with at least a 55% estimated hit chance at ${title}'s current odds qualify, including replacements. Shorter odds pay less. Empty spots are never filled with weaker picks.`);
       if (stateSportsbooks.has(book) && !bettingStateName(settings.parlayState)) {
         note(`Choose your state so ${title} links open your state's ${title} site.`, true);
       }
@@ -5710,6 +5715,7 @@
       bpLegsSelect.addEventListener("change", () => {
         const previous = settings.parlayStrategy;
         settings.parlayStrategy = bpLegsSelect.value === "smart" ? "smart" : "standard";
+        settings.parlayStrategyChosen = true;
         if (settings.parlayStrategy === "standard") settings.parlayLegs = Number(bpLegsSelect.value);
         saveSettings();
         if (previous !== settings.parlayStrategy) void loadBestParlay();

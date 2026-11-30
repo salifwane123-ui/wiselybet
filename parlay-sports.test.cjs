@@ -72,11 +72,25 @@ test("game preference defaults to Live and changes the request while invalidatin
   runInNewContext(slice(html, "    async function loadBestParlay(", "    function refreshBestParlayIfOld("), c);
   await c.loadBestParlay();
   assert.equal(new URL(paths[0], "https://example.com").searchParams.get("games"), "both");
-  assert.equal(new URL(paths[0], "https://example.com").searchParams.get("strategy"), "smart");
+  assert.equal(new URL(paths[0], "https://example.com").searchParams.get("strategy"), "standard");
   assert.equal(c.bestParlayState.games, "both");
-  c.settings.parlayStrategy = "standard";
+  c.settings.parlayStrategy = "smart";
   await c.loadBestParlay();
-  assert.equal(new URL(paths[1], "https://example.com").searchParams.get("strategy"), "standard");
+  assert.equal(new URL(paths[1], "https://example.com").searchParams.get("strategy"), "smart");
+});
+
+test("saved settings open on Standard unless Smart pair was picked from the menu", () => {
+  const read = stored => {
+    const c = { localStorage: { getItem: () => JSON.stringify(stored) } };
+    runInNewContext(slice(html, "    const settingsKey = ", "    let settings = readSettings();") + "this.result = readSettings();", c);
+    return c.result;
+  };
+  assert.equal(read({}).parlayStrategy, "standard");
+  const legacy = read({ parlayStrategy: "smart", theme: "light", parlayBook: "fanduel", alerts: { foul: false } });
+  assert.deepEqual([legacy.parlayStrategy, legacy.theme, legacy.parlayBook, legacy.alerts.foul, legacy.alerts.suggestion],
+    ["standard", "light", "fanduel", false, true]);
+  assert.equal(read({ parlayStrategy: "smart", parlayStrategyChosen: true }).parlayStrategy, "smart");
+  assert.equal(read({ parlayStrategy: "bogus", parlayStrategyChosen: true }).parlayStrategy, "standard");
 });
 
 test("client selected game mode gates all legs and replacements and pauses below two", () => {
@@ -380,7 +394,8 @@ test("client shows pre-game fallback legs without a live read and explains an em
   const empty = e.bestParlayEmptySlide({ rankBy: "pregame-probability", sport: "basketball_nba", legs: [], games: 3, bookGames: 3 }, "fanduel");
   assert.match(empty.title, /pre-game/i);
   assert.match(empty.text, /No game is live/);
-  assert.match(empty.text, /\+100 or higher.*55%/);
+  assert.match(empty.text, /55% estimated hit chance at FanDuel's current odds/);
+  assert.doesNotMatch(empty.text, /\+100/);
 });
 
 test("client pauses a live-positive parlay below two eligible legs, including after a player is removed", () => {
@@ -557,20 +572,22 @@ test("historical leg cards omit live badges, current forecasts and pick actions"
   assert.equal(row.children.some(item => item.tag === "button"), false);
 });
 
-test("live-performance client filters picks and replacements by positive odds and the displayed 55% estimate", () => {
+test("live-performance client takes any odds at the displayed 55% estimate, while Smart pair still needs +100", () => {
   const c = { parlayAlerts, parlayLegTarget: () => 2, bestParlayPool: data => [...data.legs, ...(data.alternates || [])], isBestParlayRemoved: leg => leg.removed,
     liveLegRead: leg => leg.read };
   runInNewContext(pickEstimateCode + slice(html, "    function bestParlayLegsFor(", "    function bestParlayOutcomeText("), c);
   const leg = { live: true, price: 2, probability: 0.5, estimatedHitProbability: 0.55, read: { clock: "Q2" } };
   const data = { rankBy: "live-performance", legs: [
-    { ...leg, price: 1.99, estimatedHitProbability: 0.9 }, { ...leg, estimatedHitProbability: 0.54999 },
-    leg, { ...leg, price: 2.1 }, { ...leg, live: false }, { ...leg, estimatedHitProbability: Infinity },
+    { ...leg, price: 1.25, estimatedHitProbability: 0.9 }, { ...leg, estimatedHitProbability: 0.54999 },
+    leg, { ...leg, price: 1 }, { ...leg, live: false }, { ...leg, estimatedHitProbability: Infinity },
     { ...leg, estimatedHitProbability: 1.1 }, { ...leg, price: Infinity }
   ], alternates: [{ ...leg, price: 1.5 }, { ...leg, price: 2.2 }] };
-  assert.deepEqual(Array.from(c.bestParlayLegsFor(data).legs, item => item.price), [2, 2.1]);
+  assert.deepEqual(Array.from(c.bestParlayLegsFor(data).legs, item => item.price), [1.25, 2]);
+  assert.deepEqual(Array.from(c.bestParlayLegsFor({ ...data, smart: true }).legs, item => item.price), [2, 2.2]);
   leg.removed = true;
-  assert.deepEqual(Array.from(c.bestParlayLegsFor(data).legs, item => item.price), [2.1, 2.2]);
-  data.legs[3].removed = true;
+  assert.deepEqual(Array.from(c.bestParlayLegsFor(data).legs, item => item.price), [1.25, 1.5]);
+  data.legs[0].removed = true;
+  data.alternates[0].removed = true;
   assert.equal(c.bestParlayLegsFor(data).legs.length, 0);
   assert.ok(server.includes('bestParlayForAllSports(book, premium, sideFilter, "live-performance", selectedSports, gameFilter, smart)'));
   assert.ok(server.includes('bestParlayFor(sport, book, premium, { sideFilter, rankBy: "live-performance", gameFilter, smart })'));

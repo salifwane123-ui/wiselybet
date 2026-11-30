@@ -10,6 +10,7 @@ import { createSportsDataIO, sportsDataIOApiKey } from "./sportsdataio.mjs";
 import { createFeedReader } from "./expert-feed.mjs";
 import soccerSupport from "./soccer.js";
 import playerSearch from "./player-search.js";
+import parlayAlerts from "./parlay-alerts.js";
 
 const directory = dirname(fileURLToPath(import.meta.url));
 const readExpertFeed = createFeedReader();
@@ -1005,7 +1006,7 @@ async function parlayForAlerts(settings) {
   if (!parlayBooks.has(book) || !sports.length) return null;
   const sideFilter = ["all", "over", "under"].includes(settings.parlaySide) ? settings.parlaySide : "all";
   const gameFilter = ["live", "upcoming", "both"].includes(settings.parlayGames) ? settings.parlayGames : "live";
-  const smart = settings.parlayStrategy !== "standard";
+  const smart = parlayAlerts.strategy(settings) === "smart";
   const result = sports.length === 1
     ? await bestParlayFor(sports[0], book, true, { sideFilter, rankBy: "live-performance", gameFilter, smart })
     : await bestParlayForAllSports(book, true, sideFilter, "live-performance", sports, gameFilter, smart);
