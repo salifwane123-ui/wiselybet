@@ -90,9 +90,18 @@ const statNames = {
   H: "hits", HR: "home runs", RBI: "RBIs", R: "runs", BB: "walks", HRR: "hits + runs + RBIs", PK: "strikeouts", PHA: "hits allowed",
   PER: "earned runs", POUT: "outs", PYD: "passing yards", PTD: "passing TDs", PCMP: "completions", PATT: "attempts", PINT: "interceptions",
   RYD: "rushing yards", RTD: "rushing TDs", RATT: "carries", REC: "receptions", RECYD: "receiving yards", RECTD: "receiving TDs", TD: "touchdowns scored",
-  PRYD: "passing + rushing yards", RRYD: "rushing + receiving yards"
+  PRYD: "passing + rushing yards", RRYD: "rushing + receiving yards", GPTS: "game total points", TPTS: "team total points",
+  GGL: "game total goals", TGL: "team total goals", GRUN: "game total runs", TRUN: "team total runs"
 };
 Object.assign(statNames, { SH: "shots", SOT: "shots on target" });
+// Score picks follow the game or team score instead of a player's box score.
+const scoreTrackerStats = { GPTS: "game", TPTS: "team", GGL: "game", TGL: "team", GRUN: "game", TRUN: "team" };
+function scoreCurrent(tracker, scope, game) {
+  const scores = {};
+  for (const team of game.teams || []) scores[team.homeAway] = Number.parseInt(team.score, 10) || 0;
+  if (scope === "game") return (scores.home || 0) + (scores.away || 0);
+  return scores[normalize(tracker.name) === normalize(tracker.away) ? "away" : "home"] || 0;
+}
 
 function findAthlete(game, name) {
   const wanted = normalize(name);
@@ -166,9 +175,11 @@ function injuryText(name, injury) {
 export function trackerAlerts(tracker, previous, game, allowed = () => true) {
   const messages = [];
   const soccer = soccerSupport.isSoccer(tracker.sport);
-  const athlete = findAthlete(game, tracker.name);
+  const scoreScope = scoreTrackerStats[tracker.stat];
+  const athlete = scoreScope ? null : findAthlete(game, tracker.name);
   const stats = deriveStats(tracker.sport, tracker.stat, athlete);
-  if (soccer && (!athlete || stats[tracker.stat] === undefined || Number(game.period) > 2)) {
+  if (scoreScope) stats[tracker.stat] = String(scoreCurrent(tracker, scoreScope, game));
+  if (soccer && !scoreScope && (!athlete || stats[tracker.stat] === undefined || Number(game.period) > 2)) {
     return { next: previous || { current: 0, done: false }, messages };
   }
   const current = Number.parseInt(stats[tracker.stat], 10) || 0;
@@ -221,7 +232,7 @@ export function trackerAlerts(tracker, previous, game, allowed = () => true) {
     }
   }
   next.hit = next.hit || current >= target;
-  const voided = game.state === "post" && (((under || tracker.stat === "TD") && !athlete) || (soccer && !athlete?.appeared));
+  const voided = game.state === "post" && !scoreScope && (((under || tracker.stat === "TD") && !athlete) || (soccer && !athlete?.appeared));
   const finished = game.state === "post" || fouls >= 6;
   next.outcome = voided ? "void" : under
     ? current >= target ? "lost" : finished ? "won" : "live"
@@ -230,7 +241,7 @@ export function trackerAlerts(tracker, previous, game, allowed = () => true) {
   if (game.state === "post" && previous) {
     next.done = true;
     if (allowed("score")) {
-      if (((under || tracker.stat === "TD") && !athlete) || (soccer && !athlete.appeared)) {
+      if (!scoreScope && (((under || tracker.stat === "TD") && !athlete) || (soccer && !athlete.appeared))) {
         // Sportsbooks refund props on players who don't play.
         messages.push({ title: "↩️ Final — no action", body: soccer
           ? `${tracker.name} didn't play. Check your sportsbook's void rules for this pick.`

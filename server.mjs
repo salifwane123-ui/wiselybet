@@ -49,7 +49,9 @@ const playerPropMarkets = {
     "player_blocks",
     "player_steals",
     "player_turnovers",
-    "player_points_rebounds_assists"
+    "player_points_rebounds_assists",
+    "totals",
+    "team_totals"
   ]),
   icehockey_nhl: new Set([
     "player_points",
@@ -58,7 +60,9 @@ const playerPropMarkets = {
     "player_shots_on_goal",
     "player_blocked_shots",
     "player_power_play_points",
-    "player_total_saves"
+    "player_total_saves",
+    "totals",
+    "team_totals"
   ]),
   baseball_mlb: new Set([
     "batter_hits",
@@ -72,7 +76,9 @@ const playerPropMarkets = {
     "pitcher_strikeouts",
     "pitcher_hits_allowed",
     "pitcher_earned_runs",
-    "pitcher_outs"
+    "pitcher_outs",
+    "totals",
+    "team_totals"
   ]),
   americanfootball_nfl: new Set([
     "player_pass_yds",
@@ -85,7 +91,9 @@ const playerPropMarkets = {
     "player_rush_attempts",
     "player_receptions",
     "player_reception_yds",
-    "player_reception_tds"
+    "player_reception_tds",
+    "totals",
+    "team_totals"
   ])
 };
 playerPropMarkets.basketball_wnba = playerPropMarkets.basketball_nba;
@@ -93,10 +101,15 @@ playerPropMarkets.americanfootball_ncaaf = playerPropMarkets.americanfootball_nf
 playerPropMarkets.americanfootball_nfl = new Set([...playerPropMarkets.americanfootball_nfl,
   "player_pass_rush_yds", "player_rush_reception_yds", "player_anytime_td"]);
 for (const [key, league] of Object.entries(soccerSupport.leagues)) {
-  if (league.props) playerPropMarkets[key] = new Set(soccerSupport.markets.map(([market]) => market));
+  if (league.props) playerPropMarkets[key] = new Set([...soccerSupport.markets.map(([market]) => market), "totals", "team_totals"]);
 }
+// Game-level Over/Unders (the whole game's and one team's score) ride the same event-odds path as player props.
+const gameTotalMarkets = new Set(["totals", "team_totals"]);
 // Every supported prop market has an "_alternate" ladder at the odds provider except these.
 const marketsWithoutAlternates = new Set(["batter_stolen_bases", "player_anytime_td"]);
+// Player ladders are "{market}_alternate"; The Odds API names game total ladders "alternate_{market}", while
+// the SportsDataIO adapter normalizes every alternate to "{market}_alternate".
+const alternateMarketKey = market => (gameTotalMarkets.has(market) && oddsProvider !== "sportsdataio" ? `alternate_${market}` : `${market}_alternate`);
 
 async function sendJson(response, status, body) {
   response.writeHead(status, {
@@ -1720,7 +1733,7 @@ const server = createServer(async (request, response) => {
         try {
           props = await fetchOddsApi(endpoint, {
             ...base,
-            markets: marketsWithoutAlternates.has(market) ? market : `${market},${market}_alternate`
+            markets: marketsWithoutAlternates.has(market) ? market : `${market},${alternateMarketKey(market)}`
           });
         } catch {
           props = await fetchOddsApi(endpoint, { ...base, markets: market });

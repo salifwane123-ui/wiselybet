@@ -51,7 +51,7 @@ test("Anytime Touchdown tracking fixes Yes and one touchdown, then allows regula
   }
   const c = {
     footballSupport: football, element: node, document: { createElement: node },
-    syncTrackButtons() {},
+    syncTrackButtons() {}, isScoreStat: () => false,
     trackerStats: { TD: { label: "Anytime Touchdown" }, RYD: { label: "Rushing yards" } },
     trackerStatsBySport: { americanfootball_nfl: ["TD", "RYD"] },
     marketToTrackerStatBySport: { americanfootball_nfl: { player_anytime_td: "TD" } }
@@ -99,7 +99,7 @@ test("browser tracker derives scored touchdowns, animates once on score and mark
     const c = {
       footballSupport: football, trackerSnapshots: snapshots, trackers: [tracker], parlays: [],
       isSoccer: () => false, isFootballSport: () => true, isUnderPick: () => false, followedPlayers: [],
-      normalizeTeamName: value => value, gameMinutesRemaining: () => 30,
+      normalizeTeamName: value => value, gameMinutesRemaining: () => 30, scoreTrackerStats: {},
       trackerStats: { TD: { label: "Anytime Touchdown" } }, pickReached: () => false, recordHistory() {},
       firstAnnouncement: () => true, playCashSound() {}, pickIdentity: tracker => tracker.key, pickLine: target => target - 0.5,
       pushNotification: (...args) => notifications.push(args), showScorePop: (...args) => animations.push(args)
@@ -163,7 +163,7 @@ test("browser tracker sums combined NFL yards from the live box score", () => {
   const c = {
     footballSupport: football, trackerSnapshots: snapshots, trackers: [], parlays: [],
     isSoccer: () => false, isFootballSport: () => true, isUnderPick: () => false, followedPlayers: [],
-    normalizeTeamName: value => value, gameMinutesRemaining: () => 30,
+    normalizeTeamName: value => value, gameMinutesRemaining: () => 30, scoreTrackerStats: {},
     trackerStats: { PRYD: { label: "Passing + rushing yards", short: "PASS+RUSH YDS" }, RRYD: { label: "Rushing + receiving yards", short: "RUSH+REC YDS" } },
     pickReached: () => false, recordHistory() {}, firstAnnouncement: () => true, playCashSound() {},
     pickIdentity: tracker => tracker.key, pickLine: target => target - 0.5, pushNotification() {}, showScorePop() {}

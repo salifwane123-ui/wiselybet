@@ -114,7 +114,7 @@ test("failed parlay legs keep stats and history but stop score animations and no
     trackers: [loser, remaining, activeCopy, singleCopy], parlays: [{ id: "failed" }, { id: "active" }],
     trackerSnapshots: snapshots, pickOutcome: page.pickOutcome, isUnderPick: page.isUnderPick,
     normalizeTeamName: value => value, isSoccer: () => false, isFootballSport: () => false,
-    gameMinutesRemaining: () => 20, followedPlayers: [], pickReached: () => false,
+    gameMinutesRemaining: () => 20, followedPlayers: [], pickReached: () => false, scoreTrackerStats: {},
     trackerStats: { PTS: { label: "Points" } }, pickLine: target => target - 0.5,
     pickMessage: () => ({ short: "On track", text: "Good", tone: "hype" }),
     pushNotification: (...args) => alerts.push(args),
@@ -1862,4 +1862,56 @@ test("All legs folds open and shut, and a press midway turns it around from wher
   // The button animates and follows what it shows; emptying the bar doesn't animate.
   assert.match(html, /bpMoreButton\.addEventListener\("click", \(\) => setBestParlayExpanded\(bpMoreButton\.getAttribute\("aria-expanded"\) !== "true", true\)\)/);
   assert.match(html, /getElementById\("bp-legs-content"\)\.replaceChildren\(\);\s+setBestParlayExpanded\(false\);/);
+});
+
+test("score picks read the live game or team score instead of a player box score", () => {
+  const snapshots = new Map();
+  const pushes = [];
+  const scoreContext = {
+    trackerSnapshots: snapshots,
+    normalizeTeamName: name => String(name || "").toLowerCase().replace(/[^a-z]/g, ""),
+    baseballPitcherStats: new Set(),
+    scoreTrackerStats: { GPTS: "game", TPTS: "team" },
+    isSoccer: () => false,
+    isFootballSport: () => false,
+    soccerSupport: require("./soccer.js"),
+    gameMinutesRemaining: () => 24,
+    baseballInningsLeft: () => 4,
+    trackers: [],
+    followedPlayers: [],
+    trackerUpdatesEnabled: () => true,
+    pushNotification: (kind, text) => pushes.push(`${kind}:${text}`),
+    pickReached: () => false,
+    isUnderPick: tracker => tracker.side === "under",
+    pickMessage: () => ({ short: "", text: "" }),
+    showScorePop: () => {},
+    trackerStats: { GPTS: { label: "Game total points", short: "GAME PTS" }, TPTS: { label: "Team total points", short: "TEAM PTS" } },
+    pickOutcome: () => "live",
+    pickLine: target => Number(target) - 0.5,
+    firstAnnouncement: () => false,
+    playCashSound: () => {},
+    pickIdentity: tracker => tracker.key,
+    recordHistory: () => {}
+  };
+  runInNewContext(slice("    function updateTracker(", "    // Packs the tracking windows like masonry"), scoreContext);
+  const game = (home, away) => ({ state: "in", period: 3, teams: [
+    { homeAway: "home", score: String(home), players: [] },
+    { homeAway: "away", score: String(away), players: [] }
+  ] });
+  const total = { key: "g1", sport: "basketball_nba", name: "Boston Celtics vs New York Knicks",
+    home: "Boston Celtics", away: "New York Knicks", stat: "GPTS", target: 220 };
+  scoreContext.trackers.push(total);
+  scoreContext.updateTracker(total, game(61, 55), "");
+  const snapshot = snapshots.get("g1");
+  assert.equal(snapshot.current, 116);
+  assert.equal(snapshot.found, true, "a score pick never reads as a missing player");
+  assert.equal(snapshot.minutes, 24, "elapsed game time drives the pace read");
+  scoreContext.updateTracker(total, game(115, 110), "");
+  assert.equal(snapshots.get("g1").current, 225);
+  assert.ok(pushes.some(text => text.startsWith("score:") && text.includes("220")), "reaching the total raises the score alert");
+  const team = { key: "t1", sport: "basketball_nba", name: "New York Knicks",
+    home: "Boston Celtics", away: "New York Knicks", stat: "TPTS", target: 112 };
+  scoreContext.trackers.push(team);
+  scoreContext.updateTracker(team, game(61, 55), "");
+  assert.equal(snapshots.get("t1").current, 55, "a team total follows that team side of the score");
 });

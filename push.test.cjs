@@ -486,3 +486,25 @@ test("toast and bell links act on their own notification snapshot", () => {
   assert.equal(prevented, true);
   assert.deepEqual(opened, [["notified-ticket", ticket]]);
 });
+
+test("game and team total picks settle from the live score without a box-score player", async () => {
+  const { trackerAlerts } = await import("./push.mjs");
+  const game = (home, away, state = "in") => ({ state, teams: [
+    { homeAway: "home", score: String(home), players: [] },
+    { homeAway: "away", score: String(away), players: [] }
+  ] });
+  const total = { key: "g1", sport: "basketball_nba", name: "Boston Celtics vs New York Knicks",
+    home: "Boston Celtics", away: "New York Knicks", stat: "GPTS", target: 221 };
+  const first = trackerAlerts(total, null, game(55, 50));
+  assert.equal(first.next.current, 105);
+  assert.equal(first.messages.length, 0);
+  const hit = trackerAlerts(total, first.next, game(112, 110));
+  assert.ok(hit.messages.some(message => message.title.includes("Target hit") && message.body.includes("game total points")));
+  const team = { key: "t1", sport: "basketball_nba", name: "New York Knicks",
+    home: "Boston Celtics", away: "New York Knicks", stat: "TPTS", target: 111, side: "under" };
+  const start = trackerAlerts(team, null, game(55, 50));
+  assert.equal(start.next.current, 50, "a team total follows that team's side of the score");
+  const final = trackerAlerts(team, start.next, game(120, 108, "post"));
+  assert.ok(final.messages.some(message => message.title.includes("pick hit") && message.body.includes("Under 110.5")));
+  assert.ok(!final.messages.some(message => message.title.includes("no action")), "score picks are never voided for a missing player");
+});

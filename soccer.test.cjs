@@ -97,7 +97,8 @@ test("browser soccer configuration connects league navigation, props and tracker
   runInNewContext(html.slice(start, end) + ";globalThis.sports = supportedSports; globalThis.props = playerPropSports;", context);
   for (const key of Object.keys(soccer.leagues)) assert.ok(context.sports.includes(key));
   assert.match(context.props.soccer_uefa_champs_league.unavailable, /not currently covered/);
-  assert.equal(context.props.soccer_epl.markets.length, 3);
+  assert.equal(context.props.soccer_epl.markets.length, 5);
+  assert.deepEqual(Array.from(context.props.soccer_epl.markets.slice(3), ([key]) => key), ["totals", "team_totals"]);
   assert.match(html, /script src="\/soccer\.js"/);
 });
 test("server soccer routes connect all leagues while rejecting unsupported Champions League props", () => {
@@ -111,6 +112,7 @@ test("server soccer routes connect all leagues while rejecting unsupported Champ
     assert.equal(context.espn[key], league.espn);
     assert.equal(context.live.has(key), true);
     if (league.props) assert.equal(context.props[key].has("player_shots"), true);
+    if (league.props) assert.equal(context.props[key].has("totals") && context.props[key].has("team_totals"), true);
   }
   assert.equal(context.props.soccer_uefa_champs_league, undefined);
 });

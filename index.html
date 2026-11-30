@@ -3786,7 +3786,9 @@
           ["player_blocks", "Blocks"],
           ["player_steals", "Steals"],
           ["player_turnovers", "Turnovers"],
-          ["player_points_rebounds_assists", "Points + rebounds + assists"]
+          ["player_points_rebounds_assists", "Points + rebounds + assists"],
+          ["totals", "Game total points (O/U)"],
+          ["team_totals", "Team total points (O/U)"]
         ]
       },
       icehockey_nhl: {
@@ -3798,7 +3800,9 @@
           ["player_shots_on_goal", "Shots on goal"],
           ["player_blocked_shots", "Blocked shots"],
           ["player_power_play_points", "Power play points"],
-          ["player_total_saves", "Goalie saves"]
+          ["player_total_saves", "Goalie saves"],
+          ["totals", "Game total goals (O/U)"],
+          ["team_totals", "Team total goals (O/U)"]
         ]
       },
       baseball_mlb: {
@@ -3815,7 +3819,9 @@
           ["pitcher_strikeouts", "Pitcher strikeouts"],
           ["pitcher_hits_allowed", "Pitcher hits allowed"],
           ["pitcher_earned_runs", "Pitcher earned runs"],
-          ["pitcher_outs", "Pitcher outs"]
+          ["pitcher_outs", "Pitcher outs"],
+          ["totals", "Game total runs (O/U)"],
+          ["team_totals", "Team total runs (O/U)"]
         ]
       },
       americanfootball_nfl: {
@@ -3831,7 +3837,9 @@
           ["player_rush_attempts", "Rush attempts"],
           ["player_receptions", "Receptions"],
           ["player_reception_yds", "Receiving yards"],
-          ["player_reception_tds", "Receiving touchdowns"]
+          ["player_reception_tds", "Receiving touchdowns"],
+          ["totals", "Game total points (O/U)"],
+          ["team_totals", "Team total points (O/U)"]
         ]
       }
     };
@@ -3849,7 +3857,8 @@
     const { isSoccer } = soccerSupport;
     supportedSports.push(...Object.keys(soccerSupport.leagues));
     for (const [key, league] of Object.entries(soccerSupport.leagues)) {
-      playerPropSports[key] = { title: `${league.title} player props`, markets: league.props ? soccerSupport.markets : [],
+      playerPropSports[key] = { title: `${league.title} player props`,
+        markets: league.props ? [...soccerSupport.markets, ["totals", "Game total goals (O/U)"], ["team_totals", "Team total goals (O/U)"]] : [],
         unavailable: league.props ? "" : "Champions League player props are not currently covered by our odds provider. Match odds, live scores and the match center remain available." };
     }
 
@@ -7044,13 +7053,17 @@
             eventId !== propEventSelect.value ||
             market !== propMarketSelect.value) return;
         const bestPrices = new Map();
+        // Game-level totals have no player in the outcome: the whole-game market groups under the matchup name,
+        // and team totals under each team's name (carried in the outcome description).
+        const scoreMarket = market === "totals" || market === "team_totals";
+        const matchupName = [event.home_team, event.away_team].filter(Boolean).join(" vs ") || "Game total";
 
         for (const bookmaker of event.bookmakers || []) {
           for (const propMarket of bookmaker.markets || []) {
             for (const outcome of propMarket.outcomes || []) {
               const quote = market === footballSupport.anytimeMarket ? footballSupport.anytimeOutcome(outcome) : outcome;
               if (!quote) continue;
-              const player = quote.description || quote.name;
+              const player = market === "totals" ? matchupName : quote.description || quote.name;
               const point = quote.point;
               const normalizedSelection = /^(over|under)$/i.test(quote.name)
                 ? quote.name.toLowerCase()
@@ -7152,10 +7165,14 @@
             heading.prepend(element("span", "prop-rank", rank === 0 ? "🏆 Best" : `#${rank + 1}`));
           }
           const playerHeading = element("div", "prop-player-heading");
-          const signalInput = { player: playerGroup.player, sport, event, market, context: { loading: true } };
-          const signalButton = createPlayerSignalButton(signalInput);
-          signalInputs.push({ button: signalButton, input: signalInput });
-          playerHeading.append(heading, signalButton);
+          playerHeading.append(heading);
+          if (!scoreMarket) {
+            // AI player signals and following only make sense for a person, not a game or team total.
+            const signalInput = { player: playerGroup.player, sport, event, market, context: { loading: true } };
+            const signalButton = createPlayerSignalButton(signalInput);
+            signalInputs.push({ button: signalButton, input: signalInput });
+            playerHeading.append(signalButton);
+          }
           header.append(playerHeading);
           if (playerGroup.strongestProbability > 0) {
             const best = element("span", `prop-best-pct ${marketHeatClass(playerGroup.strongestProbability)}`, `${(playerGroup.strongestProbability * 100).toFixed(1)}%`);
@@ -7170,9 +7187,11 @@
               ? `Showing ${visibleLines.length} of ${playerGroup.lines.length} lines`
               : `${visibleLines.length} ${visibleLines.length === 1 ? "line" : "lines"}`
           ));
-          headerActions.append(window.wiselyPremium
-            ? createFollowButton(playerGroup.player, sport, eventId)
-            : createLockedButton("🔔 Follow"));
+          if (!scoreMarket) {
+            headerActions.append(window.wiselyPremium
+              ? createFollowButton(playerGroup.player, sport, eventId)
+              : createLockedButton("🔔 Follow"));
+          }
           const track = window.wiselyPremium && (sport in trackerStatsBySport)
             ? createTrackControls(playerGroup, sport, eventId, market)
             : null;
@@ -7269,7 +7288,7 @@
                     : "No lean · both prices needed"
               ));
               row.append(suggestion);
-              row.append(createPublicPickReview(playerGroup.player, sport, market, line.point, event));
+              if (!scoreMarket) row.append(createPublicPickReview(playerGroup.player, sport, market, line.point, event));
             }
             card.append(row);
           }
@@ -7971,7 +7990,13 @@
       TD: { label: "Anytime Touchdown", short: "TD" },
       PHA: { label: "Pitcher hits allowed", short: "HA" },
       PER: { label: "Pitcher earned runs", short: "ER" },
-      POUT: { label: "Pitcher outs", short: "OUTS" }
+      POUT: { label: "Pitcher outs", short: "OUTS" },
+      GPTS: { label: "Game total points", short: "GAME PTS" },
+      TPTS: { label: "Team total points", short: "TEAM PTS" },
+      GGL: { label: "Game total goals", short: "GAME G" },
+      TGL: { label: "Team total goals", short: "TEAM G" },
+      GRUN: { label: "Game total runs", short: "GAME R" },
+      TRUN: { label: "Team total runs", short: "TEAM R" }
     };
     Object.assign(trackerStats, { SH: { label: "Shots", short: "SH" }, SOT: { label: "Shots on target", short: "SOT" } });
     const trackerStatsBySport = {
@@ -7985,18 +8010,21 @@
     const footballMarketStats = {
       player_pass_yds: "PYD", player_pass_tds: "PTD", player_pass_completions: "PCMP", player_pass_attempts: "PATT",
       player_pass_interceptions: "PINT", player_rush_yds: "RYD", player_rush_tds: "RTD", player_rush_attempts: "RATT",
-      player_receptions: "REC", player_reception_yds: "RECYD", player_reception_tds: "RECTD"
+      player_receptions: "REC", player_reception_yds: "RECYD", player_reception_tds: "RECTD",
+      totals: "GPTS", team_totals: "TPTS"
     };
     const isFootballSport = sport => sport === "americanfootball_nfl" || sport === "americanfootball_ncaaf";
     const marketToTrackerStatBySport = {
-      basketball_nba: { player_points: "PTS", player_rebounds: "REB", player_assists: "AST" },
+      basketball_nba: { player_points: "PTS", player_rebounds: "REB", player_assists: "AST", totals: "GPTS", team_totals: "TPTS" },
       icehockey_nhl: {
         player_points: "PTS",
         player_goals: "G",
         player_assists: "A",
         player_shots_on_goal: "SOG",
         player_blocked_shots: "BLK",
-        player_total_saves: "SAV"
+        player_total_saves: "SAV",
+        totals: "GGL",
+        team_totals: "TGL"
       },
       baseball_mlb: {
         batter_hits: "H",
@@ -8008,7 +8036,9 @@
         pitcher_strikeouts: "PK",
         pitcher_hits_allowed: "PHA",
         pitcher_earned_runs: "PER",
-        pitcher_outs: "POUT"
+        pitcher_outs: "POUT",
+        totals: "GRUN",
+        team_totals: "TRUN"
       }
     };
     marketToTrackerStatBySport.basketball_wnba = marketToTrackerStatBySport.basketball_nba;
@@ -8018,11 +8048,17 @@
     marketToTrackerStatBySport.americanfootball_ncaaf = footballMarketStats;
     for (const key of Object.keys(soccerSupport.leagues)) {
       trackerStatsBySport[key] = ["G", "A", "SH", "SOT", "SAV"];
-      marketToTrackerStatBySport[key] = soccerSupport.marketStats;
+      marketToTrackerStatBySport[key] = { ...soccerSupport.marketStats, totals: "GGL", team_totals: "TGL" };
     }
     const baseballPitcherStats = new Set(["PK", "PHA", "PER", "POUT"]);
-    // Typical full-game output for a starter, used to project what is left.
-    const baseballPriors = { H: 0.95, HR: 0.15, RBI: 0.55, R: 0.55, BB: 0.35, HRR: 2, PK: 5.3, PHA: 5.3, PER: 2.3, POUT: 16 };
+    // Score picks follow the game or team score itself instead of one player's box score: "game" tracks the
+    // combined score, "team" one side's score.
+    const scoreTrackerStats = { GPTS: "game", TPTS: "team", GGL: "game", TGL: "team", GRUN: "game", TRUN: "team" };
+    function isScoreStat(stat) {
+      return Object.hasOwn(scoreTrackerStats, stat);
+    }
+    // Typical full-game output for a starter, used to project what is left. GRUN/TRUN are whole-game scoring runs.
+    const baseballPriors = { H: 0.95, HR: 0.15, RBI: 0.55, R: 0.55, BB: 0.35, HRR: 2, PK: 5.3, PHA: 5.3, PER: 2.3, POUT: 16, GRUN: 8.7, TRUN: 4.4 };
     function sportEmoji(tracker) {
       return isSoccer(tracker.sport) ? "⚽" : tracker.sport === "icehockey_nhl" ? "🏒" : tracker.sport === "baseball_mlb" ? "⚾" : isFootballSport(tracker.sport) ? "🏈" : "🏀";
     }
@@ -8547,7 +8583,10 @@
         for (const propMarket of bookmaker?.markets || []) {
           for (const outcome of propMarket.outcomes || []) {
             const quote = market === footballSupport.anytimeMarket ? footballSupport.anytimeOutcome(outcome) : outcome;
-            if (!quote || (quote.description || quote.name) !== tracker.name || String(quote.name).toLowerCase() !== side) continue;
+            if (!quote) continue;
+            // Whole-game totals carry no outcome description, so any Over/Under in the market is this pick's line.
+            const subject = quote.description || (scoreTrackerStats[tracker.stat] === "game" ? tracker.name : quote.name);
+            if (subject !== tracker.name || String(quote.name).toLowerCase() !== side) continue;
             const point = Number(quote.point);
             if (!Number.isFinite(point) || point < 0) continue;
             offers.push({
@@ -10861,7 +10900,9 @@
       const statSelect = document.createElement("select");
       statSelect.setAttribute("aria-label", `Stat to track for ${playerGroup.player}`);
       const statMap = marketToTrackerStatBySport[sport] || {};
-      for (const value of trackerStatsBySport[sport] || Object.keys(trackerStats)) {
+      // A totals card tracks the game or team score itself; player cards keep the sport's player stats.
+      const scoreStat = isScoreStat(statMap[market] || "") ? statMap[market] : "";
+      for (const value of scoreStat ? [scoreStat] : trackerStatsBySport[sport] || Object.keys(trackerStats)) {
         const info = trackerStats[value];
         const option = document.createElement("option");
         option.value = value;
@@ -11231,6 +11272,11 @@
     // Playing-time assumptions per sport: usual minutes, share of game time he is on the floor/ice, full-game scale.
     function paceModel(tracker) {
       if (isSoccer(tracker.sport)) return { base: 90, share: 1, full: 90, starter: 0, unit: "match minutes" };
+      if (isScoreStat(tracker.stat)) {
+        // Game and team scores run for the whole game, so the clock is the game clock.
+        const full = tracker.sport === "icehockey_nhl" || isFootballSport(tracker.sport) ? 60 : tracker.sport === "basketball_wnba" ? 40 : 48;
+        return { base: full, share: 1, full, starter: 0, unit: "game time" };
+      }
       if (tracker.sport === "icehockey_nhl") {
         return tracker.stat === "SAV"
           ? { base: 60, share: 1, full: 60, starter: 55, unit: "ice time" }
@@ -11660,6 +11706,18 @@
         stats.BLK = stats.BS;
         stats.MIN = stats.TOI;
       }
+      // Score picks read the live score instead of a box score: the whole game's total or one team's side.
+      const scoreScope = scoreTrackerStats[tracker.stat];
+      if (scoreScope) {
+        const scores = {};
+        for (const team of game.teams || []) scores[team.homeAway] = Number.parseInt(team.score, 10) || 0;
+        const teamSide = normalizeTeamName(tracker.name) === normalizeTeamName(tracker.away) ? "away" : "home";
+        stats[tracker.stat] = String(scoreScope === "game" ? (scores.home || 0) + (scores.away || 0) : scores[teamSide] || 0);
+        if (!baseball) {
+          const regulation = soccer ? 90 : hockey || football ? 60 : tracker.sport === "basketball_wnba" ? 40 : 48;
+          stats.MIN = String(Math.max(0, regulation - (gameMinutesRemaining(game) ?? regulation)));
+        }
+      }
       const injuryEntry = (game.injuries || []).find(item => normalizeTeamName(item.name) === wanted);
       const group = pos => (pos.includes("G") ? "G" : hockey ? (pos.includes("D") ? "D" : "F") : pos.includes("C") ? "C" : "F");
       const myTeam = game.teams.find(team => team.players.some(candidate => normalizeTeamName(candidate.name) === wanted));
@@ -11671,7 +11729,7 @@
             Number.parseFloat((candidate.stats || []).find(stat => stat.label === "MIN")?.value) > 0)
           .map(candidate => candidate.name)
         : [];
-      if (soccer && (!athlete || stats[tracker.stat] === undefined || soccerSupport.clock(game).remaining === null || Number(game.period) > 2)) {
+      if (soccer && !scoreScope && (!athlete || stats[tracker.stat] === undefined || soccerSupport.clock(game).remaining === null || Number(game.period) > 2)) {
         trackerSnapshots.set(tracker.key, { ...(previous || { current: 0, stats: {} }),
           error: Number(game.period) > 2 ? "Extra time: regulation-only player stats cannot be verified." : "Soccer player stats or match clock are not available yet.", state: game.state, periodLabel: game.periodLabel || "" });
         return;
@@ -11686,7 +11744,7 @@
         fouls: hockey || baseball || football || soccer ? 0 : Number.parseInt(stats.PF, 10) || 0,
         onCourt: athlete ? (soccer ? Boolean(athlete.onCourt) : hockey || baseball || football || Boolean(athlete.onCourt)) : true,
         inning: Number(game.period) || 0,
-        found: Boolean(athlete) && (!soccer || athlete.appeared === true),
+        found: Boolean(scoreScope) || (Boolean(athlete) && (!soccer || athlete.appeared === true)),
         replacements,
         minutes: Number.parseFloat(stats.MIN) || 0,
         remaining: baseball ? baseballInningsLeft(game) : gameMinutesRemaining(game),

@@ -205,6 +205,8 @@ function marketKey(sport, market) {
   const type = String(market?.BettingMarketType || "").toLowerCase();
   const playerMarket = /player|prop/i.test(type) || Boolean(market?.PlayerName || market?.PlayerID);
   const description = `${market?.BettingBetType || ""} ${market?.Name || ""}`.toLowerCase();
+  // Team totals can arrive typed as a team prop, so they are matched before the player branch.
+  if (!market?.PlayerName && !market?.PlayerID && /team.?total/i.test(description)) return "team_totals";
   if (playerMarket) {
     for (const [key, pattern] of sportMarkets[sport] || []) {
       if (pattern.test(description)) return key;
@@ -600,7 +602,7 @@ export function createSportsDataIO({ apiKey = "", fetchImpl = globalThis.fetch, 
     const relevant = available.filter(market => {
       const key = marketKey(sport, market);
       return wantProps ? key.startsWith("player_") || key.startsWith("batter_") || key.startsWith("pitcher_")
-        : key === "h2h" || key === "spreads" || key === "totals";
+        : key === "h2h" || key === "spreads" || key === "totals" || key === "team_totals";
     });
     if (relevant.some(market => market.BettingOutcomes?.length)) return relevant;
 
