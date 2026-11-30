@@ -130,6 +130,19 @@ test("notification tickets are account-owned and cannot be supplied by client ac
   assert.equal((await readFor("owner")).status, 404);
 });
 
+test("upcoming NBA/NFL suggestions return no market-based picks even without an odds key", async () => {
+  for (const selection of ["sport=basketball_nba", "sport=americanfootball_nfl", "sport=all&sports=basketball_nba,americanfootball_nfl"]) {
+    const reply = await request(`/api/best-parlay?${selection}&book=fanduel&games=upcoming&strategy=smart`);
+    assert.equal(reply.status, 200);
+    const result = await reply.json();
+    assert.equal(result.rankBy, "live-performance");
+    assert.equal(result.scope, "soon");
+    assert.ok(result.contextSports.length);
+    assert.deepEqual(result.legs, []);
+    assert.deepEqual(result.alternates, []);
+  }
+});
+
 function request(path, { method = "GET", body, cookie, headers = {}, redirect = "follow" } = {}) {
   return fetch(server.base + path, {
     method,

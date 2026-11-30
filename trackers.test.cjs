@@ -1762,7 +1762,7 @@ test("All legs folds open and shut, and a press midway turns it around from wher
   const details = part({
     hidden: true,
     inert: false,
-    querySelectorAll: selector => selector === ".bp-leg-list > li" ? rows : selector === ":scope > :not(.bp-leg-list)" ? [tools, notes] : [],
+    querySelectorAll: selector => selector === ".bp-leg-list > li" ? rows : selector === "#bp-legs-content > :not(.bp-leg-list)" ? [tools, notes] : [],
     getAnimations: () => animations.filter(relevant)
   });
   const size = () => animations.some(animation => animation.target === details && animation.id === "bp-fold" && relevant(animation)) ? midway : natural;
@@ -1861,5 +1861,5 @@ test("All legs folds open and shut, and a press midway turns it around from wher
 
   // The button animates and follows what it shows; emptying the bar doesn't animate.
   assert.match(html, /bpMoreButton\.addEventListener\("click", \(\) => setBestParlayExpanded\(bpMoreButton\.getAttribute\("aria-expanded"\) !== "true", true\)\)/);
-  assert.match(html, /bpDetails\.replaceChildren\(\);\s+setBestParlayExpanded\(false\);/);
+  assert.match(html, /getElementById\("bp-legs-content"\)\.replaceChildren\(\);\s+setBestParlayExpanded\(false\);/);
 });

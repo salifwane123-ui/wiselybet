@@ -204,6 +204,17 @@ test("suggestion alerts require a new eligible ticket, not first load, odds upda
   assert.ok(check(ready.state, replacement, leg => leg.player === "Bravo").message);
 });
 
+test("the board and notifications admit live context pairs without price or probability thresholds", () => {
+  const make = player => alertLeg(player, { live: true, read: { clock: "Q3" }, selectionBasis: "live-context",
+    contextScore: .03, probability: undefined, price: 1.15 });
+  const data = alertData([make("Alpha"), make("Beta")], { gameFilter: "live", smart: true });
+  const initial = parlayAlerts.check(null, { ...data, legs: [] }, 2);
+  assert.equal(parlayAlerts.selectLegs(data, 2).legs.length, 2);
+  assert.deepEqual(parlayAlerts.check(initial.state, data, 2).ticket.legs.map(leg => leg.price), [1.15, 1.15]);
+  data.legs[0].read = null;
+  assert.deepEqual(parlayAlerts.selectLegs(data, 2).legs, []);
+});
+
 test("new suggestions use a distinct rising sound while other alerts keep the bell", () => {
   const sounds = [];
   const node = () => ({ children: [], classList: { remove() {}, add() {} }, addEventListener() {}, append(...items) { this.children.push(...items); } });

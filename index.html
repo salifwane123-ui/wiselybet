@@ -2413,6 +2413,15 @@
     .bp-details { grid-area: details; padding: 2px 12px 12px; border-top: 1px solid rgba(225,233,229,.08); }
     .bp-details[hidden] { display: none; }
     .bp-details.is-folding { overflow: hidden; }
+    .bp-preview { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 145px),1fr)); gap: 8px 18px; align-items: center; margin: 12px 0; padding: 12px; border: 1px solid rgba(201,239,91,.24); border-radius: 10px; background: rgba(201,239,91,.045); font-size: .79rem; }
+    .bp-preview h3, .bp-preview p { grid-column: 1 / -1; margin: 0; }
+    .bp-preview label { display: grid; gap: 4px; }
+    .bp-preview input { width: 100%; max-width: 10rem; min-width: 0; font: inherit; }
+    .bp-preview output { grid-column: span 2; font-variant-numeric: tabular-nums; }
+    .bp-preview p { color: var(--muted); line-height: 1.45; }
+    .bp-source-times { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: .7rem; font-variant-numeric: tabular-nums; }
+    @container bp (max-width: 510px) { .bp-preview output { grid-column: 1 / -1; } }
+    html[data-theme="light"] .bp-preview { border-color: rgba(64,91,36,.25); background: rgba(64,91,36,.045); }
     .bp-leg-list { display: grid; margin: 0; padding: 0; list-style: none; }
     .bp-leg-list > li { padding: 8px 0; border-bottom: 1px solid rgba(225,233,229,.06); }
     .bp-leg-list > li.is-new { animation: bp-new 1.8s ease-out; }
@@ -2983,7 +2992,15 @@
             <button type="button" id="bp-more" class="bp-more" aria-expanded="false" aria-controls="bp-details">All legs <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
             <button type="button" id="bp-track" class="bp-track"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="bp-track-add" d="M8 3.5v9M3.5 8h9"/><path class="bp-track-done" d="m3.5 8.5 3 3 6-7"/></svg><span id="bp-track-label">Add to tracker</span></button>
           </div>
-          <div id="bp-details" class="bp-details" hidden></div>
+          <div id="bp-details" class="bp-details" hidden>
+            <section class="bp-preview" aria-labelledby="bp-preview-title">
+              <h3 id="bp-preview-title">Payout preview</h3>
+              <label>Hypothetical stake (USD)<input id="bp-paper-stake" type="number" inputmode="decimal" min="0.01" step="0.01" value="10" required aria-describedby="bp-preview-note"></label>
+              <output id="bp-paper-result" for="bp-paper-stake" aria-live="polite"></output>
+              <p id="bp-preview-note"></p>
+            </section>
+            <div id="bp-legs-content"></div>
+          </div>
         </div>
         <div class="bp-progress" aria-hidden="true"><i id="bp-progress-bar"></i></div>
       </section>
@@ -4435,6 +4452,7 @@
       volatile: "in a close, volatile final six minutes",
       workload: "without enough live workload evidence",
       role: "without confirmed recent workload",
+      unsupported: "without a favorable live context signal",
       removed: "pulled from the game",
       decided: "already over their line",
       unverified: "without verified live player/game data"
@@ -4500,6 +4518,40 @@
     }
     function formatPayout(amount) {
       return amount >= 100 ? `$${Math.round(amount).toLocaleString("en-US")}` : `$${amount.toFixed(2)}`;
+    }
+    function parlayNeedsBookQuote(legs) {
+      const games = legs.filter(leg => leg.eventId).map(leg => JSON.stringify([leg.sport || "", leg.eventId]));
+      return new Set(games).size < games.length;
+    }
+    function renderPayoutPreview() {
+      const shown = bestParlayState.shown;
+      if (!shown) return;
+      const input = document.getElementById("bp-paper-stake");
+      const { legs, data } = shown;
+      const needsQuote = parlayNeedsBookQuote(legs);
+      const result = document.getElementById("bp-paper-result");
+      const note = document.getElementById("bp-preview-note");
+      note.textContent = `${data.previous ? "Historical prices, not a current offer. " : ""}${needsQuote
+        ? "Same-game picks can be correlated. Only the book can price this combination."
+        : "Assumes every leg wins at the displayed prices. Voids, limits and repricing can change settlement."} This does not place a bet.`;
+      const stake = input.valueAsNumber;
+      if (!input.validity.valid || !Number.isFinite(stake) || stake <= 0) {
+        result.textContent = "Enter a positive USD amount in whole cents.";
+        return;
+      }
+      const money = n => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
+      const gross = stake * legs.reduce((total, leg) => total * leg.price, 1);
+      if (!Number.isSafeInteger(Math.round(stake * 100)) || !Number.isSafeInteger(Math.round(gross * 100))) {
+        result.textContent = "Amount too large to calculate in cents.";
+        return;
+      }
+      const loss = `Stake at risk: ${money(stake)}.`;
+      result.textContent = needsQuote ? `Return: book quote needed. ${loss}`
+        : `Total return: ${money(gross)} · Net profit: ${money(gross - stake)}. ${loss}`;
+    }
+    function parlaySourceTime(value) {
+      const time = Date.parse(value || "");
+      return Number.isFinite(time) ? new Date(time).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short" }) : "Not reported";
     }
     function legStarted(leg) {
       return Boolean(leg.live) || Date.parse(leg.start) <= Date.now();
@@ -4800,6 +4852,7 @@
     }
 
     function parlayPickEstimate(leg) {
+      if (leg.selectionBasis === "live-context") return null;
       return Number.isFinite(leg.estimatedHitProbability) ? leg.estimatedHitProbability : leg.probability;
     }
     function parlayPercentLabel(percent) {
@@ -4820,6 +4873,21 @@
         group.append(element("dt", "", `${label}:`), detail);
         evidence.append(group);
       };
+      if (leg.selectionBasis === "live-context") {
+        field("Pick basis", previous ? "Saved game context" : "Live game context");
+      } else {
+        const chance = createParlayChanceChip(leg);
+        const baseline = Number.isFinite(leg.estimatedHitProbability)
+          ? `(${previous ? "saved live estimate" : "live"}; odds ${parlayPercentLabel(Math.round(leg.probability * 100))})` : "(odds only)";
+        field(previous ? "Saved estimate" : "Est. hit chance", chance, element("span", "bp-baseline", baseline));
+      }
+      field("Playing time", previous ? "Not refreshed" : parlayPlayingTime(read));
+      const bettors = element("span", "", parlayBettors(leg));
+      bettors.title = `Unique bettors on this side and line at ${sportsbookTitle(book)}. Odds, tickets and public picks are not counts of people.`;
+      field("Bettors", bettors);
+      return evidence;
+    }
+    function createParlayChanceChip(leg) {
       const percent = Math.round(parlayPickEstimate(leg) * 100);
       const label = parlayPercentLabel(percent);
       const adjusted = Number.isFinite(leg.estimatedHitProbability);
@@ -4837,12 +4905,7 @@
       value.dataset.final = label;
       value.append(element("span", "bp-chance-num", label));
       chance.append(flame, value);
-      field(previous ? "Saved estimate" : "Est. hit chance", chance, element("span", "bp-baseline", adjusted ? `(${previous ? "saved live estimate" : "live"}; odds ${market})` : "(odds only)"));
-      field("Playing time", previous ? "Not refreshed" : parlayPlayingTime(read));
-      const bettors = element("span", "", parlayBettors(leg));
-      bettors.title = `Unique bettors on this side and line at ${sportsbookTitle(book)}. Odds, tickets and public picks are not counts of people.`;
-      field("Bettors", bettors);
-      return evidence;
+      return chance;
     }
     function createBestParlayLeg(leg, number, sport, book, detailed = false, previous = false) {
       const row = element("div", "bp-leg");
@@ -4889,6 +4952,10 @@
       if (previous) return row;
       // In "All legs", each live leg lists what his read found, colored by how it bodes for the Over.
       const notes = read && detailed && Array.isArray(read.notes) ? read.notes.filter(note => note?.text) : [];
+      if (detailed) {
+        const source = `${previous ? "Historical quote" : "Book quote updated"}: ${parlaySourceTime(leg.quotedAt)}`;
+        row.append(element("p", "bp-source-times", source + (leg.live ? ` · Box score fetched: ${parlaySourceTime(leg.boxFetchedAt)}` : "")));
+      }
       if (notes.length) {
         row.classList.add("has-why");
         const why = element("ul", "bp-why");
@@ -4975,6 +5042,12 @@
           return slide;
         }
         return bestParlayMessage("Couldn't load the parlay.", bestParlayState.error || "Please try again in a minute.", true);
+      }
+      if (data.contextSports?.length) {
+        const needed = data.smart ? "two different games" : "two qualifying picks";
+        const skipped = liveSkipText(data.live?.skipped);
+        return bestParlayMessage(data.smart ? "No qualifying smart pair." : "Not enough qualifying picks.",
+          `This ticket needs ${needed}. NBA and NFL picks require live game evidence and a current line at ${title}. No pre-game NBA or NFL picks are used.${skipped ? ` Left out: ${skipped}.` : ""}`);
       }
       if (data.smart) return bestParlayMessage("No qualifying smart pair.",
         `Need two different games in your selection, with +100 or higher odds at ${title}. Each leg needs fresh, two-sided prices on the exact line from at least two books, each implying 75% or more after removing the margin. Live picks must also pass the performance check.`);
@@ -5105,7 +5178,10 @@
         bpSubText.textContent = "Smart pair · two different games · 75%+ per leg at two or more books";
         bpSubText.title = "Each book must price both sides of the exact line. The combined estimate assumes independent games; it is not a measured win rate.";
       }
-      bpSubText.textContent += settings.parlayStrategy === "smart" ? " · +100 or higher odds" : " · 55%+ per pick";
+      if (sport === "all" || sport.split(",").some(key => key === "basketball_nba" || key === "americanfootball_nfl")) {
+        bpSubText.textContent = `${settings.parlayStrategy === "smart" ? "Smart pair · two different games" : "Standard parlay"} · NBA/NFL use live game context only`;
+        bpSubText.title = "NBA and NFL picks wait for live play. Sportsbook prices and Player Props percentages do not rank them. Other sports keep their market-based rules.";
+      } else bpSubText.textContent += settings.parlayStrategy === "smart" ? " · +100 or higher odds" : " · 55%+ per pick";
       if (data?.previous) {
         bpSubText.textContent = "Previous suggestion · saved odds, not currently verified";
         bpSubText.title = bpPreviousNote.textContent;
@@ -5122,7 +5198,7 @@
             ? bestParlayEmptySlide(data, book)
             : bestParlayMessage("Choose your sportsbook", settings.parlayStrategy === "smart" ? "to look for a two-game smart pair. We skip the ticket if fewer than two games qualify." : "and we'll build a player-prop parlay from your selected games at its odds, ready to add to your Live tracker."));
         bpStats.replaceChildren();
-        bpDetails.replaceChildren();
+        document.getElementById("bp-legs-content").replaceChildren();
         setBestParlayExpanded(false);
         bpCounter.textContent = "";
         bpProgressBar.classList.remove("run");
@@ -5142,6 +5218,7 @@
       const kept = slides.findIndex(slide => slide.dataset.key === state.activeKey);
       showBestParlaySlide(kept >= 0 ? kept : Math.min(state.index, slides.length - 1), "none");
       renderBestParlayStats(legs, data, removed.length);
+      renderPayoutPreview();
       // Only a leg's own link in "All legs" opens the sportsbook; the main button tracks (syncBestParlayTracked).
       renderBestParlayDetails(legs, data, legs.map(leg => resolveBookLink(leg.link)), removed);
       countChangedBestParlayChances(before);
@@ -5151,7 +5228,9 @@
     function renderBestParlayStats(legs, data, removedCount = 0) {
       const target = parlayLegTarget();
       const odds = legs.reduce((product, leg) => product * leg.price, 1);
-      const chance = legs.reduce((product, leg) => product * parlayPickEstimate(leg), 1);
+      const hasContext = legs.some(leg => leg.selectionBasis === "live-context");
+      const needsQuote = parlayNeedsBookQuote(legs);
+      const chance = hasContext ? null : legs.reduce((product, leg) => product * parlayPickEstimate(leg), 1);
       const stat = (className, label, value, title = "") => {
         const item = element("div", `bp-stat ${className}`);
         const detail = element("dd");
@@ -5166,13 +5245,15 @@
       const pregame = data.rankBy === "pregame-probability";
       const short = removedCount
         ? `Only ${countText(legs.length, "leg")} left after you removed ${countText(removedCount, "player")}`
-        : pregame ? `Only ${countText(legs.length, "pick")} at 50%+ market-implied probability right now` : `Only ${countText(legs.length, "pick")} passed the selected filters`;
+        : pregame ? `Only ${countText(legs.length, "pick")} at 55%+ market-implied probability right now` : `Only ${countText(legs.length, "pick")} passed the selected filters`;
       const items = [
         stat("bp-stat-legs", "Legs", count, legs.length < target ? short
-          : `Up to ${target} eligible picks, highest estimated hit chance first`),
-        stat("bp-stat-odds", data.previous ? "Saved odds" : "Odds", formatAmericanOdds(odds), `Combined odds at ${sportsbookTitle(data.book)} for the selected legs`),
-        stat("bp-stat-pays", data.previous ? "Saved $10 return" : "$10 pays", formatPayout(10 * odds), "Total return on a $10 stake, including the stake"),
-        stat("bp-stat-chance", data.previous ? "Saved estimate" : "Est. parlay chance", formatParlayChance(chance), "Multiplies the leg estimates assuming independent outcomes. Same-game picks can be correlated.")
+          : `Up to ${target} eligible picks, ${hasContext ? "live context picks first" : "highest estimated hit chance first"}`),
+        stat("bp-stat-odds", data.previous ? "Saved odds" : "Est. odds", needsQuote ? "Book quote needed" : formatAmericanOdds(odds), "Same-game combinations need a sportsbook quote; other estimates multiply the displayed leg prices."),
+        stat("bp-stat-pays", data.previous ? "Saved $10 return" : "$10 pays", needsQuote ? "Not quoted" : formatPayout(10 * odds), "Estimated total return if all picks win, including the stake"),
+        chance === null
+          ? stat("bp-stat-chance", "Parlay chance", "Not estimated", "Live context scores rank picks; they are not win probabilities.")
+          : stat("bp-stat-chance", data.previous ? "Saved estimate" : "Est. parlay chance", formatParlayChance(chance), "Multiplies the leg estimates assuming independent outcomes. Same-game picks can be correlated.")
       ];
       if (data.stale) {
         const badge = element("span", "bp-stale", data.previous ? "Historical" : "Delayed");
@@ -5228,11 +5309,11 @@
       if (data.previous) {
         note(`Previous suggestion saved ${new Date(data.savedAt).toLocaleString()}. These odds and estimates are historical, not current recommendations. Games may have finished.`, true);
         note("This view is read-only. New qualifying suggestions will replace it automatically.");
-        bpDetails.replaceChildren(list, tools, notes);
+        document.getElementById("bp-legs-content").replaceChildren(list, tools, notes);
         syncBestParlayTracked();
         return;
       }
-      note(data.smart
+      if (!data.contextSports?.length) note(data.smart
         ? `Smart pair legs need +100 or higher odds at ${title} and 75% or more at every pricing book. Empty spots are never filled with weaker picks.`
         : `Only picks with at least a 55% estimated hit chance at ${title}'s current odds qualify, including replacements. Shorter odds pay less. Empty spots are never filled with weaker picks.`);
       if (stateSportsbooks.has(book) && !bettingStateName(settings.parlayState)) {
@@ -5252,12 +5333,14 @@
         note("Double coverage, stacked boxes, true pressure rate, checkdown intent, prevent defense and planned starter rest are not verified by this feed. Play-log signals are proxies, and missing timeout counts are not zero. These adjustments are uncalibrated heuristics, not expert-verified predictions.");
       }
       if (data.smart) {
-        note("Smart pair uses one player per game. At least two books must each imply 75% or more after removing the margin on the exact line; a live pick must also clear 75% after its performance adjustment. Upcoming picks have no performance forecast.");
+        note("Smart pair uses one player per game. NBA and NFL picks need a favorable live read and a fresh line at the selected book, with no minimum implied probability. For other sports, two books must each imply at least 75% on the exact line and live picks must still clear 75% after adjustment.");
       } else if (legs.some(leg => !leg.live)) {
         note(`Upcoming picks use odds only, without a player performance or playing-time forecast. If ${title} offers an easier line, its estimate can come from a harder line on Player Props.`);
       }
       note("Bettors counts people on the exact pick at the selected sportsbook, not tickets, public posts or the number of books offering odds. Popularity does not change the estimate.");
-      note("The parlay estimate multiplies the leg estimates as if they were independent. Related picks can hit or miss together. These estimates are not validated predictions.");
+      if (legs.some(leg => leg.selectionBasis === "live-context")) {
+        note("NBA and NFL picks are chosen and ordered by live evidence, not odds. The listed price is for the betslip. No hit percentage is estimated for a ticket containing these picks.");
+      } else note("The parlay estimate multiplies the leg estimates as if they were independent. Related picks can hit or miss together. These estimates are not validated predictions.");
       note("Check the sportsbook betslip before placing the bet; it may reject combinations or correlated picks.", true);
       if (sport === "all") {
         if (data.scope === "mixed") note("This suggestion combines live picks and upcoming-game prices.");
@@ -5266,15 +5349,12 @@
           note(`Some sports feeds are unavailable: ${unavailable.join(", ")}.`, true);
         }
       }
-      const pricedAt = new Date(data.pricesAt || data.generatedAt);
-      const time = Number.isNaN(pricedAt.getTime()) ? "" : ` as of ${pricedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+      const time = data.pricesAt ? `; odds feed fetched ${parlaySourceTime(data.pricesAt)}` : "";
       const live = data.live && typeof data.live === "object" ? data.live : null;
       if (data.scope === "live") {
-        const readAt = new Date(data.generatedAt);
-        const readTime = Number.isNaN(readAt.getTime()) ? "" : `; clocks and box scores as of ${readAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
         const skipped = liveSkipText(live?.skipped);
-        if (skipped && live.checked) note(`Of the ${countText(live.checked, "player")} the live odds favor, we left out ${skipped}.`);
-        note(`Live prices from ${title}${time}${readTime}. In-play lines move fast, so check each leg in the betslip before you bet.`);
+        if (skipped && live.checked) note(`Of the ${countText(live.checked, "player")} checked, we left out ${skipped}.`);
+        note(`Live prices from ${title}${time}. Each leg shows its own source times. In-play lines move fast, so check the betslip.`);
       } else {
         note(`Prices from ${title}${time}. Lines move, so check each leg in the betslip before you bet.`);
         if (live?.games && sport !== "all" && !pregame && !data.gameFilter) {
@@ -5299,7 +5379,7 @@
         if (markets.length > 1) note(`Preview: ${markets[0]} props only. Members also get ${markets.slice(1).join(" and ")} legs.`);
       }
       note("21+ only. Gambling problem? Call 1-800-GAMBLER.");
-      bpDetails.replaceChildren(list, tools, notes);
+      document.getElementById("bp-legs-content").replaceChildren(list, tools, notes);
       syncBestParlayTracked();
     }
 
@@ -5822,11 +5902,13 @@
         `WiselyBet ${data.previous ? "previous suggestion" : "best parlay"} · ${data.sport === "all" ? "All sports" : data.sport.split("_").pop().toUpperCase()} · ${sportsbookTitle(data.book)}${data.previous ? "" : data.scope === "live" ? " · Live" : data.rankBy === "pregame-probability" ? " · Pre-game" : ""}`,
         ...legs.map((leg, index) => {
           const read = data.previous ? null : liveLegRead(leg);
-          const chance = parlayPercentLabel(Math.round(parlayPickEstimate(leg) * 100));
+          const estimate = parlayPickEstimate(leg);
           const basis = Number.isFinite(leg.estimatedHitProbability) ? "live-adjusted" : "odds only";
-          return `${index + 1}. ${bestParlayLegText(leg, data.sport)} (${formatAmericanOdds(leg.price)}) · ${leg.away} @ ${leg.home}${read ? ` · ${liveStatText(read)}` : ""} · ${data.previous ? "Saved estimate" : "Est. hit chance"}: ${chance} (${basis}) · Playing time: ${data.previous ? "Not refreshed" : parlayPlayingTime(read)} · Bettors: ${parlayBettors(leg)}`;
+          const evidence = estimate === null ? `Pick basis: ${data.previous ? "saved" : "live"} game context` : `${data.previous ? "Saved estimate" : "Est. hit chance"}: ${parlayPercentLabel(Math.round(estimate * 100))} (${basis})`;
+          return `${index + 1}. ${bestParlayLegText(leg, data.sport)} (${formatAmericanOdds(leg.price)}) · ${leg.away} @ ${leg.home}${read ? ` · ${liveStatText(read)}` : ""} · ${evidence} · Playing time: ${data.previous ? "Not refreshed" : parlayPlayingTime(read)} · Bettors: ${parlayBettors(leg)}`;
         }),
-        `Parlay odds ${formatAmericanOdds(odds)} · $10 pays ${formatPayout(10 * odds)}`
+        parlayNeedsBookQuote(legs) ? "Same-game combination: sportsbook quote needed for odds and payout."
+          : `Est. parlay odds ${formatAmericanOdds(odds)} · $10 pays ${formatPayout(10 * odds)} if all legs win`
       ].join("\n");
       let copied = false;
       try {
@@ -5941,12 +6023,13 @@
         if (fold === bestParlayFolds) bpDetails.classList.remove("is-folding");
       };
       if (!reveal) return;
-      [...rows, ...bpDetails.querySelectorAll(":scope > :not(.bp-leg-list)")].forEach((part, index) => {
+      [...rows, ...bpDetails.querySelectorAll("#bp-legs-content > :not(.bp-leg-list)")].forEach((part, index) => {
         part.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { id: "bp-rise", duration: 380, delay: rise(index), easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" });
       });
     }
 
     if (bestParlayElement) {
+      document.getElementById("bp-paper-stake").addEventListener("input", renderPayoutPreview);
       bpLegsSelect.addEventListener("change", () => {
         const previous = settings.parlayStrategy;
         settings.parlayStrategy = bpLegsSelect.value === "smart" ? "smart" : "standard";

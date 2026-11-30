@@ -44,7 +44,7 @@ function game(id, start, live = false) {
 const nba = bestParlayMarkets.basketball_nba;
 function build(events, odds, options = {}) {
   const oddsByEvent = new Map(Object.entries(odds).map(([id, data]) => [id, { data, fetchedAt: now }]));
-  return buildBestParlay({ events, oddsByEvent, book: "draftkings", markets: nba, ...options });
+  return buildBestParlay({ events, oddsByEvent, book: "draftkings", markets: nba, now, ...options });
 }
 
 test("smart pair uses exact fresh two-sided lines in distinct games; neither a weak leg nor a singleton fills a ticket", () => {
@@ -424,6 +424,20 @@ test("cross-sport aggregation ranks sides together and keeps sport identity", ()
   assert.ok([...result.legs, ...result.alternates].every(leg => !("_rank" in leg)));
 });
 
+test("mixed tickets rank context picks and replacements separately from market-based estimates", () => {
+  const context = (player, eventId, contextScore) => ({ player, eventId, contextScore, selectionBasis: "live-context" });
+  const parts = [
+    { sport: "basketball_nba", legs: [context("A", "1", .04)], alternates: [context("B", "1", .03)] },
+    { sport: "americanfootball_nfl", legs: [context("C", "2", .06)] },
+    { sport: "icehockey_nhl", legs: [{ player: "D", eventId: "3", probability: .98 }] }
+  ];
+  const ticket = smartTicket(combineBestParlays(parts));
+  assert.deepEqual(ticket.legs.map(leg => leg.player), ["C", "A"]);
+  assert.deepEqual(ticket.alternates.map(leg => leg.player), ["D"]);
+  assert.equal(ticket.legs[0].contextScore, .06);
+  assert.equal(smartTicket(combineBestParlays(parts.slice(0, 1))).legs.length, 0);
+});
+
 test("games the book hasn't priced are skipped and unsafe links are dropped", () => {
   const rows = [["Safe Link", 20.5, ...prices(0.6), "javascript:alert(1)"]];
   const result = build([game("g1", now + hour), game("g2", now + hour)], {
@@ -509,8 +523,7 @@ test("NBA shot volume changes ranking at equal odds without rewarding hot shooti
     { sport: "basketball_nba", rankBy: "live-performance", sideFilter: "over", liveGames: new Map([["live", box]]) });
   assert.equal(result.legs.length, 2);
   assert.deepEqual(result.legs.map(leg => leg.player), ["Cold Volume", "Hot Low Volume"]);
-  assert.equal(result.legs[0].probability, result.legs[1].probability);
-  assert.ok(result.legs[0].estimatedHitProbability > result.legs[1].estimatedHitProbability);
+  assert.ok(result.legs[0].contextScore > result.legs[1].contextScore);
   assert.ok(result.legs[0].read.projected > result.legs[1].read.projected);
   assert.ok(result.legs[0].read.notes.some(note => /18 field-goal attempts/.test(note.text)));
   assert.ok(result.legs[0].read.notes.some(note => /misses do not guarantee/.test(note.text)));
@@ -520,6 +533,15 @@ test("NBA full substitution history adjusts confirmed quarter entries and extend
   const substitution = (entered, exited, period = 2, clock = "11:30") => ({
     type: { text: "Substitution" }, team: { id: "home" }, period: { number: period }, clock: { displayValue: clock },
     text: `${entered} enters the game for ${exited}`
+  });
+
+  test("the same NBA offer can switch from Over to Under as minutes, fouls and workload change", () => {
+    const event = game("live", now - hour, true);
+    const offered = eventOdds({ draftkings: { player_points: [["Role Player", 25.5, 1.05, 12]] } });
+    const run = box => build([event], { live: offered }, { sport: "basketball_nba", rankBy: "live-performance", liveGames: new Map([["live", box]]) });
+    assert.equal(run(contextGame()).legs[0].side, "over");
+    assert.equal(run(contextGame(2, "0:00", { MIN: 14, PF: 3, PTS: 7, FG: "3-7", "3PT": "1-3", FT: "0-0" })).legs[0].side, "under");
+    assert.equal(run(contextGame(1, "4:00", { MIN: 8, PTS: 6 })).legs.length, 0);
   });
   const plays = [substitution("Role Player", "Other Player"), ...Array.from({ length: 30 }, () => ({ text: "misses shot" }))];
   const rotation = nbaRotationEvents(plays);
@@ -712,7 +734,7 @@ test("NFL play context attributes offense, ignores invalid/duplicate plays, and 
     box.teams, 3, "8:00").plays[0].target, "compound");
 });
 
-test("NFL second-half target distribution reorders equally priced receivers without claiming a coverage change", () => {
+test("NFL second-half target shifts select a receiver independently of prices without claiming a coverage change", () => {
   const plays = [
     ...Array.from({ length: 10 }, (_, i) => nflPlay(i + 1, "Pass Reception",
       `C.Quarterback pass to ${i < 6 ? "S.Receiver" : "T.Receiver"} for 5 yards.`, 2, "8:00")),
@@ -720,15 +742,22 @@ test("NFL second-half target distribution reorders equally priced receivers with
       `C.Quarterback pass short right to ${i < 2 ? "S.Receiver" : "T.Receiver"} for 5 yards.`))
   ];
   const box = withNflContext(nflBox(), plays);
-  const market = { player_reception_yds: ["Sam Receiver", "Taylor Receiver"].map(name => [name, 45.5, ...prices(0.65, -0.5)]) };
-  const result = build([game("live", now - hour, true)], { live: eventOdds({ draftkings: market }) },
-    { sport: "americanfootball_nfl", markets: ["player_reception_yds"], rankBy: "live-performance", sideFilter: "over", liveGames: new Map([["live", box]]) });
-  assert.deepEqual(result.legs.map(leg => leg.player), ["Taylor Receiver", "Sam Receiver"]);
-  assert.equal(result.legs[0].probability, result.legs[1].probability);
-  assert.ok(result.legs[0].estimatedHitProbability > result.legs[1].estimatedHitProbability);
-  assert.ok(result.legs[0].read.usageShift > 0 && result.legs[1].read.usageShift < 0);
+  const run = (box, price, smart = false) => {
+    const market = { player_reception_yds: [["Sam Receiver", 45.5, price, 2], ["Taylor Receiver", 45.5, 2, price]] };
+    return build([game("live", now - hour, true)], { live: eventOdds({ draftkings: market }) },
+      { sport: "americanfootball_nfl", markets: ["player_reception_yds"], rankBy: "live-performance", smart, liveGames: new Map([["live", box]]) });
+  };
+  const result = run(box, 2);
+  assert.deepEqual(result.legs.map(leg => [leg.player, leg.side]), [["Taylor Receiver", "over"]]);
+  assert.ok(result.legs[0].read.usageShift > 0);
+  assert.ok(nflRead(box).read.usageShift < 0);
   assert.ok(result.legs[0].read.notes.some(note => /does not establish double coverage/.test(note.text)));
-  assert.ok(result.legs.every(leg => leg.estimatedHitProbability > 0 && leg.estimatedHitProbability < 1));
+  const picks = result => result.legs.map(leg => [leg.player, leg.side, leg.line, leg.contextScore]);
+  for (const smart of [false, true]) {
+    assert.deepEqual(picks(run(box, 1.01, smart)), picks(run(box, 30, smart)));
+  }
+  const swapped = withNflContext(nflBox(), plays.map(play => ({ ...play, text: play.text.replace(/[ST](?=\.Receiver)/g, initial => initial === "S" ? "T" : "S") })));
+  assert.equal(run(swapped, 2).legs[0].player, "Sam Receiver");
   const unassigned = withNflContext(nflBox(), plays.map(play => play.period.number < 3 ? play :
     { ...play, text: play.text.replace(/[ST]\.Receiver/g, "Unknown Receiver") }));
   assert.equal(nflRead(unassigned).read.usageShift, 0, "unmatched target names must not manufacture a lost role");
@@ -920,20 +949,57 @@ test("live-positive rejects stale, pregame and unverified quote timestamps", () 
   assert.equal(build([event], { live: missing }, options).legs.length, 0);
 });
 
-test("a favorable live box score cannot promote a sub-threshold or single-book line into a smart pair", () => {
-  const box = hoopsGame(2, "0.0", [side("HOME", 50, [hooper("Strong Player", { MIN: 22, PTS: 18, PF: 0, FG: "7-11" })]), side("AWAY", 48, [])], "Halftime");
-  const options = { sport: "basketball_nba", rankBy: "live-performance", sideFilter: "over", now, liveGames: new Map([["live", box]]) };
-  const run = (p, smart, two = true) => {
-    const market = { player_points: [["Strong Player", 25.5, ...prices(p, -0.5)]] };
-    return build([game("live", now - hour, true)], { live: eventOdds({ draftkings: market, ...(two ? { fanduel: market } : {}) }) }, { ...options, smart }).legs;
+test("NBA picks and replacements survive inverted prices and one-sided, single-book offerings in either strategy", () => {
+  const events = ["A", "B", "C"].map(id => game(id, now - hour, true));
+  const boxes = new Map(events.map(({ id }) => [id, hoopsGame(2, "0.0", [side("HOME", 50,
+    [hooper(id, { MIN: 22, PTS: 18, PF: 0, FG: "7-11" })]), side("AWAY", 48, [])], "Halftime")]));
+  const run = (smart, flip, oneSided = false, stamp = now, at = now) => {
+    const odds = Object.fromEntries(events.map(({ id }, index) => {
+      const over = (index === 0) !== flip ? 1.01 : 35;
+      const under = over === 35 ? 1.01 : 35;
+      const lines = [[id, 25.5, over, under], [id, 29.5, under, over]];
+      const market = { player_points_alternate: flip ? lines.reverse() : lines };
+      const data = eventOdds(oneSided ? { draftkings: market } : { draftkings: market, fanduel: market }, stamp);
+      const offer = data.bookmakers[0].markets[0];
+      if (oneSided) offer.outcomes = offer.outcomes.filter(outcome => outcome.name === "Over");
+      return [id, data];
+    }));
+    const result = build(events, odds, { sport: "basketball_nba", rankBy: "live-performance", liveGames: boxes, smart, now: at, maxLegs: 2 });
+    return smart ? smartTicket(result) : result;
   };
-  assert.ok(run(.74, false)[0].estimatedHitProbability > .75);
-  assert.deepEqual(run(.74, true), []);
-  assert.deepEqual(run(.80, true, false), []);
-  assert.equal(run(.80, true)[0].probability, .80);
+  const picks = legs => legs.map(leg => [leg.player, leg.side, leg.line, leg.contextScore]);
+  for (const smart of [false, true]) {
+    const base = run(smart, false);
+    assert.equal(base.legs.length, 2);
+    assert.equal(base.alternates.length, 1);
+    for (const leg of [...base.legs, ...base.alternates]) {
+      assert.equal(leg.selectionBasis, "live-context");
+      assert.equal(leg.side, "over");
+      assert.equal(leg.line, 25.5);
+      assert.equal(leg.probability, undefined);
+      assert.equal(leg.estimatedHitProbability, undefined);
+    }
+    for (const oneSided of [false, true]) {
+      const changed = run(smart, true, oneSided);
+      assert.notEqual(changed.legs[0].price, base.legs[0].price);
+      assert.deepEqual(picks(changed.legs), picks(base.legs));
+      assert.deepEqual(picks(changed.alternates), picks(base.alternates));
+    }
+    assert.equal(run(smart, false, false, now - hour).legs.length, 0);
+    assert.equal(run(smart, false, false, now, now + hour).legs.length, 0);
+  }
 });
 
-test("live-performance takes any odds at 55%+ and ranks qualifying court performance above price alone", () => {
+test("source times follow the selected alternate quote and box fetch, not the ticket generation time", () => {
+  const box = { ...contextGame(), updatedAt: iso(now - 12_000) };
+  const odds = eventOdds({ draftkings: { player_points: [["Other Player", 28.5, 2, 2]], player_points_alternate: [["Role Player", 25.5, 2, 2]] } });
+  odds.bookmakers[0].markets[1].last_update = iso(now - 45_000);
+  const result = build([game("x", now - hour, true)], { x: odds }, { sport: "basketball_nba", rankBy: "live-performance", liveGames: new Map([["x", box]]) });
+  assert.equal(result.legs[0].quotedAt, iso(now - 45_000));
+  assert.equal(result.legs[0].boxFetchedAt, box.updatedAt);
+});
+
+test("NBA live-performance ranks court context even at long odds", () => {
   const strong = hooper("Strong Player", { MIN: 22, PTS: 18, PF: 0, FG: "7-11" });
   const weak = hooper("Weak Player", { MIN: 18, PTS: 16, PF: 3, FG: "5-15" }, { onCourt: false });
   const bench = [hooper("Bench One", { MIN: 8 }, { starter: false }), hooper("Bench Two", { MIN: 6 }, { starter: false })];
@@ -945,19 +1011,14 @@ test("live-performance takes any odds at 55%+ and ranks qualifying court perform
   }) }, options);
   assert.equal(result.legs.length, 2);
   assert.deepEqual(result.legs.map(leg => leg.player), ["Strong Player", "Weak Player"]);
-  assert.ok(result.legs[0].probability < result.legs[1].probability, "live signals change market-only ordering");
-  assert.ok(result.legs[0].rankingScore > result.legs[1].rankingScore);
-  assert.ok(result.legs[0].estimatedHitProbability > result.legs[1].estimatedHitProbability);
-  for (const leg of result.legs) {
-    assert.ok(Math.abs(leg.estimatedHitProbability - (leg.probability + leg.performanceAdjustment)) < 0.00011);
-  }
+  assert.ok(result.legs[0].contextScore > result.legs[1].contextScore);
   assert.ok(result.legs[0].read.remainingMinutes > result.legs[1].read.remainingMinutes);
   assert.ok(result.legs.every(leg => leg.read.notes.some(note => /Substitute readiness/.test(note.text))));
   assert.ok(result.legs[0].read.responsibility > 0);
   const longshot = build([game("live", now - hour, true)], { live: eventOdds({
     draftkings: { player_points_alternate: [["Strong Player", 25.5, 10, 1.9]] }
   }) }, options);
-  assert.deepEqual(longshot.legs, [], "a weak longshot does not qualify");
+  assert.equal(longshot.legs[0].price, 10);
   for (const state of ["pre", "post", ""]) {
     assert.equal(build([game("live", now - hour, true)], { live: eventOdds({
       draftkings: { player_points: [["Strong Player", 25.5, 1.9, 2]] }
@@ -971,7 +1032,7 @@ test("an extreme favorite can qualify within a 100% estimate while a weak longsh
     [players[0], 25.5, 1.01, 250], [players[1], 25.5, 500, 1.01]
   ] } });
   const box = hoopsGame(2, "0.0", [side("HOME", 50, players.map(name => hooper(name, { MIN: 20, PTS: 18 }))), side("AWAY", 48, [])], "Halftime");
-  const result = build([game("live", now - hour, true)], { live: quotes }, { sport: "basketball_nba", rankBy: "live-performance",
+  const result = build([game("live", now - hour, true)], { live: quotes }, { sport: "basketball_wnba", rankBy: "live-performance",
     sideFilter: "over", liveGames: new Map([["live", box]]), maxLegs: 1 });
   assert.deepEqual(result.legs.map(leg => [leg.player, leg.price]), [["Short Price", 1.01]]);
   assert.ok(result.legs[0].estimatedHitProbability >= 0.55 && result.legs[0].estimatedHitProbability <= 1);

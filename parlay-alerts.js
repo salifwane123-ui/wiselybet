@@ -19,8 +19,11 @@
     const hasLiveRead = leg => leg.live === true && typeof leg.read?.clock === "string";
     const candidates = pool.filter(leg => {
       const chance = Number.isFinite(leg.estimatedHitProbability) ? leg.estimatedHitProbability : leg.probability;
-      return !isRemoved(leg) && Number.isFinite(leg.price) && (plusMoney ? leg.price >= 2 : leg.price > 1) &&
-        Number.isFinite(chance) && chance >= 0.55 && chance <= 1 &&
+      const context = leg.selectionBasis === "live-context";
+      const sport = leg.sport || data.sport;
+      return !isRemoved(leg) && Number.isFinite(leg.price) && leg.price > 1 &&
+        (context ? ["basketball_nba", "americanfootball_nfl"].includes(sport) && hasLiveRead(leg) && Number.isFinite(leg.contextScore) && leg.contextScore > 0
+          : (!plusMoney || leg.price >= 2) && Number.isFinite(chance) && chance >= 0.55 && chance <= 1) &&
         (!filtered || (data.gameFilter === "live" ? hasLiveRead(leg)
           : data.gameFilter === "upcoming" ? !leg.live : !leg.live || hasLiveRead(leg))) &&
         (!liveOnly || hasLiveRead(leg));

@@ -853,7 +853,7 @@ function playerLines(market) {
     if (!players.has(key)) players.set(key, { player, lines: new Map() });
     const lines = players.get(key).lines;
     if (!lines.has(outcome.point)) lines.set(outcome.point, {});
-    lines.get(outcome.point)[side] = { ...outcome, alternate };
+    lines.get(outcome.point)[side] = { ...outcome, alternate, marketUpdatedAt: market.last_update };
   }
   return players;
 }
@@ -928,10 +928,31 @@ function mainLine(lines, sideFilter = "all", rankBy = "strength") {
   return best;
 }
 
-const byStrength = (a, b) => b.score - a.score || b.books - a.books || a.player.localeCompare(b.player);
+const byStrength = (a, b) => b.score - a.score || (b.books || 0) - (a.books || 0) || a.player.localeCompare(b.player);
 const round4 = value => Math.round(value * 10_000) / 10_000;
 
-// Each leg is the book's own main-line Over or Under: the hit chance is the average
+export const contextParlaySport = sport => sport === "basketball_nba" || sport === "americanfootball_nfl";
+
+// Break ties between a player's lines by projected distance from the target, never price or feed order.
+const contextCushion = leg => Math.abs(leg.read.projected / leg.line - 1);
+const byContextLine = (a, b) => b.score - a.score || contextCushion(b) - contextCushion(a) ||
+  Number(a.alternate) - Number(b.alternate) || a.market.localeCompare(b.market) || a.line - b.line || a.side.localeCompare(b.side);
+
+function offeredLeg(event, target, marketLinkMarket, player, market, main, side) {
+  const outcome = main[side];
+  const quotedAt = Date.parse(outcome.marketUpdatedAt || target.last_update || "");
+  return {
+    player, market, line: main.point, side, alternate: Boolean(outcome.alternate), price: outcome.price,
+    ...(Number.isFinite(quotedAt) ? { quotedAt: new Date(quotedAt).toISOString() } : {}),
+    // Unique people on this book's exact outcome, never ticket or book volume.
+    ...(Number.isSafeInteger(outcome.bettorCount) && outcome.bettorCount >= 0 ? { bettorCount: outcome.bettorCount } : {}),
+    eventId: event.id, home: event.home_team || "", away: event.away_team || "", start: event.commence_time || "",
+    live: Boolean(event.live), link: httpsLink(outcome.link), marketLink: httpsLink(marketLinkMarket.link), eventLink: httpsLink(target.link)
+  };
+}
+
+// Live NBA/NFL performance picks use only the selected book's offered lines and the directional game read.
+// For standard market-based selection, the hit chance is the average
 // no-vig chance for that side of every book quoting that same line (at least two), and the book's price must not be far
 // below fair. Injured players are left out, a player appears once, and legs are spread across games: every game's
 // best leg first, strongest first, then every game's second-best leg, and so on. The order carries on past
@@ -948,6 +969,7 @@ export function buildBestParlay({
   smart = false, now = Date.now()
 }) {
   const games = [];
+  const contextOnly = contextParlaySport(sport) && rankBy === "live-performance";
   const liveOnly = ["live-positive", "live-performance"].includes(rankBy);
   const pregame = rankBy === "pregame-probability";
   // A player's pre-game lines sharing one percentage: the closest to that line pays the most.
@@ -972,7 +994,7 @@ export function buildBestParlay({
     const minBooks = inPlay || rankBy === "lowest-line" ? parlayRules.minLiveBooks : parlayRules.minBooks;
     const eligibleQuote = (quotedMarket, bookmaker) => {
       if (!quoteIsFresh(quotedMarket, bookmaker, fetchedAt, staleLimit)) return false;
-      if (smart) {
+      if (smart || contextOnly) {
         const updated = Date.parse(quotedMarket?.last_update || bookmaker?.last_update || "");
         if (!(updated <= fetchedAt && fetchedAt <= now && now - updated <= staleLimit)) return false;
       }
@@ -993,7 +1015,7 @@ export function buildBestParlay({
       const marketLinkMarket = freshTargetMarkets.find(item => item.key === market) || freshTargetMarkets[0];
       const quotes = [];
       const seenBooks = new Set();
-      for (const bookmaker of bookmakers) {
+      for (const bookmaker of contextOnly ? [] : bookmakers) {
         // Pre-game percentages come from every book's main lines alone, as on the Player Props page.
         const bookMarkets = (bookmaker?.markets || []).filter(item => (pregame && !smart ? item?.key === market : marketKeys.includes(item?.key)) &&
           eligibleQuote(item, bookmaker));
@@ -1004,15 +1026,32 @@ export function buildBestParlay({
       }
       for (const [key, { player, lines }] of playerLinesAcrossMarkets(freshTargetMarkets)) {
         const selectedLines = liveOnly || pregame
-          ? [...lines].filter(([, pair]) => pregame || (pair.over && pair.under)).map(([point, pair]) => ({ point, ...pair }))
+          ? [...lines].filter(([, pair]) => contextOnly || pregame || (pair.over && pair.under)).map(([point, pair]) => ({ point, ...pair }))
           : [mainLine(lines, sideFilter, rankBy)];
         // This player's Player Props percentages, for pre-game picks.
         const percentages = pregame && !smart ? playerPropsPercentages(quotes, key) : [];
         for (const main of selectedLines) {
           // At an integer line, two-way prices can be conditional on there being no push.
-          if (!main || smart && (main.point % 1 !== 0.5 || !main.over || !main.under)) continue;
+          if (!main || smart && (main.point % 1 !== 0.5 || !contextOnly && (!main.over || !main.under))) continue;
           if (injured.has(key)) {
             skipped.add(key);
+            continue;
+          }
+          if (contextOnly) {
+            for (const side of sides) {
+              if (!main[side] || !Number.isFinite(main[side].price)) continue;
+              liveChecked.add(key);
+              const signal = liveRead({ sport, market, line: main.point, player, game: liveGame, side, performance: true });
+              if (signal.skip || !(signal.bonus > 0)) {
+                if (!liveReasons.has(key)) liveReasons.set(key, signal.skip || "unsupported");
+                continue;
+              }
+              livePassed.add(key);
+              const leg = { ...offeredLeg(event, target, marketLinkMarket, player, market, main, side),
+                read: signal.read, boxFetchedAt: liveGame.updatedAt, selectionBasis: "live-context", contextScore: signal.bonus, score: signal.bonus };
+              const prior = best.get(key);
+              if (!prior || byContextLine(leg, prior) < 0) best.set(key, leg);
+            }
             continue;
           }
           let overProbability = 0;
@@ -1064,26 +1103,11 @@ export function buildBestParlay({
             const score = estimatedHitProbability ??
               (rankBy === "live-positive" || pregame ? probability : probability + 0.5 * Math.max(-0.08, Math.min(0.08, edge)) + (live ? live.bonus : 0));
             const leg = {
-              player,
-              market,
-              line: main.point,
-              side,
-              alternate: Boolean(outcome.alternate),
-              price,
+              ...offeredLeg(event, target, marketLinkMarket, player, market, main, side),
               probability: round4(probability),
               books,
-              // Only an explicit unique-person count for this book's exact outcome, never ticket or book volume.
-              ...(Number.isSafeInteger(outcome.bettorCount) && outcome.bettorCount >= 0 ? { bettorCount: outcome.bettorCount } : {}),
               edge: round4(edge),
-              eventId: event.id,
-              home: event.home_team || "",
-              away: event.away_team || "",
-              start: event.commence_time || "",
-              live: Boolean(event.live),
-              link: httpsLink(outcome.link),
-              marketLink: httpsLink(marketLinkMarket.link),
-              eventLink: httpsLink(target.link),
-              ...(live ? { read: live.read } : {}),
+              ...(live ? { read: live.read, boxFetchedAt: liveGame.updatedAt } : {}),
               ...(estimatedHitProbability !== null ? {
                 estimatedHitProbability, performanceAdjustment: round4(estimatedHitProbability - probability), rankingScore: round4(score)
               } : {}),
@@ -1140,11 +1164,13 @@ export function combineBestParlays(results, { maxLegs = parlayRules.maxLegs, alt
   for (const result of results || []) {
     const sport = String(result?.sport || "");
     for (const leg of [...(result?.legs || []), ...(result?.alternates || [])]) {
-      const rank = Number.isFinite(leg?._rank) ? leg._rank : Number(leg?.probability) || 0;
+      const rank = leg.selectionBasis === "live-context" ? leg.contextScore : Number.isFinite(leg._rank) ? leg._rank : Number(leg.probability) || 0;
       candidates.push({ ...leg, sport, _rank: rank });
     }
   }
-  candidates.sort((a, b) => b._rank - a._rank || (b.books || 0) - (a.books || 0) || a.player.localeCompare(b.player));
+  // A context score is not a probability. Keep these picks first rather than comparing unlike scales.
+  candidates.sort((a, b) => Number(b.selectionBasis === "live-context") - Number(a.selectionBasis === "live-context") ||
+    b._rank - a._rank || (b.books || 0) - (a.books || 0) || a.player.localeCompare(b.player));
   const selected = [];
   const used = new Set();
   for (const candidate of candidates) {
