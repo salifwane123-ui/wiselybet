@@ -233,6 +233,22 @@ test("best parlay rejects empty and unsupported selected sports before fetching 
   }
 });
 
+test("the expert review needs an account and checks the picks before fetching odds", async () => {
+  const pick = { sport: "basketball_nba", eventId: "0123456789abcdef0123456789abcdef", player: "Role Player", market: "player_points", side: "over", line: 25.5 };
+  assert.equal((await post("/api/parlay-review", { book: "draftkings", legs: [pick] })).status, 401);
+  const cookie = await signUp("expert-reviewer");
+  for (const [body, error] of [
+    [{ book: "nowhere", legs: [pick] }, /sportsbook/],
+    [{ book: "draftkings", legs: [] }, /^Send 1 to \d+ picks\.$/],
+    [{ book: "draftkings", legs: [{ ...pick, side: "sideways" }] }, /can't be reviewed/],
+    [{ book: "draftkings", legs: [{ ...pick, market: "player_threes" }] }, /doesn't cover these markets/]
+  ]) {
+    const reply = await post("/api/parlay-review", body, cookie);
+    assert.equal(reply.status, 400, JSON.stringify(body));
+    assert.match((await reply.json()).error, error);
+  }
+});
+
 test("unknown addresses get the branded 404 page; API paths answer in JSON", async () => {
   let reply = await get("/no-such-page");
   assert.equal(reply.status, 404);

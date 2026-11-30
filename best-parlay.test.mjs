@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import {
   bestParlayMarkets, buildBestParlay, combineBestParlays, injuredPlayers, liveClock, liveRead, normalizePlayerName, parlayBooks,
-  propsTtlMs, selectSlate, smartTicket, nbaRotationEvents, nflGameContext
+  propsTtlMs, selectSlate, smartTicket, nbaRotationEvents, nflGameContext, reviewParlayLeg, reviewRules
 } from "./best-parlay.mjs";
 
 const now = Date.parse("2025-01-15T20:00:00Z");
@@ -1278,4 +1278,90 @@ test("live games are read live: in-play lines, one book can stand alone, and pla
   const pregame = build([game("g1", now + hour)], { g1: eventOdds({ draftkings: markets, fanduel: markets }) });
   assert.ok(pregame.legs.length > 0 && pregame.legs.every(leg => !("read" in leg)));
   assert.ok(!("liveChecked" in pregame));
+});
+
+// ---- Expert review ----
+
+const reviewStart = iso(now - 90 * minute);
+// Role Player in the 3rd with 6:00 left: 18 points in 26 minutes, one foul, in a 4-point game unless `gap` says otherwise.
+const reviewBox = ({ period = 3, clock = "6:00", numbers = {}, details = {}, gap = 4 } = {}) => hoopsGame(period, clock, [
+  { ...side("HOME", 80, [hooper("Role Player", { MIN: 26, PTS: 18, FG: "7-14", "3PT": "2-5", FT: "2-2", PF: 1, ...numbers }, details)]), id: "home" },
+  { ...side("AWAY", 80 - gap, []), id: "away" }
+]);
+// DraftKings' main line and its alternate ladder; 19.5 pays under the 1.2 floor.
+const reviewLadder = { data: eventOdds({ draftkings: {
+  player_points: [["Role Player", 25.5, ...prices(.5)]],
+  player_points_alternate: [["Role Player", 19.5, 1.15, 5], ["Role Player", 21.5, 1.3, 3.2], ["Role Player", 22.5, 1.45, 2.6],
+    ["Role Player", 23.5, 1.7, 2.1], ["Role Player", 24.5, 1.85, 1.9]]
+} }), fetchedAt: now };
+const review = (game, pick = {}) => reviewParlayLeg({ sport: "basketball_nba", market: "player_points", player: "Role Player", side: "over",
+  line: 25.5, book: "draftkings", odds: reviewLadder, game, start: reviewStart, now, ...pick });
+
+test("expert review takes the best-paying line likely to hit, and keeps a leg that already rates safe", () => {
+  const moved = review(reviewBox());
+  assert.deepEqual([moved.status, moved.line, moved.target, moved.price, moved.link], ["updated", 23.5, 24, 1.7, "https://book.example/slip/Role%20Player/23.5"]);
+  assert.ok(moved.estimate >= reviewRules.safeChance && moved.from.estimate < moved.estimate, JSON.stringify(moved));
+  assert.deepEqual([moved.from.line, moved.current], [25.5, 18]);
+  // 23.5 is the highest price that still rates safe; the safer 21.5 and 22.5 pay less.
+  assert.ok(review(reviewBox(), { line: 24.5 }).from.estimate < reviewRules.safeChance);
+  assert.match(moved.notes[0].text, /^Moved to Over 23\.5: about 77% to hit, up from 60% at 25\.5$/);
+  assert.ok(moved.notes.length <= reviewRules.maxNotes);
+  assert.ok(moved.notes.some(note => /Close game \(4-point gap\): starters stay on the floor late/.test(note.text)));
+  assert.ok(moved.notes.some(note => /^Only 1 personal foul/.test(note.text)));
+
+  const safe = review(reviewBox({ numbers: { PTS: 24 } }));
+  assert.deepEqual([safe.status, safe.line], ["kept", 25.5]);
+  assert.match(safe.notes[0].text, /^Over 25\.5 already rates about 96% — kept$/);
+
+  // An Under moves up the ladder instead.
+  const under = review(reviewBox(), { side: "under", line: 21.5 });
+  assert.deepEqual([under.status, under.side, under.line], ["updated", "under", 25.5]);
+  assert.ok(under.estimate > under.from.estimate);
+});
+
+test("expert review keeps starters in close games and bench players in blowouts, and reads foul trouble", () => {
+  const projected = options => review(reviewBox(options)).projected;
+  const late = { period: 4, clock: "9:00" };
+  const bench = { starter: false };
+  // Close game: starters stay on, the bench shortens. Blowout: the other way round.
+  assert.ok(projected(late) > projected({ ...late, gap: 24 }));
+  assert.ok(projected({ ...late, details: bench }) < projected({ ...late, gap: 24, details: bench }));
+  const benchBlowout = review(reviewBox({ ...late, gap: 24, details: bench }));
+  assert.ok(benchBlowout.notes.some(note => note.tone === "good" && /^Blowout \(24-point gap\): bench players usually get the late minutes/.test(note.text)));
+  const starterBlowout = review(reviewBox({ ...late, gap: 24 }));
+  assert.ok(starterBlowout.notes.some(note => note.tone === "warn" && /starters usually sit late/.test(note.text)));
+  assert.ok(benchBlowout.estimate > starterBlowout.estimate);
+
+  const trouble = review(reviewBox({ numbers: { PF: 4 } }));
+  assert.ok(trouble.projected < review(reviewBox()).projected);
+  assert.ok(trouble.notes.some(note => note.tone === "warn" && /^Foul trouble: 4 personal fouls/.test(note.text)));
+  const fouledOut = review(reviewBox({ numbers: { PF: 6 } }));
+  assert.deepEqual([fouledOut.status, fouledOut.estimate, fouledOut.price], ["out", 0, null]);
+  assert.match(fouledOut.notes[0].text, /^Fouled out with 6 personal fouls/);
+  assert.deepEqual([review(reviewBox({ numbers: { PF: 6 } }), { side: "under" }).status], ["won"]);
+});
+
+test("expert review settles legs already decided and leaves alone what it can't read", () => {
+  assert.equal(review(reviewBox({ numbers: { PTS: 26 } })).status, "won");
+  assert.equal(review(reviewBox({ numbers: { PTS: 26 } }), { side: "under" }).status, "lost");
+  assert.equal(review({ state: "post" }).status, "final");
+  assert.equal(review(reviewBox(), { market: "player_threes" }).status, "unavailable");
+  const started = review(null);
+  assert.deepEqual([started.status, started.line, started.estimate], ["kept", 25.5, null]);
+  const upcoming = iso(now + hour);
+  const injured = review(null, { start: upcoming, injured: new Set([normalizePlayerName("Role Player")]) });
+  assert.deepEqual([injured.status, injured.line], ["kept", 25.5]);
+  assert.match(injured.notes[0].text, /injury report/);
+  // Before the game only the sportsbooks' prices decide; lines priced under 1.2 never count, however safe.
+  const pregame = review({ state: "pre" }, { start: upcoming, odds: { data: eventOdds({
+    draftkings: { player_points: [["Role Player", 25.5, ...prices(.5)]],
+      player_points_alternate: [["Role Player", 19.5, ...prices(.88)], ["Role Player", 21.5, ...prices(.78)], ["Role Player", 22.5, ...prices(.7)]] },
+    fanduel: { player_points: [["Role Player", 25.5, ...prices(.52)]] }
+  }), fetchedAt: now } });
+  assert.deepEqual([pregame.status, pregame.line, pregame.current], ["updated", 21.5, null]);
+  assert.ok(pregame.price >= reviewRules.minPrice);
+  assert.equal(pregame.notes[1].text, "Before the game: 2 sportsbooks' prices put him near 26.3 PTS");
+  // Without a safer line at the book, the pick stays.
+  const alone = review(reviewBox(), { odds: { data: eventOdds({ draftkings: { player_points: [["Role Player", 25.5, ...prices(.5)]] } }), fetchedAt: now } });
+  assert.deepEqual([alone.status, alone.line], ["kept", 25.5]);
 });

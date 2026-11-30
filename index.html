@@ -1296,6 +1296,43 @@
     html[data-theme="light"] .tracker-book-status li.is-pending, html[data-theme="light"] .tracker-book-pending { color: #8a5a00; }
     .tracker-book-status a { flex: 0 0 auto; color: #c9ef5b; font-weight: 800; }
     .tracker-book-note { display: block; margin: 0 0 4px; color: #ffd27a; font-size: .62rem; font-weight: 700; }
+    /* Expert review: an animated status box replaces the sportsbook box until the reviewed targets are in */
+    .tracker-review { position: relative; overflow: hidden; border-color: rgba(201,239,91,.45); }
+    .tracker-review.is-running { background: linear-gradient(135deg, rgba(201,239,91,.1), rgba(0,0,0,.18) 60%); box-shadow: 0 0 0 1px rgba(201,239,91,.12), 0 0 18px rgba(201,239,91,.08); }
+    .tracker-review.is-running::before { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(201,239,91,.12) 50%, transparent 70%); transform: translateX(-100%); animation: review-shimmer 1.8s ease-in-out infinite; pointer-events: none; }
+    .tracker-review.is-failed { border-color: rgba(255,176,176,.4); }
+    .tracker-review-title { display: flex; align-items: center; gap: 6px; color: #c9ef5b; font-size: .7rem; font-weight: 850; }
+    .tracker-review.is-failed .tracker-review-title { color: #ffb0b0; }
+    .review-spinner { flex: 0 0 auto; width: 11px; height: 11px; border: 2px solid rgba(201,239,91,.25); border-top-color: #c9ef5b; border-radius: 50%; animation: review-spin .8s linear infinite; }
+    .review-dots { display: inline-block; width: 1.2em; overflow: hidden; vertical-align: bottom; }
+    .review-dots::after { content: "..."; display: inline-block; width: 0; overflow: hidden; vertical-align: bottom; animation: review-dots 1.2s steps(4, end) infinite; }
+    .tracker-review-step { min-height: 1.4em; color: #e7f0d8; font-weight: 700; }
+    .tracker-review-bar { position: relative; height: 3px; margin: 0 0 6px; overflow: hidden; border-radius: 3px; background: rgba(201,239,91,.14); }
+    .tracker-review-bar i { position: absolute; top: 0; bottom: 0; left: 0; width: 40%; border-radius: 3px; background: #c9ef5b; animation: review-bar 1.4s ease-in-out infinite; }
+    .tracker-review .tracker-review-foot { margin: 0; color: var(--muted); font-size: .6rem; }
+    .tracker-review .tracker-parlay-btn { min-height: 26px; padding: 2px 8px; }
+    .tracker-review .tracker-review-list { margin: 0 0 6px; }
+    .tracker-review .tracker-review-list > li { display: block; }
+    .tracker-review-list > li.is-moved { color: #e4f6b0; }
+    .tracker-review-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 700; }
+    .tracker-review .tracker-review-why { gap: 1px; margin: 2px 0 0; padding-left: 12px; }
+    .tracker-review .tracker-review-why li { display: block; color: var(--muted); font-size: .6rem; }
+    .tracker-review-why li::before { content: "•"; position: absolute; left: -9px; }
+    .tracker-review-why li.is-good { color: #b9e07a; }
+    .tracker-review-why li.is-warn { color: #ffb0b0; }
+    .tracker-book-note.tracker-review-note { color: #c9ef5b; }
+    .tracker-book-note.tracker-review-note.is-warn { color: #ffb0b0; }
+    .tracker-book-open.is-reviewing { cursor: progress; }
+    @keyframes review-shimmer { to { transform: translateX(100%); } }
+    @keyframes review-spin { to { transform: rotate(360deg); } }
+    @keyframes review-dots { to { width: 1.2em; } }
+    @keyframes review-bar { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
+    @media (prefers-reduced-motion: reduce) {
+      .tracker-review.is-running::before { display: none; }
+      .review-spinner, .tracker-review-bar i { animation: none; }
+      .tracker-review-bar i { width: 100%; opacity: .5; }
+      .review-dots::after { width: 1.2em; animation: none; }
+    }
     #pick-placement { width: min(380px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; overflow: auto; border: 1px solid rgba(201,239,91,.45); border-radius: 14px; background: #0f1a24; color: #e7f0ea; box-shadow: 0 24px 60px rgba(0,0,0,.6); }
     #pick-placement::backdrop { background: rgba(4,9,14,.65); }
     #pick-placement[open] { animation: tracker-window-enter .24s cubic-bezier(.2,.9,.3,1) both; }
@@ -1317,6 +1354,19 @@
     html[data-theme="light"] .tracker-book-open { background: #4d7a0b; color: #fff; }
     html[data-theme="light"] .tracker-book-status { border-color: rgba(61,98,8,.25); background: #f6faef; color: #1b2418; }
     html[data-theme="light"] .tracker-book-status a { color: #3d6208; }
+    html[data-theme="light"] .tracker-review { border-color: rgba(61,98,8,.4); }
+    html[data-theme="light"] .tracker-review.is-running { background: linear-gradient(135deg, rgba(120,170,30,.14), #f6faef 60%); box-shadow: 0 0 0 1px rgba(77,122,11,.12); }
+    html[data-theme="light"] .tracker-review.is-running::before { background: linear-gradient(100deg, transparent 30%, rgba(120,170,30,.16) 50%, transparent 70%); }
+    html[data-theme="light"] .tracker-review.is-failed { border-color: rgba(185,43,43,.35); }
+    html[data-theme="light"] .tracker-review-title { color: #3d6208; }
+    html[data-theme="light"] .tracker-review.is-failed .tracker-review-title, html[data-theme="light"] .tracker-review-why li.is-warn { color: #b92b2b; }
+    html[data-theme="light"] .review-spinner { border-color: rgba(61,98,8,.2); border-top-color: #3d6208; }
+    html[data-theme="light"] .tracker-review-step, html[data-theme="light"] .tracker-review-list > li.is-moved { color: #2f4d08; }
+    html[data-theme="light"] .tracker-review-bar { background: rgba(61,98,8,.14); }
+    html[data-theme="light"] .tracker-review-bar i { background: #4d7a0b; }
+    html[data-theme="light"] .tracker-review-why li.is-good { color: #3b6106; }
+    html[data-theme="light"] .tracker-book-note.tracker-review-note { color: #3d6208; }
+    html[data-theme="light"] .tracker-book-note.tracker-review-note.is-warn { color: #b92b2b; }
     html[data-theme="light"] #pick-placement { border-color: rgba(61,98,8,.45); background: #fff; color: #1b2418; }
     html[data-theme="light"] .pick-placement-list button, html[data-theme="light"] .pick-placement-actions button { border-color: rgba(61,98,8,.3); background: #f6faef; color: #1b2418; }
     html[data-theme="light"] .pick-placement-new button { background: #4d7a0b; color: #fff; }
@@ -2312,6 +2362,12 @@
     /* "Removed …" with Undo sits under the slides, so it never covers them or their controls; it folds away when done */
     .bp-notice { display: grid; grid-area: notice; justify-items: start; min-width: 0; }
     .bp-previous-note { margin: 0 12px 10px; color: var(--muted); font-size: .74rem; }
+    .bp-review { display: flex; position: relative; flex-wrap: wrap; align-items: center; gap: 4px 7px; margin: 0 12px 10px; padding: 6px 10px; overflow: hidden; border: 1px solid rgba(201,239,91,.3); border-radius: 8px; background: rgba(201,239,91,.07); color: #e7eedf; font-size: .72rem; }
+    .bp-review[hidden] { display: none; }
+    .bp-review strong { color: #c9ef5b; font-weight: 850; }
+    .bp-review-step { color: #dfe6d6; }
+    .bp-review.is-running::before { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(201,239,91,.12) 50%, transparent 70%); transform: translateX(-100%); animation: review-shimmer 1.8s ease-in-out infinite; pointer-events: none; }
+    .bp-review.is-done { color: #c9ef5b; font-weight: 750; }
     .best-parlay:not(.has-legs) .bp-notice { display: none; }
     .bp-notice .toast { gap: 10px; margin: 0 12px 10px; padding: 4px 4px 4px 14px; border-color: rgba(201,239,91,.24); border-radius: 8px; background: rgba(201,239,91,.06); box-shadow: none; color: #e7eedf; font-size: .74rem; animation: bp-notice-in .28s ease-out; }
     .bp-notice .toast.leaving { animation: bp-notice-out .3s ease-in forwards; }
@@ -2345,6 +2401,11 @@
     /* The check draws itself in once the parlay is tracked */
     .bp-track.is-tracked .bp-track-done { display: inline; stroke-dasharray: 15; animation: bp-track-check .4s ease-out both; }
     @keyframes bp-track-check { from { stroke-dashoffset: 15; } to { stroke-dashoffset: 0; } }
+    .bp-track.is-reviewing { background: rgba(201,239,91,.14); box-shadow: inset 0 0 0 1px rgba(201,239,91,.5); color: #c9ef5b; cursor: progress; }
+    .bp-track.is-reviewing:hover:not(:disabled) { background: rgba(201,239,91,.22); box-shadow: inset 0 0 0 1px #c9ef5b; }
+    .bp-track.is-reviewing svg { display: none; }
+    .bp-track.is-reviewing::before { content: ""; flex: 0 0 auto; width: 11px; height: 11px; border: 2px solid rgba(201,239,91,.25); border-top-color: currentColor; border-radius: 50%; animation: review-spin .8s linear infinite; }
+    .bp-leg-link[aria-disabled="true"] { opacity: .45; pointer-events: none; cursor: default; }
     .bp-details { grid-area: details; padding: 2px 12px 12px; border-top: 1px solid rgba(225,233,229,.08); }
     .bp-details[hidden] { display: none; }
     .bp-details.is-folding { overflow: hidden; }
@@ -2428,6 +2489,14 @@
     html[data-theme="light"] .bp-track:hover:not(:disabled) { background: #3d6208; box-shadow: 0 4px 14px rgba(77,122,11,.25); }
     html[data-theme="light"] .bp-track.is-tracked { background: rgba(120,170,30,.14); box-shadow: inset 0 0 0 1px #4d7a0b; color: #2f4d08; }
     html[data-theme="light"] .bp-track.is-tracked:hover:not(:disabled) { background: rgba(120,170,30,.24); box-shadow: inset 0 0 0 1px #3d6208; color: #1b2418; }
+    html[data-theme="light"] .bp-track.is-reviewing { background: rgba(120,170,30,.14); box-shadow: inset 0 0 0 1px #4d7a0b; color: #2f4d08; }
+    html[data-theme="light"] .bp-track.is-reviewing:hover:not(:disabled) { background: rgba(120,170,30,.22); box-shadow: inset 0 0 0 1px #3d6208; color: #1b2418; }
+    html[data-theme="light"] .bp-track.is-reviewing::before { border-color: rgba(61,98,8,.25); border-top-color: currentColor; }
+    html[data-theme="light"] .bp-review { border-color: rgba(77,122,11,.35); background: rgba(120,170,30,.08); color: #1b2418; }
+    html[data-theme="light"] .bp-review strong, html[data-theme="light"] .bp-review.is-done { color: #3d6208; }
+    html[data-theme="light"] .bp-review-step { color: #2f4d08; }
+    html[data-theme="light"] .bp-review.is-running::before { background: linear-gradient(100deg, transparent 30%, rgba(120,170,30,.16) 50%, transparent 70%); }
+    html[data-theme="light"] .bp-review .review-spinner { border-color: rgba(61,98,8,.2); border-top-color: #3d6208; }
     html[data-theme="light"] .bp-retry, html[data-theme="light"] .bp-tool, html[data-theme="light"] .bp-leg-link { border-color: rgba(77,122,11,.4); color: #2f4d08; }
     html[data-theme="light"] .bp-retry:hover:not(:disabled) { border-color: #4d7a0b; background: #4d7a0b; color: #fff; }
     html[data-theme="light"] .bp-tool:hover:not(:disabled), html[data-theme="light"] .bp-leg-link:hover { border-color: #4d7a0b; background: rgba(120,170,30,.12); color: #1b2418; }
@@ -2447,6 +2516,8 @@
       .bp-slide.is-leaving, .bp-slide.is-removed { visibility: hidden; opacity: 0; }
       .bp-track, .bp-more, .bp-more svg { transition: none; }
       .bp-track.is-tracked .bp-track-done { animation: none; }
+      .bp-track.is-reviewing::before, .bp-review .review-spinner { animation: none; }
+      .bp-review.is-running::before { display: none; }
       .bp-scope::before { animation: none; }
       .bp-progress, #bp-pause { display: none; }
     }
@@ -2900,6 +2971,7 @@
           </div>
           <div class="bp-notice">
             <p id="bp-previous-note" class="bp-previous-note" aria-live="polite" hidden></p>
+            <p id="bp-review" class="bp-review" role="status" hidden></p>
             <div id="bp-notice" aria-live="polite"></div>
           </div>
           <dl id="bp-stats" class="bp-stats"></dl>
@@ -3638,6 +3710,7 @@
     const bpSubText = document.querySelector("#bp-sub");
     const bpNotice = document.querySelector("#bp-notice");
     const bpPreviousNote = document.querySelector("#bp-previous-note");
+    const bpReview = document.querySelector("#bp-review");
     const bpStats = document.querySelector("#bp-stats");
     const bpMoreButton = document.querySelector("#bp-more");
     const bpTrackButton = document.querySelector("#bp-track");
@@ -4312,6 +4385,33 @@
         throw new Error(body?.error || `Request failed (${response.status}).`);
       }
       return body;
+    }
+
+    async function postJson(path, payload, timeoutMs = 25_000) {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        let response;
+        try {
+          response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: controller.signal });
+        } catch (error) {
+          throw new Error(error?.name === "AbortError" ? "The server took too long to answer. Please try again."
+            : navigator.onLine === false ? "You are offline. Reconnect and try again."
+            : "Can't reach the server right now. Check your connection and try again.");
+        }
+        let body = null;
+        try {
+          const text = await response.text();
+          body = text ? JSON.parse(text) : null;
+        } catch {
+          if (controller.signal.aborted) throw new Error("The server took too long to answer. Please try again.");
+          throw new Error(`Server returned an unexpected response (${response.status}).`);
+        }
+        if (!response.ok) throw new Error(body?.error || `Request failed (${response.status}).`);
+        return body;
+      } finally {
+        window.clearTimeout(timer);
+      }
     }
 
     // Best parlay bar: player-prop legs use each player's lowest available stat line at the user's sportsbook.
@@ -5095,6 +5195,7 @@
         if (href && !data.previous) {
           const link = element("a", "bp-leg-link");
           link.href = href;
+          link.dataset.href = href;
           link.target = "_blank";
           link.rel = "noopener noreferrer";
           link.dataset.direct = direct[index] ? "true" : "";
@@ -5389,6 +5490,7 @@
       const wasOpen = trackerPanelOpen;
       const result = trackBestParlayPicks(shown.legs, shown.data, true);
       if (!result) return;
+      if (result.added.length) startParlayReview(result.parlay, result.added);
       revealTrackerParlay(result.parlay);
       showTrackedToast(result, true, !wasOpen);
     }
@@ -5436,6 +5538,7 @@
           const wasOpen = trackerPanelOpen;
           const result = trackBestParlayPicks(snapshot.legs, { ...snapshot, notificationId: id }, true);
           if (!result) throw new Error("This notification's parlay could not be added.");
+          if (result.added.length) startParlayReview(result.parlay, result.added);
           localStorage.setItem(trackerStorageKey, JSON.stringify(trackers));
           localStorage.setItem(parlayStorageKey, JSON.stringify(parlays));
           revealTrackerParlay(result.parlay);
@@ -5607,8 +5710,9 @@
       const shown = bestParlayState.shown;
       if (!shown || !bpDetails) return;
       if (shown.data.previous) {
+        syncBestParlayReview(null, "");
         bpTrackButton.disabled = true;
-        bpTrackButton.classList.remove("is-tracked", "is-locked");
+        bpTrackButton.classList.remove("is-tracked", "is-locked", "is-reviewing");
         bpTrackLabel.textContent = "Previous suggestion";
         bpTrackButton.title = "Read-only saved picks. Waiting for new qualifying suggestions.";
         return;
@@ -5617,7 +5721,10 @@
       const title = sportsbookTitle(book);
       const member = Boolean(window.wiselyPremium);
       const identities = bestParlayPicks(shown.legs, sport).map(pick => pick.identity);
-      const done = member && identities.length > 0 && Boolean(bookParlayWith(identities, book, true));
+      const holder = member && identities.length > 0 ? bookParlayWith(identities, book, true) : null;
+      const done = Boolean(holder);
+      const reviewing = parlayReviewRunning(holder);
+      const reviewed = holder?.review?.status === "done";
       const count = shown.legs.length;
       const some = identities.length < count ? `${identities.length} of ${count}` : "";
       let label = some ? `Add ${some} to tracker` : "Add to tracker";
@@ -5625,31 +5732,83 @@
       if (!member) {
         label = "🔒 Add to tracker";
         tip = window.wiselyUser ? "Subscribe to follow this parlay live in your tracker" : "Create a free account to follow this parlay live in your tracker";
+      } else if (reviewing) {
+        label = "Expert review…";
+        tip = `Expert review in progress. The ${title} links turn on when it's done. Click to show it in your tracker.`;
       } else if (done) {
-        label = "In your tracker";
-        tip = `This parlay is in your Live tracker, set to ${title}. Click to show it.`;
+        label = reviewed ? "Reviewed · in your tracker" : "In your tracker";
+        tip = `This parlay is in your Live tracker, set to ${title}${reviewed ? ", with its expert-reviewed targets" : ""}. Click to show it.`;
       } else if (!identities.length) {
         label = "Add to tracker";
         tip = "The tracker can't follow these picks yet";
       }
-      bpTrackButton.classList.toggle("is-tracked", done);
+      bpTrackButton.classList.toggle("is-tracked", done && !reviewing);
+      bpTrackButton.classList.toggle("is-reviewing", reviewing);
       bpTrackButton.classList.toggle("is-locked", !member);
       bpTrackButton.disabled = member && !identities.length;
       if (bpTrackLabel.textContent !== label) bpTrackLabel.textContent = label;
       bpTrackButton.title = tip;
+      syncBestParlayReview(holder, title);
       const atBook = member ? parlays.filter(parlay => parlay.sportsbook === book).map(parlayPickIdentities) : [];
+      // After the review, a pick it moved opens its new line; until then no leg opens the sportsbook.
+      const reviewedPicks = new Map(reviewed ? trackers.filter(item => item.parlay === holder.id && !item.demo).map(item => [pickIdentity(item), item]) : []);
       for (const link of bpDetails.querySelectorAll(".bp-leg-link")) {
-        const direct = link.dataset.direct === "true";
         const player = link.dataset.player || "This player";
         const identity = link.dataset.identity;
         const tracked = Boolean(identity) && atBook.some(held => held.has(identity));
-        const label = tracked ? (direct ? "✓ Added" : "✓ Tracking") : (direct ? "Add ↗" : "Find ↗");
+        const pick = reviewedPicks.get(identity);
+        const moved = holder && pick?.review?.parlay === holder.id && pick.review.to === pick.target && pick.review.from !== pick.target ? pick : null;
+        const movedLink = moved ? resolveBookLink(moved.review.link) : "";
+        const direct = moved ? Boolean(movedLink) : link.dataset.direct === "true";
+        const href = reviewing ? "" : movedLink || link.dataset.href || "";
+        if (href) {
+          if (link.getAttribute("href") !== href) link.href = href;
+        } else link.removeAttribute("href");
         link.classList.toggle("is-tracked", tracked);
+        link.classList.toggle("is-reviewing", reviewing);
+        if (reviewing) link.setAttribute("aria-disabled", "true");
+        else link.removeAttribute("aria-disabled");
+        const label = reviewing ? "Reviewing…" : tracked ? (direct ? "✓ Added" : "✓ Tracking") : (direct ? "Add ↗" : "Find ↗");
         if (link.textContent !== label) link.textContent = label;
-        if (tracked) link.title = `${player} is in your ${title} parlay in the tracker. Opens ${direct ? "the betslip" : `the game at ${title}`} again.`;
+        if (reviewing) link.title = `Expert review in progress. ${player}'s ${title} link turns on when it's done.`;
+        else if (moved) {
+          const line = `${isUnderPick(moved) ? "Under" : "Over"} ${pickLine(moved.target)}`;
+          link.title = `The expert review moved ${player} to ${line}. ${direct ? `Adds that line to your ${title} betslip.` : `Find ${line} at ${title}.`}`;
+        } else if (tracked) link.title = `${player} is in your ${title} parlay in the tracker. Opens ${direct ? "the betslip" : `the game at ${title}`} again.`;
         else if (direct) link.title = `Add ${player} to your ${title} betslip${member && identity ? " and your tracker" : ""}`;
         else link.title = `Find this game at ${title}${member && identity ? `. ${player} is added to your tracker.` : ""}`;
       }
+    }
+
+    // The line under the slides that shows the shown parlay's expert review: running, then what it changed.
+    function syncBestParlayReview(holder, title) {
+      const review = holder?.review;
+      const running = parlayReviewRunning(holder);
+      const finished = ["done", "failed"].includes(review?.status) && Date.now() - Number(review.at) < parlayReviewStaleMs;
+      const key = running ? `run:${holder.id}:${review.startedAt}` : finished ? `${review.status}:${holder.id}:${review.at}:${title}` : "";
+      if (bpReview.dataset.key === key) return;
+      bpReview.dataset.key = key;
+      bpReview.hidden = !key;
+      bpReview.classList.toggle("is-running", running);
+      bpReview.classList.toggle("is-done", finished);
+      if (!key) {
+        bpReview.replaceChildren();
+        return;
+      }
+      if (running) {
+        const spinner = element("span", "review-spinner");
+        spinner.setAttribute("aria-hidden", "true");
+        const step = element("span", "bp-review-step", parlayReviewStep(review));
+        step.dataset.reviewParlay = holder.id;
+        step.setAttribute("aria-hidden", "true");
+        bpReview.replaceChildren(spinner, element("strong", "", "Expert review in progress"), step);
+        bpReview.title = `Rechecking each pick against the game and the ${title} lines. The ${title} links turn on when it's done.`;
+        return;
+      }
+      bpReview.replaceChildren(review.status === "failed"
+        ? `Expert review didn't finish: ${review.error} Picks unchanged; the ${title} links are ready.`
+        : `✓ Expert review done: ${parlayReviewOutcome(review)}. The ${title} links${review.changed ? " use the reviewed lines" : " are ready"}.`);
+      bpReview.title = "";
     }
 
     async function copyBestParlay(legs, data, button) {
@@ -8450,6 +8609,265 @@
       saveTrackers();
       renderTrackers();
     }
+
+    // Expert review: right after a suggested parlay goes into the tracker, the server re-reads each new pick against
+    // its game (time left, score, close game or blowout for a starter or a bench player, personal fouls, minutes, his
+    // production, pace, lineup chemistry, teammates out) and the book's current main and alternate lines, then moves
+    // the target to the line most likely to hit at a fair price (reviewParlayLeg in best-parlay.mjs). The parlay's
+    // sportsbook links stay off until it's done, so the bet uses the reviewed lines. It's automated, not a person.
+    const parlayReviewMinMs = 4500;
+    const parlayReviewTimeoutMs = 25_000;
+    const parlayReviewStaleMs = 10 * 60_000;
+    const parlayReviewStepMs = 1600;
+    const parlayReviewMaxLegs = 8;
+    const parlayReviewSteps = [
+      "Checking time remaining and the score",
+      "Reading personal fouls and minutes played",
+      "Close game or blowout: who stays on the floor",
+      "Player performance, shot volume and pace",
+      "Team chemistry and teammates out",
+      "Choosing safer targets at your sportsbook"
+    ];
+    const parlayReviewRuns = new Map();
+    let parlayReviewTicker = 0;
+
+    function parlayReviewRunning(parlay) {
+      return parlay?.review?.status === "running";
+    }
+    function parlayReviewStep(review, now = Date.now()) {
+      const index = Math.floor(Math.max(0, now - (Number(review?.startedAt) || now)) / parlayReviewStepMs);
+      return `${parlayReviewSteps[index % parlayReviewSteps.length]}…`;
+    }
+    function reviewPercent(chance) {
+      return `${Math.min(99, Math.max(1, Math.round(chance * 100)))}%`;
+    }
+    function parlayReviewOutcome(review) {
+      if (review.changed) return `${countText(review.changed, "target")} updated`;
+      if (review.unread && review.unread === review.reviewed) return "these games couldn't be read right now, so the targets are unchanged";
+      return "every target held up";
+    }
+    // Moves the "Checking …" line along while any review runs. Renders rebuild the boxes, so this only swaps text.
+    function tickParlayReviews() {
+      window.clearTimeout(parlayReviewTicker);
+      parlayReviewTicker = 0;
+      if (!parlays.some(parlayReviewRunning)) return;
+      for (const node of document.querySelectorAll("[data-review-parlay]")) {
+        const review = parlays.find(item => item.id === node.dataset.reviewParlay)?.review;
+        const text = parlayReviewRunning({ review }) ? parlayReviewStep(review) : "";
+        if (text && node.textContent !== text) node.textContent = text;
+      }
+      parlayReviewTicker = window.setTimeout(tickParlayReviews, parlayReviewStepMs / 2);
+    }
+    // Reviews the parlay's picks as they are now (only keys, when given: the picks just added). Picks the user changes,
+    // moves or removes before it finishes are left alone.
+    function startParlayReview(parlay, keys = null) {
+      const wanted = keys ? new Set(keys) : null;
+      const legs = trackers.filter(item => item.parlay === parlay.id && !item.demo && (!wanted || wanted.has(item.key)) && trackerMarket(item))
+        .slice(0, parlayReviewMaxLegs);
+      if (!parlay.sportsbook || !legs.length) return false;
+      parlay.review = { status: "running", startedAt: Date.now(), book: parlay.sportsbook, from: Object.fromEntries(legs.map(item => [item.key, item.target])) };
+      saveParlays();
+      void runParlayReview(parlay.id);
+      return true;
+    }
+    function runParlayReview(parlayId) {
+      if (!parlayReviewRuns.has(parlayId)) {
+        parlayReviewRuns.set(parlayId, reviewParlayNow(parlayId).finally(() => parlayReviewRuns.delete(parlayId)));
+      }
+      return parlayReviewRuns.get(parlayId);
+    }
+    async function reviewParlayNow(parlayId) {
+      // Never finish inside the render that asked for it.
+      await null;
+      const review = parlays.find(item => item.id === parlayId)?.review;
+      if (!parlayReviewRunning({ review })) return;
+      tickParlayReviews();
+      const startedAt = Number(review.startedAt) || 0;
+      const sent = trackers.filter(item => item.parlay === parlayId && !item.demo && review.from?.[item.key] === item.target && trackerMarket(item));
+      let body = null;
+      let error = "";
+      if (Date.now() - startedAt > parlayReviewStaleMs) error = "The review was interrupted.";
+      else if (sent.length) {
+        try {
+          body = await postJson("/api/parlay-review", {
+            book: review.book,
+            legs: sent.map(item => ({ sport: item.sport, eventId: item.eventId, player: item.name, market: trackerMarket(item), side: trackerSide(item), line: pickLine(item.target) }))
+          }, parlayReviewTimeoutMs);
+          if (!Array.isArray(body?.legs) || body.legs.length !== sent.length) throw new Error("The review sent back an unexpected answer.");
+        } catch (failure) {
+          body = null;
+          error = failure.message || "The review couldn't finish.";
+        }
+        const wait = parlayReviewMinMs - (Date.now() - startedAt);
+        if (wait > 0) await new Promise(resolve => window.setTimeout(resolve, wait));
+      }
+      finishParlayReview(parlayId, startedAt, sent.map(item => item.key), body, error);
+    }
+    // An "updated" pick moves to its new target and that line's price at the book; every reviewed pick keeps the reasons.
+    function applyParlayReview(parlay, keys, legs) {
+      const { book, from = {} } = parlay.review;
+      const summary = { changed: 0, out: 0, unread: 0, reviewed: 0 };
+      keys.forEach((key, index) => {
+        const result = legs[index] || {};
+        const tracker = trackers.find(item => item.key === key);
+        if (!tracker || tracker.parlay !== parlay.id || tracker.target !== from[key] || String(result.eventId) !== String(tracker.eventId)) return;
+        const status = String(result.status || "");
+        const target = Number(result.target);
+        const price = Number(result.price);
+        const sameBook = parlay.sportsbook === book;
+        const moves = sameBook && status === "updated" && Number.isInteger(target) && target >= 1 && target !== tracker.target;
+        if (moves) {
+          tracker.target = target;
+          delete tracker.requestedTarget;
+          delete tracker.bookLine;
+          delete tracker.dismissedLine;
+          forgetSuggestions(tracker);
+          summary.changed += 1;
+        }
+        if (sameBook && ["updated", "kept"].includes(status) && target === tracker.target && price > 1) tracker.odds = { book, target, price };
+        if (status === "out") summary.out += 1;
+        if (status === "unavailable" || status === "final") summary.unread += 1;
+        summary.reviewed += 1;
+        const chance = value => (Number.isFinite(Number(value)) && value !== null ? Math.min(1, Math.max(0, Number(value))) : null);
+        tracker.review = {
+          parlay: parlay.id, status, from: from[key], to: tracker.target,
+          fromEstimate: chance(result.from?.estimate), estimate: chance(result.estimate),
+          link: moves ? safeLink(result.link) : "",
+          notes: (Array.isArray(result.notes) ? result.notes : []).slice(0, 6)
+            .map(note => ({ tone: ["good", "warn"].includes(note?.tone) ? note.tone : "neutral", text: String(note?.text || "").slice(0, 200) }))
+            .filter(note => note.text)
+        };
+      });
+      return summary;
+    }
+    function finishParlayReview(parlayId, startedAt, keys, body, error) {
+      const parlay = parlays.find(item => item.id === parlayId);
+      if (!parlayReviewRunning(parlay) || Number(parlay.review.startedAt) !== startedAt) return;
+      const book = parlay.review.book;
+      const title = sportsbookTitle(parlay.sportsbook || book);
+      let text;
+      if (error) {
+        parlay.review = { status: "failed", at: Date.now(), book, error };
+        text = `Expert review didn't finish for ${parlay.name}: ${error} Your picks are unchanged and ${title} is ready.`;
+      } else {
+        const summary = applyParlayReview(parlay, keys, body?.legs || []);
+        // Every pick was undone, moved or changed meanwhile: nothing was reviewed.
+        if (!summary.reviewed) {
+          delete parlay.review;
+          saveParlays();
+          renderTrackers();
+          return;
+        }
+        parlay.review = { status: "done", at: Date.now(), book, ...summary };
+        text = `Expert review done for ${parlay.name}: ${parlayReviewOutcome(parlay.review)}.` +
+          `${summary.out ? ` ${countText(summary.out, "pick")} can't hit anymore.` : ""} ${title} is ready.`;
+      }
+      saveTrackers();
+      saveParlays();
+      renderTrackers();
+      showActionToast(text, error ? "kind-removed" : "kind-tracked");
+    }
+    function dismissParlayReview(parlay) {
+      if (!parlay.review) return;
+      parlay.review.dismissed = true;
+      saveParlays();
+      renderTrackers();
+    }
+    // Shown in place of the sportsbook box while the review runs.
+    function createParlayReviewProgress(parlay) {
+      const title = sportsbookTitle(parlay.sportsbook);
+      const box = element("div", "tracker-book-status tracker-review is-running");
+      box.setAttribute("role", "status");
+      const head = element("p", "tracker-review-title");
+      head.append(element("span", "review-spinner"), "Expert review in progress", element("span", "review-dots"));
+      head.firstChild.setAttribute("aria-hidden", "true");
+      head.lastChild.setAttribute("aria-hidden", "true");
+      const step = element("p", "tracker-review-step", parlayReviewStep(parlay.review));
+      step.dataset.reviewParlay = parlay.id;
+      step.setAttribute("aria-hidden", "true");
+      const bar = element("div", "tracker-review-bar");
+      bar.setAttribute("aria-hidden", "true");
+      bar.append(element("i"));
+      box.append(head, step, bar, element("p", "tracker-review-foot", `Targets may move to lines more likely to hit. The ${title} button turns on when the review is done. Automated analysis, not a guarantee.`));
+      return box;
+    }
+    // What the review changed and why, until the user closes it.
+    function createParlayReviewSummary(parlay, legs) {
+      const review = parlay.review;
+      if (!review || review.dismissed || !["done", "failed"].includes(review.status)) return null;
+      const box = element("div", `tracker-book-status tracker-review is-dismissible is-${review.status}`);
+      box.setAttribute("role", "status");
+      const close = element("button", "tracker-book-close", "✕");
+      close.type = "button";
+      close.title = "Hide";
+      close.setAttribute("aria-label", `Hide the expert review for ${parlay.name}`);
+      close.addEventListener("click", () => dismissParlayReview(parlay));
+      box.append(close);
+      if (review.status === "failed") {
+        box.append(element("p", "tracker-review-title", "Expert review didn't finish"), element("p", "", `${review.error} Your picks are unchanged.`));
+        const retry = element("button", "tracker-parlay-btn", "Review again");
+        retry.type = "button";
+        retry.disabled = !parlay.sportsbook || !legs.length;
+        retry.addEventListener("click", () => {
+          if (startParlayReview(parlay)) renderTrackers();
+        });
+        box.append(retry);
+        return box;
+      }
+      const reviewed = legs.filter(item => item.review?.parlay === parlay.id);
+      box.append(element("p", "tracker-review-title", `✓ Expert review done · ${parlayReviewOutcome(review)}`));
+      const list = element("ul", "tracker-review-list");
+      for (const tracker of reviewed) {
+        const { status, from, estimate, fromEstimate, notes = [] } = tracker.review;
+        const short = trackerStats[tracker.stat]?.short || tracker.stat;
+        const moved = tracker.review.to === tracker.target && from !== tracker.target;
+        const item = element("li", status === "out" || status === "lost" ? "is-missing" : moved ? "is-moved" : "");
+        let text = `${tracker.name} ${pickGoal(tracker)} ${short}`;
+        if (moved) text = `↻ ${tracker.name} ${short}: ${pickGoal(tracker, from)} → ${pickGoal(tracker)}`;
+        else if (status === "out" || status === "lost") text = `⚠ ${text}: can't hit anymore. Remove it before you bet.`;
+        else if (status === "won") text = `✓ ${text}: already hit`;
+        else if (["kept", "updated"].includes(status)) text = `✓ ${text}: kept`;
+        else text = `${text}: not reviewed, kept`;
+        if (estimate !== null && estimate !== undefined && ["updated", "kept"].includes(status)) {
+          text += moved && fromEstimate !== null && fromEstimate !== undefined
+            ? ` · about ${reviewPercent(estimate)}, up from ${reviewPercent(fromEstimate)}`
+            : ` · about ${reviewPercent(estimate)}`;
+        }
+        const row = element("div", "tracker-review-row");
+        row.append(element("span", "", text));
+        if (status === "out" || status === "lost") {
+          const drop = element("button", "tracker-parlay-btn", "Remove");
+          drop.type = "button";
+          drop.setAttribute("aria-label", `Remove ${tracker.name} ${short} from ${parlay.name}`);
+          drop.addEventListener("click", () => removeTracker(tracker.key));
+          row.append(drop);
+        }
+        item.append(row);
+        const why = notes.filter(note => !/^Moved to |already rates|— kept/.test(note.text)).slice(0, 4);
+        if (why.length) {
+          const reasons = element("ul", "tracker-review-why");
+          for (const note of why) reasons.append(element("li", `is-${note.tone}`, note.text));
+          item.append(reasons);
+        }
+        list.append(item);
+      }
+      if (reviewed.length) box.append(list);
+      box.append(element("p", "tracker-review-foot", "Automated expert-strategy review of the live game and the sportsbook's lines. Not a person, and no pick is guaranteed."));
+      return box;
+    }
+    // The review's note on a pick's card.
+    function parlayReviewNote(tracker) {
+      const review = tracker.review;
+      if (!review || review.parlay !== tracker.parlay || !parlays.some(item => item.id === tracker.parlay)) return null;
+      if (review.status === "out" || review.status === "lost") {
+        return element("span", "tracker-book-note tracker-review-note is-warn", `⚠ Expert review: ${review.notes?.[0]?.text || "this pick can't hit anymore"}`);
+      }
+      if (review.to !== tracker.target || review.from === tracker.target) return null;
+      const chance = Number.isFinite(review.estimate) && Number.isFinite(review.fromEstimate)
+        ? ` · about ${reviewPercent(review.estimate)} to hit, up from ${reviewPercent(review.fromEstimate)}` : "";
+      return element("span", "tracker-book-note tracker-review-note", `Expert review: ${pickGoal(tracker, review.from)} → ${pickGoal(tracker)}${chance}`);
+    }
+
     function createParlayBookTools(parlay, legs) {
       const select = element("select", "tracker-book-select");
       select.setAttribute("aria-label", `Sportsbook for ${parlay.name}`);
@@ -8458,6 +8876,17 @@
       if (parlay.sportsbook && !sportsbookTitles.has(parlay.sportsbook)) select.append(new Option(parlay.sportsbook, parlay.sportsbook));
       select.value = parlay.sportsbookSelectionReset ? "" : parlay.sportsbook || "";
       select.addEventListener("change", () => setParlaySportsbook(parlay, select.value));
+      if (parlay.sportsbook && parlayReviewRunning(parlay)) {
+        // A page reload mid-review picks it up again (or closes it once it's too old).
+        if (!parlayReviewRuns.has(parlay.id)) void runParlayReview(parlay.id);
+        select.value = parlay.sportsbook;
+        select.disabled = true;
+        select.title = "The sportsbook can be changed when the expert review is done";
+        const waiting = element("a", "tracker-book-open is-reviewing", `Open in ${sportsbookTitle(parlay.sportsbook)} ↗`);
+        waiting.setAttribute("aria-disabled", "true");
+        waiting.title = "Available when the expert review finishes";
+        return { controls: [select, waiting], status: createParlayReviewProgress(parlay) };
+      }
       if (!parlay.sportsbook || parlay.sportsbookSelectionReset) return { controls: [select], status: null };
       const selectionAt = suggestionShownAt({ key: `parlay:${parlay.id}` }, "selection");
 
@@ -11512,7 +11941,9 @@
         const legBook = legParlay?.sportsbook ? parlayBookState.get(legParlay.id) : null;
         const legInfo = legBook?.status === "ready" ? legBook.legs.get(tracker.key) : null;
         const legLink = legInfo?.link ? resolveBookLink(legInfo.link) : "";
-        if (snapshot.state !== "post" && legLink && legInfo.suggest && tracker.target === legInfo.suggest.target) {
+        const reviewNote = parlayReviewNote(tracker);
+        if (reviewNote) card.append(reviewNote);
+        if (snapshot.state !== "post" && legLink && legInfo.suggest && tracker.target === legInfo.suggest.target && !parlayReviewRunning(legParlay)) {
             const bookTitle = legBook.title || sportsbookTitle(legParlay.sportsbook);
             const add = element("a", "tracker-book-add", legInfo.direct ? `Add to ${bookTitle} betslip ↗` : `Find at ${bookTitle} ↗`);
             add.href = legLink;
@@ -11582,6 +12013,8 @@
         const bookTools = createParlayBookTools(parlay, legs);
         tools.append(...bookTools.controls, rename, del);
         group.append(head, tools);
+        const reviewSummary = createParlayReviewSummary(parlay, legs);
+        if (reviewSummary) group.append(reviewSummary);
         if (bookTools.status) group.append(bookTools.status);
         group.append(element("div", "tracker-window-events"));
         const legsKey = legs.map(item => item.key).sort().join("|");

@@ -1169,3 +1169,382 @@ export function smartTicket(data) {
   });
   return { ...data, smart: true, legs: pool.length >= 2 ? pool.slice(0, 2) : [], alternates: pool.slice(2) };
 }
+
+// ---- Expert review: once a suggested parlay is tracked, move each leg to the line it is most likely to hit ----
+// An automated, strategy-based estimate (time left, fouls, score, minutes, form, teammates), never a guarantee.
+
+export const reviewRules = {
+  // A leg already this likely stays; otherwise the best-paying line at the book that reaches it is taken.
+  safeChance: 0.75,
+  // Without such a line, a safer one is only worth its lower price when it gains at least this much.
+  minGain: 0.03,
+  minPrice: 1.2,
+  // Live: the box-score model's share of the expected stat still to come; the books' prices carry the rest.
+  modelWeight: 0.6,
+  maxNotes: 6
+};
+
+// How widely a stat varies around its expected value: a count's variance is phi x mean, yards use a normal curve,
+// and `spread` is the uncertainty in the expected value itself (larger in-game, where the minutes are uncertain).
+function reviewShape(sport, market, live) {
+  const spread = live ? 0.18 : 0.08;
+  const yards = { player_pass_yds: 14, player_rush_yds: 15, player_reception_yds: 18 }[market];
+  if (yards) return { yards: true, phi: yards, spread };
+  let phi = 1.5;
+  if (soccerSupport.isSoccer(sport)) phi = 1.2;
+  else if (hoopsShapes[sport]) phi = market === "player_points" ? 2.2 : 1.3;
+  else if (sport === "icehockey_nhl") phi = market === "player_points" ? 1.1 : 1.15;
+  else if (sport === "baseball_mlb") phi = market === "batter_hits" ? 1 : market === "batter_hits_runs_rbis" ? 1.6 : 1.2;
+  return { yards: false, phi, spread };
+}
+
+function normalCdf(z) {
+  const t = 1 / (1 + 0.3275911 * Math.abs(z) / Math.SQRT2);
+  const tail = ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-z * z / 2);
+  return z >= 0 ? 1 - tail / 2 : tail / 2;
+}
+
+// The chance of adding at least `need` more when `mean` more is expected.
+function reachChance(shape, mean, need) {
+  if (need <= 0) return 1;
+  if (!(mean > 0)) return 0;
+  const variance = shape.phi * mean + (shape.spread * mean) ** 2;
+  if (shape.yards) return clamp(1 - normalCdf((need - 0.5 - mean) / Math.sqrt(Math.max(1, variance))), 0, 1);
+  let below = 0;
+  const count = Math.min(need, 500);
+  if (variance <= mean * 1.000001) {
+    let p = Math.exp(-mean);
+    for (let x = 0; x < count; x += 1) { below += p; p *= mean / (x + 1); }
+  } else {
+    const r = mean * mean / (variance - mean);
+    const q = r / (r + mean);
+    let p = Math.pow(q, r);
+    for (let x = 0; x < count; x += 1) { below += p; p *= (x + r) / (x + 1) * (1 - q); }
+  }
+  return clamp(1 - below, 0, 1);
+}
+
+// The expected amount still to come that a no-vig Over chance at a line implies.
+function impliedMean(shape, chance, need) {
+  if (!(need > 0) || !(chance >= 0.03 && chance <= 0.97)) return null;
+  let low = 0;
+  let high = Math.max(4, need * 3);
+  while (reachChance(shape, high, need) < chance && high < 20_000) high *= 2;
+  for (let step = 0; step < 50; step += 1) {
+    const middle = (low + high) / 2;
+    if (reachChance(shape, middle, need) < chance) low = middle;
+    else high = middle;
+  }
+  return (low + high) / 2;
+}
+
+function reviewQuoteFresh(item, bookmaker, fetchedAt, live, start) {
+  if (!quoteIsFresh(item, bookmaker, fetchedAt, live ? parlayRules.liveStaleQuote : parlayRules.staleQuote)) return false;
+  if (!live) return true;
+  // An in-game line must have moved since the start; one that hasn't is still the pre-game price.
+  const updated = Date.parse(item?.last_update || bookmaker?.last_update || "");
+  const began = Date.parse(start);
+  return Number.isFinite(updated) && (!Number.isFinite(began) || updated >= began);
+}
+
+// The books' consensus on what he adds from here: each book's main two-way half-point lines, weighted toward the
+// most balanced ones (they say the most about the middle).
+function marketRemaining(shape, odds, market, key, current, live, start) {
+  let total = 0, weight = 0;
+  const books = new Set();
+  const fetchedAt = Number(odds?.fetchedAt);
+  for (const bookmaker of odds?.data?.bookmakers || []) {
+    const markets = (bookmaker?.markets || []).filter(item => item?.key === market &&
+      reviewQuoteFresh(item, bookmaker, fetchedAt, live, start));
+    for (const [point, pair] of playerLinesAcrossMarkets(markets).get(key)?.lines || []) {
+      if (!pair.over || !pair.under || Math.abs((point % 1) - 0.5) > 1e-9) continue;
+      const chance = overChance(pair.over.price, pair.under.price);
+      const mean = impliedMean(shape, chance, Math.floor(point) + 1 - current);
+      if (mean === null) continue;
+      const share = chance * (1 - chance);
+      total += mean * share;
+      weight += share;
+      books.add(bookmaker.key);
+    }
+  }
+  return weight ? { mean: total / weight, books: books.size } : null;
+}
+
+function hoopsMinutes(stats) {
+  const text = stats.text("MIN").trim();
+  if (/^\d+:[0-5]\d$/.test(text)) return Number(text.split(":")[0]) + Number(text.split(":")[1]) / 60;
+  return /^\d+(?:\.\d+)?$/.test(text) ? Number(text) : null;
+}
+
+// Ejected, fouled out, or ruled out (on the bench, after the game began).
+function hoopsOut(game, player, team, foulOut) {
+  if (player?.ejected === true || (statReader(player?.stats).number("PF") ?? 0) >= foulOut) return true;
+  if (player?.onCourt !== false || player?.onCourtConfirmed === false) return false;
+  return (game.injuries || []).some(injury => injury.teamId === team.id &&
+    normalizePlayerName(injury.name) === normalizePlayerName(player.name) && /^out$/i.test(injury.status) &&
+    Date.parse(injury.reportedAt) >= Date.parse(game.date) && Date.parse(injury.reportedAt) <= Date.parse(game.updatedAt));
+}
+
+// Basketball: the minutes he is likely to get from here (his rotation so far, starter or bench, the score with the
+// time left, foul trouble, and his +/-) times his scoring rate (blended with the line's, with shot volume for points).
+function hoopsRemaining({ sport, market, line, game, found, stats, current, statName }) {
+  const shape = hoopsShapes[sport];
+  const clockShape = liveClockShapes[sport];
+  const length = clockShape.length;
+  const total = clockShape.periods * length;
+  const { athlete, team, opponent } = found;
+  const fouls = Math.max(0, stats.number("PF") ?? 0);
+  if (hoopsOut(game, athlete, team, shape.foulOut)) {
+    return { out: true, notes: [{ tone: "warn", text: athlete.ejected === true ? "Ejected — he can't add to his total"
+      : fouls >= shape.foulOut ? `Fouled out with ${fouls} personal fouls — he can't add to his total` : "Ruled out during the game" }] };
+  }
+  const period = Math.max(1, Math.floor(Number(game.period)) || 1);
+  const clockLeft = Math.min(length, clockMinutes(game.clock));
+  const overtime = period > clockShape.periods;
+  const left = overtime ? Math.min(5, clockLeft) : (clockShape.periods - period) * length + clockLeft;
+  const elapsed = overtime ? total + (period - clockShape.periods) * 5 - left : total - left;
+  const minutes = clamp(hoopsMinutes(stats) ?? 0, 0, Math.max(0, elapsed));
+  const starter = athlete.starter === true;
+  const usual = starter ? shape.starter : shape.bench;
+  const share = clamp((minutes + usual * length) / (elapsed + length), 0.05, 1);
+  const teamScore = Number.parseInt(team.score, 10) || 0;
+  const opponentScore = Number.parseInt(opponent?.score, 10) || 0;
+  const gap = Math.abs(teamScore - opponentScore);
+  const leftShare = overtime ? 0 : left / total;
+  const role = starter ? "starter" : "bench player";
+  const notes = [];
+  let script = 1;
+  if ((gap >= 20 && leftShare <= 0.375) || (gap >= 15 && leftShare <= 0.25)) {
+    script = starter ? 0.6 : 1.4;
+    notes.push(starter
+      ? { tone: "warn", text: `Blowout (${gap}-point gap): starters usually sit late — his minutes are cut` }
+      : { tone: "good", text: `Blowout (${gap}-point gap): bench players usually get the late minutes — his minutes are raised` });
+  } else if (gap >= 12 && leftShare <= 0.5) {
+    script = starter ? 0.88 : 1.15;
+    notes.push({ tone: starter ? "warn" : "good", text: `Lopsided game (${gap}-point gap): ${starter ? "starters may rest early" : "bench minutes may grow"}` });
+  } else if (gap <= 8 && (leftShare <= 0.5 || overtime)) {
+    script = starter ? 1.07 : 0.9;
+    notes.push({ tone: starter ? "good" : "warn", text: `Close game (${gap === 0 ? "tied" : `${gap}-point gap`}): ${starter ? "starters stay on the floor late" : "the coach usually shortens the bench"}` });
+  } else {
+    notes.push({ tone: "neutral", text: `Score: ${gap === 0 ? "tied" : `${gap}-point gap`} with ${Math.round(left)} min left` });
+  }
+  const quarter = clockMinutes(game.clock) <= 0 ? period + 1 : period;
+  const foulLimit = Math.min(quarter, clockShape.periods) + 1;
+  const oneAway = fouls >= 2 && fouls === foulLimit - 1;
+  const foulFactor = fouls >= foulLimit ? 0.75 : oneAway ? 0.9 : 1;
+  notes.push(fouls >= foulLimit
+    ? { tone: "warn", text: `Foul trouble: ${fouls} personal fouls — he will likely sit for stretches` }
+    : oneAway ? { tone: "warn", text: `${fouls} personal fouls — one more puts him in foul trouble` }
+      : { tone: "good", text: fouls ? `Only ${fouls} personal foul${fouls === 1 ? "" : "s"} — no foul trouble` : "No personal fouls" });
+  const plusMinus = stats.number("+/-");
+  const chemistry = minutes >= 12 && plusMinus !== null ? clamp(1 + plusMinus * 0.003, 0.96, 1.04) : 1;
+  if (chemistry !== 1 && Math.abs(plusMinus) >= 5) {
+    notes.push(plusMinus > 0
+      ? { tone: "good", text: `+${plusMinus} while on the floor — his lineups are working, so his minutes are safer` }
+      : { tone: "warn", text: `${plusMinus} while on the floor — his lineups are struggling` });
+  }
+  const remainingMinutes = Math.min(left, left * share * script * foulFactor * chemistry);
+  const teamVolume = nbaTeamVolume(team), opponentVolume = nbaTeamVolume(opponent);
+  const league = sport === "basketball_wnba" ? 80 : 100;
+  const possessions = teamVolume && opponentVolume && elapsed >= 6
+    ? (teamVolume.possessions + opponentVolume.possessions) / 2 / elapsed * total : null;
+  const pace = possessions === null ? 1 : clamp(possessions / league, 0.92, 1.08);
+  if (Math.abs(pace - 1) >= 0.03) {
+    notes.push({ tone: pace > 1 ? "good" : "warn", text: `${pace > 1 ? "Fast" : "Slow"} game: about ${Math.round(possessions)} possessions per team on this pace` });
+  }
+  const priorRate = line / Math.max(total * 0.25, share * total) * pace;
+  let rate = (current + priorRate * 10) / (minutes + 10);
+  let form = `${current} ${statName} in ${Math.round(minutes)} min`;
+  if (market === "player_points") {
+    const fg = shotPair(stats, "FG"), threes = shotPair(stats, "3PT"), ft = shotPair(stats, "FT");
+    if (fg && threes && ft && threes.attempts <= fg.attempts) {
+      const opportunity = (fg.attempts - threes.attempts) * 0.9 + threes.attempts * 1.05 + ft.attempts * 0.75;
+      rate = (rate + (opportunity + priorRate * 10) / (minutes + 10)) / 2;
+      form += `, ${fg.made} of ${fg.attempts} shooting, ${ft.attempts} free throws`;
+    }
+  }
+  let assisted = 1;
+  if (market === "player_assists") {
+    let assists = 0, made = 0;
+    for (const player of team.players || []) {
+      const box = statReader(player.stats);
+      assists += box.number("AST") ?? 0;
+      made += shotPair(box, "FG")?.made ?? 0;
+    }
+    if (made >= 8) {
+      assisted = clamp(1 + (assists / made - 0.6) * 0.3, 0.95, 1.05);
+      if (Math.abs(assisted - 1) >= 0.02) notes.push({ tone: assisted > 1 ? "good" : "warn", text: `Team chemistry: ${Math.round(assists / made * 100)}% of his team's baskets are assisted` });
+    }
+  }
+  const outs = (team.players || []).filter(player => player !== athlete &&
+    (hoopsMinutes(statReader(player.stats)) ?? 0) > 0 && hoopsOut(game, player, team, shape.foulOut) &&
+    (player.starter === true || (shotPair(statReader(player.stats), "FG")?.attempts ?? 0) >= 4 ||
+      (statReader(player.stats).number("AST") ?? 0) >= 2));
+  const usage = 1 + Math.min(2, outs.length) * (market === "player_rebounds" ? 0.025 : 0.04);
+  if (outs.length) notes.push({ tone: "good", text: `${outs.map(player => player.name).join(", ")} out — more of the ${statName} for him` });
+  notes.unshift(
+    { tone: "neutral", text: `About ${Math.round(left)} min left; as a ${role} with ${Math.round(minutes)} played, he projects to about ${Math.round(remainingMinutes)} more` },
+    { tone: "neutral", text: `Form: ${form}` }
+  );
+  return { out: false, mean: Math.max(0, rate * remainingMinutes * assisted * usage), notes };
+}
+
+// Hockey, baseball, football and soccer: his rate so far (blended with the line's) over the share of the game left,
+// shifted by what the score does to his role.
+function gameRemaining({ sport, market, line, clock, found, stats, current, statName, margin }) {
+  const notes = [];
+  if (found.athlete.ejected === true) return { out: true, notes: [{ tone: "warn", text: "Ejected — he can't add to his total" }] };
+  let rate = (current + line * 0.25) / (clock.progress + 0.25);
+  let rest = Math.max(0, 1 - clock.progress);
+  let factor = 1;
+  const late = clock.progress >= 2 / 3;
+  const trailing = margin < 0, leading = margin > 0;
+  if (soccerSupport.isSoccer(sport)) {
+    if ((stats.number("RC") || 0) > 0) return { out: true, notes: [{ tone: "warn", text: "Sent off — he can't add to his total" }] };
+    if ((stats.number("SUBOUT") || 0) > 0) return { out: true, notes: [{ tone: "warn", text: "Substituted off — he can't add to his total" }] };
+    if (!found.athlete.appeared) return { out: false, mean: null, notes: [{ tone: "neutral", text: "Hasn't come on yet — the sportsbooks' prices decide" }] };
+    if (late && market !== "player_assists" && (trailing || leading)) {
+      factor = trailing ? 1.1 : 0.92;
+      notes.push({ tone: trailing ? "good" : "warn", text: trailing ? "His team is chasing the game — more shots late" : "His team is protecting a lead — fewer shots late" });
+    }
+  } else if (market === "pitcher_strikeouts") {
+    const pitchers = (found.team.players || []).filter(other => statReader(other?.stats).text("Pitching IP") !== "");
+    if (pitchers[pitchers.length - 1] !== found.athlete) return { out: true, notes: [{ tone: "warn", text: "Out of the game — his strikeouts are final" }] };
+    const pitched = stats.number("Pitching IP") ?? 0;
+    const innings = Math.floor(pitched) + Math.round((pitched % 1) * 10) / 3;
+    rate = (current + (line / 6) * 1.5) / (innings + 1.5);
+    rest = Math.min(clock.left, Math.max(0.5, 6 - innings));
+    notes.push({ tone: "neutral", text: `Still pitching after ${stats.text("Pitching IP") || "0"} innings; about ${round1(rest)} more expected` });
+  } else if (sport.startsWith("americanfootball")) {
+    const passing = market === "player_pass_yds", rushing = market === "player_rush_yds";
+    if (clock.progress >= 0.5 && trailing) {
+      factor = passing ? 1.12 : rushing ? 0.85 : 1.08;
+      notes.push({ tone: rushing ? "warn" : "good", text: `Trailing by ${-margin} in the second half: ${rushing ? "fewer runs" : "more passing"} expected` });
+    } else if (clock.progress >= 0.5 && margin >= 10) {
+      factor = rushing ? 1.12 : passing ? 0.88 : 0.92;
+      notes.push({ tone: rushing ? "good" : "warn", text: `Leading by ${margin} in the second half: ${rushing ? "more runs to run out the clock" : "fewer passes"} expected` });
+    }
+    if (Math.abs(margin) >= 21 && clock.progress >= 0.75) {
+      factor *= 0.7;
+      notes.push({ tone: "warn", text: `Blowout (${Math.abs(margin)} points): starters may come out` });
+    }
+  } else if (sport === "icehockey_nhl" && late && (trailing || leading)) {
+    if (market === "player_total_saves") {
+      factor = leading ? 1.1 : 0.92;
+      notes.push({ tone: leading ? "good" : "warn", text: leading ? "His team leads in the 3rd — the other side will push for shots" : "His team trails in the 3rd — fewer shots against" });
+    } else {
+      factor = trailing ? (market === "player_points" ? 1.05 : 1.12) : (market === "player_points" ? 0.95 : 0.9);
+      notes.push({ tone: trailing ? "good" : "warn", text: trailing ? "His team trails in the 3rd — more pressure and an extra attacker late" : "His team leads in the 3rd — it will sit back" });
+    }
+  }
+  notes.unshift(
+    { tone: "neutral", text: `${clock.label}: ${timeLeftText(clock)} left` },
+    { tone: "neutral", text: `Form: ${current} ${statName} so far` }
+  );
+  return { out: false, mean: Math.max(0, rate * rest * factor), notes };
+}
+
+const percentText = value => `${Math.round(value * 100)}%`;
+
+// Reviews one tracked pick against the book's current lines. Returns the line to take at the book (the same one
+// when nothing is clearly safer) with the estimated chance, and notes on what the review weighed.
+// status: updated | kept | won | lost | out | final | unavailable.
+export function reviewParlayLeg({ sport, market, player, side, line, book, odds, game = null, start = "", injured = new Set(), now = Date.now() }) {
+  const sideName = side === "under" ? "Under" : "Over";
+  const base = { side, line, target: Math.floor(line) + 1, price: null, link: "", alternate: false,
+    from: { line, estimate: null }, estimate: null, projected: null, current: null };
+  const finish = (status, extra = {}) => {
+    const result = { ...base, ...extra, status };
+    result.target = Math.floor(result.line) + 1;
+    result.notes = (extra.notes || []).slice(0, reviewRules.maxNotes);
+    return result;
+  };
+  if (!bestParlayMarkets[sport]?.includes(market) || !["over", "under"].includes(side) || !Number.isFinite(line) || line <= 0) {
+    return finish("unavailable", { notes: [{ tone: "warn", text: "This pick can't be reviewed" }] });
+  }
+  if (game?.state === "post") return finish("final", { notes: [{ tone: "neutral", text: "The game is over" }] });
+  const key = normalizePlayerName(player);
+  const live = game?.state === "in";
+  const statName = soccerSupport.isSoccer(sport) ? soccerSupport.marketStats[market] || "" : liveStatNames[market] || "";
+  let current = 0;
+  let model = null;
+  const notes = [];
+  if (live) {
+    const clock = liveClock(sport, game);
+    const found = findLivePlayer(game, player);
+    const stats = found ? statReader(found.athlete.stats) : null;
+    const value = stats ? liveStatValue(sport, market, stats) : null;
+    if (!clock || value === null) {
+      return finish("kept", { notes: [{ tone: "neutral", text: "His live box score isn't available yet — the pick is unchanged" }] });
+    }
+    current = value;
+    base.current = value;
+    const reached = current >= Math.floor(line) + 1;
+    if (side === "over" && reached) return finish("won", { estimate: 1, from: { line, estimate: 1 }, notes: [{ tone: "good", text: `Already has ${current} ${statName} — this leg has hit` }] });
+    if (side === "under" && reached) return finish("lost", { estimate: 0, from: { line, estimate: 0 }, notes: [{ tone: "warn", text: `Already has ${current} ${statName}, over the line` }] });
+    const context = { sport, market, line, game, clock, found, stats, current, statName,
+      margin: (Number.parseInt(found.team.score, 10) || 0) - (Number.parseInt(found.opponent?.score, 10) || 0) };
+    model = hoopsShapes[sport] ? hoopsRemaining(context) : gameRemaining(context);
+    if (model.out) {
+      return side === "under"
+        ? finish("won", { estimate: 1, from: { line, estimate: 1 }, notes: [...model.notes, { tone: "good", text: `${current} ${statName} stays under ${line}` }] })
+        : finish("out", { estimate: 0, from: { line, estimate: 0 }, notes: model.notes });
+    }
+    notes.push(...model.notes);
+  } else if (injured.has(key)) {
+    return finish("kept", { notes: [{ tone: "warn", text: "He is on the injury report — check his status before betting" }] });
+  } else if (Number.isFinite(Date.parse(start)) && Date.parse(start) <= now && game?.state !== "pre") {
+    return finish("kept", { notes: [{ tone: "neutral", text: "The live box score isn't available yet — the pick is unchanged" }] });
+  }
+  const shape = reviewShape(sport, market, live);
+  const consensus = marketRemaining(shape, odds, market, key, current, live, start);
+  const modelMean = Number.isFinite(model?.mean) ? model.mean : null;
+  const mean = modelMean !== null && consensus ? reviewRules.modelWeight * modelMean + (1 - reviewRules.modelWeight) * consensus.mean
+    : modelMean ?? consensus?.mean ?? null;
+  if (mean === null) {
+    return finish("kept", { notes: [...notes, { tone: "neutral", text: "Not enough sportsbook prices to compare his lines — the pick is unchanged" }] });
+  }
+  if (!live) notes.push({ tone: "neutral", text: `Before the game: ${consensus.books} sportsbook${consensus.books === 1 ? "'s" : "s'"} prices put him near ${round1(mean)} ${statName}` });
+  else if (consensus) notes.push({ tone: "neutral", text: `Live prices at ${consensus.books} sportsbook${consensus.books === 1 ? "" : "s"} were blended in` });
+  const projected = round1(current + mean);
+  const chanceAt = point => {
+    const reach = reachChance(shape, mean, Math.floor(point) + 1 - current);
+    return round4(side === "over" ? reach : 1 - reach);
+  };
+  const fromEstimate = chanceAt(line);
+  const target = (odds?.data?.bookmakers || []).find(item => item?.key === book);
+  const fetchedAt = Number(odds?.fetchedAt);
+  const offered = (target?.markets || []).filter(item => [market, `${market}_alternate`].includes(item?.key) &&
+    reviewQuoteFresh(item, target, fetchedAt, live, start));
+  const candidates = [];
+  for (const [point, pair] of playerLinesAcrossMarkets(offered).get(key)?.lines || []) {
+    const outcome = pair[side];
+    if (!outcome || Math.abs((point % 1) - 0.5) > 1e-9 || !(outcome.price >= reviewRules.minPrice)) continue;
+    if (side === "over" ? point > line + 1e-9 : point < line - 1e-9) continue;
+    if (side === "over" ? Math.floor(point) + 1 <= current : current > point) continue;
+    candidates.push({ point, price: outcome.price, link: httpsLink(outcome.link), alternate: Boolean(outcome.alternate), estimate: chanceAt(point) });
+  }
+  const own = candidates.find(candidate => Math.abs(candidate.point - line) < 1e-9) || null;
+  let pick = own;
+  if (!own || own.estimate < reviewRules.safeChance) {
+    const safe = candidates.filter(candidate => candidate.estimate >= reviewRules.safeChance)
+      .sort((a, b) => b.price - a.price || b.estimate - a.estimate)[0];
+    const strongest = [...candidates].sort((a, b) => b.estimate - a.estimate || b.price - a.price)[0];
+    if (safe) pick = safe;
+    else if (strongest && (!own || strongest.estimate >= own.estimate + reviewRules.minGain)) pick = strongest;
+  }
+  const shared = { from: { line, estimate: fromEstimate }, projected };
+  if (!pick) {
+    return finish("kept", { ...shared, estimate: fromEstimate, notes: [
+      { tone: "neutral", text: `The sportsbook isn't offering a safer ${sideName} for him right now — kept ${sideName} ${line} (about ${percentText(fromEstimate)})` },
+      ...notes] });
+  }
+  const moved = Math.abs(pick.point - line) > 1e-9;
+  const decision = moved
+    ? { tone: "good", text: `Moved to ${sideName} ${pick.point}: about ${percentText(pick.estimate)} to hit, up from ${percentText(fromEstimate)} at ${line}` }
+    : pick.estimate >= reviewRules.safeChance
+      ? { tone: "good", text: `${sideName} ${line} already rates about ${percentText(pick.estimate)} — kept` }
+      : { tone: "neutral", text: `No clearly safer ${sideName} at a fair price — kept ${line} (about ${percentText(pick.estimate)})` };
+  return finish(moved ? "updated" : "kept", { ...shared, line: pick.point, price: pick.price, link: pick.link, alternate: pick.alternate,
+    estimate: pick.estimate, notes: [decision, ...notes] });
+}

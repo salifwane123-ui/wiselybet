@@ -35,7 +35,8 @@ const code = [
   slice("    // Players the user took out of the best parlay", "    function bestParlayLegText("),
   slice("    function bestParlayOutcomeText(", "    // The book and state lists are declared"),
   slice("    function parlayPickEstimate(", "    function createParlayEvidence("),
-  slice("    const trackerHeaderAnimationStart =", "    function setupTrackerHeaders(")
+  slice("    const trackerHeaderAnimationStart =", "    function setupTrackerHeaders("),
+  slice("    // Expert review: right after a suggested parlay", "    function createParlayBookTools(")
 ].join("\n");
 const trackerSnapshots = new Map();
 const storage = new Map();
@@ -82,7 +83,8 @@ const context = {
     tag, className, textContent: text, children: [],
     append(...children) { this.children.push(...children); }
   }),
-  setParlaySportsbook: (parlay, book) => { parlay.sportsbook = book; }
+  setParlaySportsbook: (parlay, book) => { parlay.sportsbook = book; },
+  bpReview: { dataset: {}, hidden: true, title: "", classList: { toggle: noop }, replaceChildren: noop }
 };
 const page = runInNewContext(`${code}
 ({ trackerSide, isUnderPick, pickGoal, pickScore, pickOutcome, chooseBookLine, parlayStatus, trackerKey, underProjection, underChance, underRead,
@@ -216,7 +218,8 @@ test("parlay sportsbook dropdown resets on open or 60-second expiry without eras
   const controls = {
     ...c, element: () => ({ append: noop, setAttribute: noop, addEventListener: noop }),
     Option: function Option(text, value) { this.text = text; this.value = value; },
-    sportsbooks: [], sportsbookTitles: new Map([["draftkings", "DraftKings"]])
+    sportsbooks: [], sportsbookTitles: new Map([["draftkings", "DraftKings"]]),
+    parlayReviewRunning: () => false
   };
   runInNewContext(slice("    function createParlayBookTools(", "    function dismissBookInfo("), controls);
   const result = controls.createParlayBookTools(first, [leg]);
@@ -1165,6 +1168,7 @@ test("Add to tracker puts the whole parlay in the tracker and opens the tracker 
       calls.push(["panel", open]);
     },
     renderTrackers: () => calls.push(["render"]),
+    startParlayReview: (parlay, keys) => calls.push(["review", parlay.id, keys.length]),
     showTrackedToast: ({ created, added }, whole, opened) => calls.push(["toast", created, added.length, whole, opened]),
     trackerPanel: { querySelector: selector => ({ scrollIntoView: ({ block }) => calls.push(["scroll", selector, block]) }) }
   }, () => {
@@ -1181,6 +1185,8 @@ test("Add to tracker puts the whole parlay in the tracker and opens the tracker 
     assert.equal(collapsed.has("parlay:other"), true);
     assert.equal(context.parlayView, parlay.id);
     assert.deepEqual(calls.filter(([kind]) => kind === "save view"), [["save view", parlay.id]]);
+    // Both new picks go to the expert review before the tracker opens on them.
+    assert.deepEqual(calls.filter(([kind]) => kind === "review"), [["review", parlay.id, 2]]);
     assert.deepEqual(calls.slice(-2), [scroll, ["toast", true, 2, true, true]]);
     assert.equal(calls.some(([kind]) => kind === "go"), false);
 
@@ -1258,6 +1264,218 @@ test("the Add to tracker button shows when the parlay is tracked, locked or only
     context.syncBestParlayTracked();
     assert.equal(button.title, "Create a free account to follow this parlay live in your tracker");
   });
+});
+
+function fakeLegLink(dataset) {
+  const attributes = new Map([["href", dataset.href]]);
+  const classes = new Set();
+  return {
+    dataset, textContent: "", title: "", classes,
+    classList: { toggle: (name, on) => on ? classes.add(name) : classes.delete(name) },
+    getAttribute: name => attributes.get(name) ?? null,
+    setAttribute: (name, value) => attributes.set(name, String(value)),
+    removeAttribute: name => attributes.delete(name),
+    get href() { return attributes.get("href") ?? ""; },
+    set href(value) { attributes.set("href", value); }
+  };
+}
+
+test("while the expert review runs the suggestion's sportsbook links stay off, then open the reviewed lines", () => {
+  noParlays();
+  runInNewContext(slice("    // Marks the Add to tracker button", "    async function copyBestParlay("), context);
+  const classes = new Set();
+  const button = { disabled: false, title: "", classList: { toggle: (name, on) => on ? classes.add(name) : classes.delete(name) } };
+  const label = { textContent: "" };
+  const banner = { dataset: {}, hidden: true, title: "", children: [], classList: { toggle: noop }, replaceChildren(...kids) { this.children = kids; } };
+  const [first, second] = page.bestParlayPicks([brunson, tatum], "basketball_nba");
+  const links = [
+    fakeLegLink({ player: "Jalen Brunson", identity: first.identity, href: "https://sportsbook.draftkings.com/event/1", direct: "" }),
+    fakeLegLink({ player: "Jayson Tatum", identity: second.identity, href: "https://sportsbook.draftkings.com/slip/2", direct: "true" })
+  ];
+  const account = { ...context.window, wiselyPremium: true, wiselyUser: { uid: "u1" } };
+  const node = (tag, className = "", text = "") => ({ tag, className, textContent: text, dataset: {}, setAttribute: noop });
+  withGlobals({
+    window: account, bestParlayState: { shown: { legs: [brunson, tatum], data: draftkings } }, bpDetails: { querySelectorAll: () => links },
+    bpTrackButton: button, bpTrackLabel: label, bpReview: banner, element: node, resolveBookLink: link => link
+  }, () => {
+    // Not tracked yet: the links open the sportsbook as usual.
+    context.syncBestParlayTracked();
+    assert.equal(label.textContent, "Add to tracker");
+    assert.deepEqual(links.map(link => [link.getAttribute("href"), link.getAttribute("aria-disabled"), link.textContent]), [
+      ["https://sportsbook.draftkings.com/event/1", null, "Find ↗"], ["https://sportsbook.draftkings.com/slip/2", null, "Add ↗"]
+    ]);
+    assert.equal(banner.hidden, true);
+
+    const { parlay } = openAtBook([brunson, tatum], true);
+    parlay.review = { status: "running", startedAt: clock, book: "draftkings", from: {} };
+    context.syncBestParlayTracked();
+    assert.equal(label.textContent, "Expert review…");
+    assert.deepEqual([...classes], ["is-reviewing"]);
+    assert.match(button.title, /DraftKings links turn on when it's done/);
+    assert.deepEqual(links.map(link => [link.getAttribute("href"), link.getAttribute("aria-disabled"), link.textContent]), [
+      [null, "true", "Reviewing…"], [null, "true", "Reviewing…"]
+    ]);
+    assert.equal(banner.hidden, false);
+    assert.equal(banner.children[1].textContent, "Expert review in progress");
+
+    // Done: Brunson moved from 25+ to 23+ and links straight to that line; Tatum kept his pick and link.
+    const moved = context.trackers.find(item => item.name === "Jalen Brunson");
+    moved.target = 23;
+    moved.review = { parlay: parlay.id, status: "updated", from: 25, to: 23, link: "https://sportsbook.draftkings.com/slip/23" };
+    parlay.review = { status: "done", at: clock, book: "draftkings", changed: 1, out: 0, unread: 0, reviewed: 2 };
+    context.syncBestParlayTracked();
+    assert.equal(label.textContent, "Reviewed · in your tracker");
+    assert.deepEqual([...classes], ["is-tracked"]);
+    assert.deepEqual(links.map(link => [link.getAttribute("href"), link.getAttribute("aria-disabled"), link.textContent]), [
+      ["https://sportsbook.draftkings.com/slip/23", null, "✓ Added"], ["https://sportsbook.draftkings.com/slip/2", null, "✓ Added"]
+    ]);
+    assert.match(links[0].title, /moved Jalen Brunson to Over 22\.5/);
+    assert.deepEqual(banner.children, ["✓ Expert review done: 1 target updated. The DraftKings links use the reviewed lines."]);
+
+    // Without a direct link for the new line, the leg finds the game again.
+    moved.review.link = "";
+    banner.dataset.key = "";
+    context.syncBestParlayTracked();
+    assert.deepEqual([links[0].getAttribute("href"), links[0].textContent], ["https://sportsbook.draftkings.com/event/1", "✓ Tracking"]);
+  });
+});
+
+test("the expert review moves the new picks to likelier targets, then turns the sportsbook back on", async () => {
+  let now = Date.parse("2025-01-15T01:00:00Z");
+  class Clock extends Date { static now() { return now; } }
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  let answer;
+  const posts = [], toasts = [], forgotten = [], timers = [];
+  const node = (tag, className = "", text = "") => ({
+    tag, className, textContent: text, children: [], attributes: {}, dataset: {}, listeners: {}, disabled: false, value: "",
+    append(...kids) { this.children.push(...kids); },
+    setAttribute(name, value) { this.attributes[name] = String(value); },
+    addEventListener(type, listener) { this.listeners[type] = listener; },
+    get firstChild() { return this.children[0]; },
+    get lastChild() { return this.children[this.children.length - 1]; }
+  });
+  const parlay = { id: "p1", name: "Best parlay · DraftKings", sportsbook: "draftkings" };
+  const earlier = { key: "k0", name: "Josh Hart", parlay: "p1", sport: "basketball_nba", eventId: "e1", stat: "AST", target: 5, side: "over" };
+  const scorer = { key: "k1", name: "Jalen Brunson", parlay: "p1", sport: "basketball_nba", eventId: "e1", stat: "PTS", target: 26, side: "over",
+    requestedTarget: 26, bookLine: { book: "draftkings", line: 25.5 }, odds: { book: "draftkings", target: 26, price: 2.1 } };
+  const rebounder = { key: "k2", name: "Jayson Tatum", parlay: "p1", sport: "basketball_nba", eventId: "e1", stat: "REB", target: 9, side: "under" };
+  const c = {
+    Date: Clock, parlays: [parlay], trackers: [earlier, scorer, rebounder],
+    trackerStats: context.trackerStats, marketToTrackerStatBySport: context.marketToTrackerStatBySport,
+    trackerSide: page.trackerSide, pickLine: target => target - 0.5, pickGoal: page.pickGoal,
+    countText: (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`,
+    sportsbookTitle: context.sportsbookTitle, sportsbooks: [], sportsbookTitles: new Map([["draftkings", "DraftKings"]]),
+    Option: function Option(text, value) { this.text = text; this.value = value; },
+    element: node, setParlaySportsbook: noop, resolveParlayBook: () => assert.fail("the sportsbook isn't read during the review"),
+    saveTrackers: noop, saveParlays: noop, renderTrackers: noop, removeTracker: noop,
+    forgetSuggestions: tracker => forgotten.push(tracker.key),
+    safeLink: value => /^https:\/\//.test(value) ? value : "",
+    showActionToast: (text, kind) => toasts.push([text, kind]),
+    postJson: (path, payload, timeout) => {
+      posts.push(plain([path, payload, timeout]));
+      return new Promise(resolve => { answer = resolve; });
+    },
+    window: { setTimeout: (callback, ms) => timers.push([callback, ms]), clearTimeout: noop },
+    document: { querySelectorAll: () => [] }
+  };
+  runInNewContext(slice("    function trackerMarket(", '    // "Over X.5" wins') +
+    slice("    // Expert review: right after a suggested parlay", "    function createParlayBookTools(") +
+    slice("    function createParlayBookTools(", "    function dismissBookInfo("), c);
+
+  assert.equal(c.startParlayReview(parlay, ["k1", "k2"]), true);
+  assert.deepEqual(plain(parlay.review), { status: "running", startedAt: now, book: "draftkings", from: { k1: 26, k2: 9 } });
+  // Until it's done the sportsbook can't be opened or changed, and the review box takes the sportsbook box's place.
+  const tools = c.createParlayBookTools(parlay, c.trackers);
+  const [select, open] = tools.controls;
+  assert.deepEqual([select.disabled, select.value, open.attributes["aria-disabled"], open.href], [true, "draftkings", "true", undefined]);
+  assert.equal(tools.status.children[0].children[1], "Expert review in progress");
+  await settle();
+  assert.deepEqual(posts, [["/api/parlay-review", { book: "draftkings", legs: [
+    { sport: "basketball_nba", eventId: "e1", player: "Jalen Brunson", market: "player_points", side: "over", line: 25.5 },
+    { sport: "basketball_nba", eventId: "e1", player: "Jayson Tatum", market: "player_rebounds", side: "under", line: 8.5 }
+  ] }, 25_000]]);
+
+  now += 5000;
+  answer({ book: "draftkings", legs: [
+    { eventId: "e1", status: "updated", side: "over", line: 23.5, target: 24, price: 1.45, link: "https://sportsbook.draftkings.com/slip/24",
+      from: { line: 25.5, estimate: 0.62 }, estimate: 0.79,
+      notes: [{ tone: "good", text: "Moved to Over 23.5: about 79% to hit" }, { tone: "good", text: "Close game: starters stay on the floor" }, { tone: "loud", text: "x".repeat(300) }] },
+    { eventId: "e1", status: "kept", side: "under", line: 8.5, target: 9, price: 1.8, link: "javascript:alert(1)", estimate: 0.81,
+      notes: [{ tone: "good", text: "Under 8.5 already rates about 81% — kept" }] }
+  ] });
+  await c.runParlayReview("p1");
+  assert.deepEqual([scorer.target, scorer.requestedTarget, scorer.bookLine], [24, undefined, undefined]);
+  assert.deepEqual(plain(scorer.odds), { book: "draftkings", target: 24, price: 1.45 });
+  assert.deepEqual(plain(scorer.review), { parlay: "p1", status: "updated", from: 26, to: 24, fromEstimate: 0.62, estimate: 0.79,
+    link: "https://sportsbook.draftkings.com/slip/24", notes: [
+      { tone: "good", text: "Moved to Over 23.5: about 79% to hit" }, { tone: "good", text: "Close game: starters stay on the floor" },
+      { tone: "neutral", text: "x".repeat(200) }] });
+  assert.deepEqual([rebounder.target, rebounder.review.link], [9, ""]);
+  assert.deepEqual(plain(rebounder.odds), { book: "draftkings", target: 9, price: 1.8 });
+  assert.equal(earlier.review, undefined, "picks already in the parlay are left alone");
+  assert.deepEqual(forgotten, ["k1"]);
+  assert.deepEqual(plain(parlay.review), { status: "done", at: now, book: "draftkings", changed: 1, out: 0, unread: 0, reviewed: 2 });
+  assert.equal(c.parlayReviewRunning(parlay), false);
+  assert.deepEqual(toasts, [["Expert review done for Best parlay · DraftKings: 1 target updated. DraftKings is ready.", "kind-tracked"]]);
+
+  const summary = c.createParlayReviewSummary(parlay, c.trackers);
+  assert.equal(summary.children[1].textContent, "✓ Expert review done · 1 target updated");
+  const [movedRow, keptRow] = summary.children[2].children;
+  assert.equal(movedRow.children[0].children[0].textContent, "↻ Jalen Brunson PTS: 26+ → 24+ · about 79%, up from 62%");
+  assert.deepEqual(movedRow.children[1].children.map(item => item.textContent), ["Close game: starters stay on the floor", "x".repeat(200)]);
+  assert.equal(keptRow.children[0].children[0].textContent, "✓ Jayson Tatum Under 8.5 REB: kept · about 81%");
+  assert.equal(keptRow.children.length, 1, "the decision isn't repeated as a reason");
+  assert.equal(c.parlayReviewNote(scorer).textContent, "Expert review: 26+ → 24+ · about 79% to hit, up from 62%");
+  assert.equal(c.parlayReviewNote(rebounder), null);
+
+  // A pick the user changed meanwhile is left alone, and after a switch to another sportsbook no line moves.
+  c.startParlayReview(parlay, ["k1", "k2"]);
+  await settle();
+  scorer.target = 22;
+  parlay.sportsbook = "fanduel";
+  now += 5000;
+  answer({ legs: [
+    { eventId: "e1", status: "updated", target: 20, price: 1.3, notes: [] },
+    { eventId: "e1", status: "updated", target: 10, price: 1.5, link: "https://sportsbook.draftkings.com/slip/10", notes: [] }
+  ] });
+  await c.runParlayReview("p1");
+  assert.deepEqual([scorer.target, scorer.review.from, rebounder.target, rebounder.review.link], [22, 26, 9, ""]);
+  assert.deepEqual(plain(rebounder.odds), { book: "draftkings", target: 9, price: 1.8 });
+  assert.deepEqual(forgotten, ["k1"]);
+  assert.deepEqual([parlay.review.changed, parlay.review.reviewed], [0, 1]);
+
+  // A failed review changes nothing, says so, and offers to run it again; the sportsbook turns on either way.
+  const releaseWait = () => {
+    const index = timers.findIndex(([, ms]) => ms > 4000);
+    assert.ok(index >= 0, "the review stays up for its minimum time");
+    timers.splice(index, 1)[0][0]();
+  };
+  parlay.sportsbook = "draftkings";
+  c.postJson = async () => { throw new Error("Sportsbook prices are unavailable right now."); };
+  c.startParlayReview(parlay, ["k2"]);
+  await settle();
+  releaseWait();
+  await c.runParlayReview("p1");
+  assert.deepEqual(plain(parlay.review), { status: "failed", at: now, book: "draftkings", error: "Sportsbook prices are unavailable right now." });
+  assert.deepEqual(toasts.at(-1), ["Expert review didn't finish for Best parlay · DraftKings: Sportsbook prices are unavailable right now. Your picks are unchanged and DraftKings is ready.", "kind-removed"]);
+  const failed = c.createParlayReviewSummary(parlay, c.trackers);
+  assert.equal(failed.children[1].textContent, "Expert review didn't finish");
+  const retry = failed.children[3];
+  assert.equal(retry.textContent, "Review again");
+  retry.listeners.click();
+  assert.deepEqual(Object.keys(parlay.review.from), ["k0", "k1", "k2"]);
+  await settle();
+  releaseWait();
+  await c.runParlayReview("p1");
+  assert.equal(parlay.review.status, "failed");
+
+  // A review left running when the page closed is picked up on the next render, or closed when it's too old.
+  parlay.review = { status: "running", startedAt: now - 11 * 60_000, book: "draftkings", from: { k2: 9 } };
+  posts.length = 0;
+  c.createParlayBookTools(parlay, c.trackers);
+  await c.runParlayReview("p1");
+  assert.deepEqual(posts, []);
+  assert.deepEqual([parlay.review.status, parlay.review.error], ["failed", "The review was interrupted."]);
 });
 
 test("legs opened one by one build one ticket, and Add to tracker completes it", () => {

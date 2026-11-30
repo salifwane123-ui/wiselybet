@@ -409,7 +409,7 @@ test("suggestion push retains the ticket ID when opening existing or closed wind
 });
 
 test("notification clicks use saved picks, persist tracking, and keep the ticket through sign-in", async () => {
-  const storage = new Map(), session = new Map(), added = [], redirects = [], errors = [];
+  const storage = new Map(), session = new Map(), added = [], redirects = [], errors = [], reviews = [];
   const id = "12345678-1234-1234-1234-123456789abc";
   const ticket = { id, createdAt: Date.now(), sport: "basketball_nba", book: "fanduel",
     legs: [alertLeg("Alpha", { sport: "basketball_nba" }), alertLeg("Bravo", { sport: "basketball_nba", side: "under", price: 1.8 })] };
@@ -422,6 +422,7 @@ test("notification clicks use saved picks, persist tracking, and keep the ticket
     sportsbookTitles: new Map([["fanduel", "FanDuel"]]), bestParlayPicks: legs => legs.map(leg => ({ identity: leg.player })),
     trackerStorageKey: "trackers", parlayStorageKey: "parlays", trackers: [], parlays: [],
     trackerPanelOpen: false, revealTrackerParlay() {}, showTrackedToast() {},
+    startParlayReview: (parlay, keys) => reviews.push([parlay.id, keys.length]),
     getJson: async path => { assert.equal(path, `/api/parlay-alert?id=${id}`); return ticket; },
     trackBestParlayPicks: (legs, data, whole) => {
       added.push({ legs, data, whole }); c.trackers = legs; c.parlays = [{ id: "tracked" }];
@@ -443,6 +444,7 @@ test("notification clicks use saved picks, persist tracking, and keep the ticket
   assert.deepEqual(JSON.parse(JSON.stringify(added[0].legs)), ticket.legs, "the snapshot, not a refreshed suggestion, is tracked");
   assert.equal(added[0].data.notificationId, id);
   assert.equal(added[0].whole, true);
+  assert.deepEqual(reviews, [["tracked", 2]], "the added picks go to the expert review");
   assert.equal(session.size, 0);
   assert.equal(JSON.parse(storage.get("trackers"))[1].price, 1.8);
   await c.openParlayNotification(id);

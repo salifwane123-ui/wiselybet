@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { deleteAccount, displayName, firebaseEnabled, firebaseSignIn, firebaseWebConfig, getSessionUser, getSubscription, getUserData, logIn, logOut, parlayAlertDataKey, parlayAlertTicketsKey, pushDataKey, queueEmail, reportActive, signUp, subscribe, updateUserData } from "./auth.mjs";
 import { randomBytes } from "node:crypto";
 import { addSubscription, removeSubscription, sendTest, startPushChecker, vapidPublicKey, pushEnabled } from "./push.mjs";
-import { bestParlayMarkets, buildBestParlay, combineBestParlays, injuredPlayers, nbaRotationEvents, nflGameContext, parlayBooks, parlayRules, propsTtlMs, selectSlate, smartTicket } from "./best-parlay.mjs";
+import { bestParlayMarkets, buildBestParlay, combineBestParlays, injuredPlayers, nbaRotationEvents, nflGameContext, parlayBooks, parlayRules, propsTtlMs, reviewParlayLeg, selectSlate, smartTicket } from "./best-parlay.mjs";
 import { createSportsDataIO, sportsDataIOApiKey } from "./sportsdataio.mjs";
 import { createFeedReader } from "./expert-feed.mjs";
 import soccerSupport from "./soccer.js";
@@ -883,6 +883,72 @@ async function parlayLiveGame(sport, event) {
   return null;
 }
 
+// Expert review of a tracked parlay (members only): each pick is re-read against the game, the box score and the
+// book's current lines, and moved to the line it is most likely to hit. Picks that can't be read come back
+// "unavailable" without failing the others.
+const reviewLimits = new Map();
+
+async function reviewParlay(request, userKey, address) {
+  const sub = await getSubscription(userKey).catch(() => null);
+  if (!sub || sub.status === "expired") throw httpError(403, "The expert review is for members.");
+  if (isRateLimited(address)) throw httpError(429, "Too many requests. Please slow down and try again shortly.");
+  const body = await readJsonBody(request, 8000);
+  const book = String(body?.book || "");
+  if (!parlayBooks.has(book)) throw httpError(400, "Choose a sportsbook first.");
+  const legs = Array.isArray(body?.legs) ? body.legs : [];
+  if (!legs.length || legs.length > parlayRules.maxLegs) throw httpError(400, `Send 1 to ${parlayRules.maxLegs} picks.`);
+  const picks = legs.map(leg => ({
+    sport: String(leg?.sport || ""), eventId: String(leg?.eventId || "").slice(0, 100), player: cleanText(leg?.player, 120).trim(),
+    market: String(leg?.market || ""), side: String(leg?.side || "").toLowerCase(), line: Number(leg?.line)
+  }));
+  if (picks.some(pick => !pick.sport || !pick.market || !pick.eventId || !pick.player ||
+      !["over", "under"].includes(pick.side) || !Number.isFinite(pick.line) || pick.line <= 0 || pick.line > 2000)) {
+    throw httpError(400, "One of the picks can't be reviewed.");
+  }
+  const reviewable = pick => Boolean(bestParlayMarkets[pick.sport]?.includes(pick.market));
+  if (!picks.some(reviewable)) throw httpError(400, "The expert review doesn't cover these markets yet.");
+  const now = Date.now();
+  let mine = reviewLimits.get(userKey);
+  if (!mine || mine.reset < now) reviewLimits.set(userKey, mine = { count: 0, reset: now + 10 * 60_000 });
+  if (mine.count >= 20) throw httpError(429, "That's a lot of reviews in a few minutes. Please try again shortly.");
+  mine.count += 1;
+  for (const [key, entry] of reviewLimits) if (entry.reset < now) reviewLimits.delete(key);
+
+  const sports = [...new Set(picks.filter(reviewable).map(pick => pick.sport))];
+  const slates = new Map(await Promise.all(sports.map(async sport => [sport, {
+    events: await fetchOddsApi(`sports/${encodeURIComponent(sport)}/events`, {}).catch(() => null),
+    injured: await cached(`parlay-injuries:${sport}`, 10 * 60_000, () => fetchPlayerInjuries(sport)).then(injuredPlayers, () => new Set())
+  }])));
+  let failed = 0;
+  const results = await Promise.all(picks.map(async pick => {
+    const echo = { sport: pick.sport, eventId: pick.eventId, player: pick.player, market: pick.market };
+    const unavailable = text => ({ ...echo, status: "unavailable", side: pick.side, line: pick.line, target: Math.floor(pick.line) + 1,
+      notes: [{ tone: "warn", text }] });
+    if (!reviewable(pick)) return unavailable("The expert review doesn't cover this market yet");
+    const slate = slates.get(pick.sport);
+    if (!Array.isArray(slate.events)) {
+      failed += 1;
+      return unavailable("The game list couldn't be loaded");
+    }
+    const event = slate.events.find(item => String(item?.id) === pick.eventId);
+    if (!event) return unavailable("This game is no longer listed at the sportsbooks");
+    try {
+      const started = Date.parse(event.commence_time) <= now;
+      const [odds, game] = await Promise.all([
+        parlayEventOdds(pick.sport, event, book, true, now, "live-performance"),
+        started ? cached(`parlay-live:${pick.sport}:${event.id}`, 30_000, () => parlayLiveGame(pick.sport, event)).catch(() => null) : null
+      ]);
+      return { ...echo, ...reviewParlayLeg({ ...pick, book, odds, game, start: event.commence_time, injured: slate.injured, now }) };
+    } catch (error) {
+      console.error("Parlay review failed:", error.message);
+      failed += 1;
+      return unavailable("Sportsbook prices for this game couldn't be loaded");
+    }
+  }));
+  if (failed === picks.filter(reviewable).length) throw httpError(503, "Sportsbook prices are unavailable right now. Please try again shortly.");
+  return { reviewedAt: new Date(now).toISOString(), book, legs: results };
+}
+
 async function bestParlayFor(sport, book, premium, options = {}) {
   const smart = options.smart === true;
   const gameFilter = options.gameFilter || "";
@@ -1347,7 +1413,7 @@ const server = createServer(async (request, response) => {
 
   const requestPath = (request.url || "").split("?")[0];
   if (request.method !== "GET") {
-    const postRoutes = ["/api/auth/signup", "/api/auth/login", "/api/auth/logout", "/api/auth/firebase", "/api/send-parlay-email", "/api/subscription/subscribe", "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/feedback", "/api/client-error", "/api/account/delete"];
+    const postRoutes = ["/api/auth/signup", "/api/auth/login", "/api/auth/logout", "/api/auth/firebase", "/api/send-parlay-email", "/api/subscription/subscribe", "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/feedback", "/api/client-error", "/api/account/delete", "/api/parlay-review"];
     const allowed = (request.method === "POST" && postRoutes.includes(requestPath)) ||
       (request.method === "PUT" && requestPath === "/api/user-data");
     if (!allowed) {
@@ -1399,6 +1465,7 @@ const server = createServer(async (request, response) => {
         await deleteAccount(userKey, response);
         return await sendJson(response, 200, { ok: true });
       }
+      if (requestPath === "/api/parlay-review") return await sendJson(response, 200, await reviewParlay(request, userKey, address));
       return await handleSendEmail(request, response);
     } catch (caught) {
       return sendJson(response, caught.status || 500, { error: caught.message || "Request failed." });
