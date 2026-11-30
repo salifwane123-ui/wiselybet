@@ -1323,6 +1323,9 @@
     .tracker-book-note.tracker-review-note { color: #c9ef5b; }
     .tracker-book-note.tracker-review-note.is-warn { color: #ffb0b0; }
     .tracker-book-open.is-reviewing { cursor: progress; }
+    .tracker-parlay-btn.tracker-review-btn { background: rgba(201,239,91,.1); font-weight: 800; }
+    .tracker-parlay-btn.tracker-review-btn:disabled { cursor: not-allowed; }
+    .tracker-parlay-btn.tracker-review-btn.is-reviewing { cursor: progress; }
     @keyframes review-shimmer { to { transform: translateX(100%); } }
     @keyframes review-spin { to { transform: rotate(360deg); } }
     @keyframes review-dots { to { width: 1.2em; } }
@@ -1792,6 +1795,7 @@
     html[data-theme="light"] .tracker-parlay-title { color: #3d6208; }
     html[data-theme="light"] .tracker-parlay-btn { border-color: rgba(61,98,8,.4); color: #3d6208; }
     html[data-theme="light"] .tracker-parlay-btn:hover:not(:disabled) { background: #eaf3d8; }
+    html[data-theme="light"] .tracker-parlay-btn.tracker-review-btn:not(:hover) { background: #f2f8e6; }
     html[data-theme="light"] .tracker-parlay-badge { background: #dcebb8; color: #34540a; }
     html[data-theme="light"] .tracker-parlay.tone-hype .tracker-parlay-badge { background: #bfe8cf; color: #1f7a42; }
     html[data-theme="light"] .tracker-parlay.tone-bad .tracker-parlay-badge { background: #f6caca; color: #b92b2b; }
@@ -8418,7 +8422,7 @@
       }
       return changed;
     }
-    function setParlaySportsbook(parlay, book) {
+    function setParlaySportsbook(parlay, book, render = true) {
       delete parlay.sportsbookSelectionReset;
       delete parlay.bookInfoDismissed;
       suggestionSeenAt.delete(`parlay:${parlay.id}|selection`);
@@ -8429,7 +8433,7 @@
       restoreRequestedTargets(trackers.filter(item => item.parlay === parlay.id && !suggestionsSettled(item)));
       saveTrackers();
       saveParlays();
-      renderTrackers();
+      if (render) renderTrackers();
     }
     // Matches each leg to the chosen book's posted line for that player and moves the target to the closest line it offers.
     async function resolveParlayBook(parlay, legs, signature) {
@@ -8615,6 +8619,7 @@
     // production, pace, lineup chemistry, teammates out) and the book's current main and alternate lines, then moves
     // the target to the line most likely to hit at a fair price (reviewParlayLeg in best-parlay.mjs). The parlay's
     // sportsbook links stay off until it's done, so the bet uses the reviewed lines. It's automated, not a person.
+    // The Expert review button runs the same review on any tracked parlay, including one built by hand.
     const parlayReviewMinMs = 4500;
     const parlayReviewTimeoutMs = 25_000;
     const parlayReviewStaleMs = 10 * 60_000;
@@ -8666,9 +8671,54 @@
         .slice(0, parlayReviewMaxLegs);
       if (!parlay.sportsbook || !legs.length) return false;
       parlay.review = { status: "running", startedAt: Date.now(), book: parlay.sportsbook, from: Object.fromEntries(legs.map(item => [item.key, item.target])) };
+      // The sportsbook's 60-second selection countdown starts over once the review is done, so its button is there to use.
+      suggestionSeenAt.delete(`parlay:${parlay.id}|selection`);
       saveParlays();
       void runParlayReview(parlay.id);
       return true;
+    }
+    // Picks the review can still help: games not over yet, in a market the sportsbooks price.
+    function parlayReviewablePicks(legs) {
+      return legs.filter(item => !item.demo && trackerMarket(item) && trackerSnapshots.get(item.key)?.state !== "post");
+    }
+    // The Expert review button: reviews the parlay's open picks at its sportsbook. Once the 60-second selection reset has
+    // cleared the picker, it uses the sportsbook the parlay last had, then the Best parlay sportsbook.
+    function requestParlayReview(parlay) {
+      if (parlayReviewRunning(parlay)) return false;
+      if (!window.wiselyPremium) {
+        window.location.assign(window.wiselyUser ? "/subscribe" : "/login#signup");
+        return false;
+      }
+      const book = [parlay.sportsbook, settings.parlayBook].find(key => sportsbookTitles.has(key));
+      if (!book) {
+        showActionToast(`Choose a sportsbook for ${parlay.name} first. The expert review checks that sportsbook's lines.`, "kind-removed");
+        return false;
+      }
+      if (parlay.sportsbook !== book || parlay.sportsbookSelectionReset) setParlaySportsbook(parlay, book, false);
+      const keys = parlayReviewablePicks(trackers.filter(item => item.parlay === parlay.id)).map(item => item.key);
+      const started = keys.length > 0 && startParlayReview(parlay, keys);
+      if (!started) showActionToast(`${parlay.name} has no picks left for the expert review to check.`, "kind-removed");
+      renderTrackers();
+      return started;
+    }
+    function createParlayReviewButton(parlay, legs, picker = null) {
+      const running = parlayReviewRunning(parlay);
+      const open = parlayReviewablePicks(legs);
+      const again = parlay.review?.status === "done";
+      const button = element("button", `tracker-parlay-btn tracker-review-btn${running ? " is-reviewing" : ""}`,
+        running ? "Reviewing…" : again ? "Review again" : "Expert review");
+      button.type = "button";
+      button.disabled = running || !open.length;
+      button.title = running
+        ? "The expert review is running"
+        : open.length
+          ? "Re-checks each pick against its game and the sportsbook's lines, and moves targets to lines more likely to hit. Automated, not a guarantee."
+          : legs.length ? "Nothing left to review: these games are over or their stats aren't priced at sportsbooks" : "Add picks to review this parlay";
+      button.setAttribute("aria-label", running ? `Expert review running for ${parlay.name}` : again ? `Review ${parlay.name} again` : `Expert review for ${parlay.name}`);
+      button.addEventListener("click", () => {
+        if (!requestParlayReview(parlay) && !parlay.sportsbook) picker?.focus?.();
+      });
+      return button;
     }
     function runParlayReview(parlayId) {
       if (!parlayReviewRuns.has(parlayId)) {
@@ -8807,10 +8857,8 @@
         box.append(element("p", "tracker-review-title", "Expert review didn't finish"), element("p", "", `${review.error} Your picks are unchanged.`));
         const retry = element("button", "tracker-parlay-btn", "Review again");
         retry.type = "button";
-        retry.disabled = !parlay.sportsbook || !legs.length;
-        retry.addEventListener("click", () => {
-          if (startParlayReview(parlay)) renderTrackers();
-        });
+        retry.disabled = !parlayReviewablePicks(legs).length;
+        retry.addEventListener("click", () => requestParlayReview(parlay));
         box.append(retry);
         return box;
       }
@@ -12011,7 +12059,7 @@
         appendTrackerWindowLiveBadge(head, legs);
         const tools = element("div", "tracker-window-tools");
         const bookTools = createParlayBookTools(parlay, legs);
-        tools.append(...bookTools.controls, rename, del);
+        tools.append(...bookTools.controls, createParlayReviewButton(parlay, legs, bookTools.controls[0]), rename, del);
         group.append(head, tools);
         const reviewSummary = createParlayReviewSummary(parlay, legs);
         if (reviewSummary) group.append(reviewSummary);
