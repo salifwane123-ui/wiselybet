@@ -3,6 +3,7 @@
 // Pure functions only; server.mjs fetches and caches provider data.
 
 import soccerSupport from "./soccer.js";
+import { analyzeWorkloadCompetition } from "./workload-competition.mjs";
 const minute = 60_000;
 const hour = 60 * minute;
 
@@ -990,6 +991,97 @@ const round4 = value => Math.round(value * 10_000) / 10_000;
 
 export const contextParlaySport = sport => sport === "basketball_nba" || sport === "americanfootball_nfl";
 
+// Exact event/player keys prevent a same-name player in another event from inheriting evidence.
+export const competitionEvidenceKey = (sport, eventId, player) => JSON.stringify([sport, String(eventId), player]);
+
+const competitionUnavailable = () => ({ status: "unavailable", text: "Recent workload competition evidence is unavailable." });
+const exactName = value => typeof value === "string" ? value.trim().toLowerCase().replace(/\s+/g, " ") : "";
+const evidenceId = value => (typeof value === "string" || typeof value === "number") && String(value).trim()
+  ? String(value).trim() : "";
+
+// Optional competitionByPlayer Map, keyed by competitionEvidenceKey(sport, event.id, player):
+// { status: "risk", athleteId, teamId, scheduleComplete: true,
+//   currentGame: { eventId, verifiedAt, teams: [{ id, name, players:
+//     [{ id, name, position, available: true }] }] },
+//   games: [{ date, teams: [{ id, name, players: [{ id, name, position,
+//     stats: [{ label, value }] }] }] }] }.
+// The provider must independently match ESPN identities to this odds event, verify current
+// availability, and attest that the completed team schedule is complete. verifiedAt must
+// be within 30 minutes; the event must be within 3 hours ahead/6 hours behind now. Same-day
+// history is not used. Recompute the six-game trend; a bare risk label is never evidence.
+// Only NBA/WNBA points, NHL points, RB rushing yards and WR/TE receiving yards have an
+// appropriate workload/production pairing. This is observational, not a verified edge.
+export function competitionFor({ source, sport, event, player, market, now, injured }) {
+  const unavailable = competitionUnavailable();
+  if (!(source instanceof Map) || !event?.id || !player || scoreParlayMarkets.has(market)) return unavailable;
+  const supportedMarket = (["basketball_nba", "basketball_wnba"].includes(sport) && market === "player_points") ||
+    (sport === "icehockey_nhl" && market === "player_points") ||
+    (["americanfootball_nfl", "americanfootball_ncaaf"].includes(sport) &&
+      ["player_rush_yds", "player_reception_yds"].includes(market));
+  if (!supportedMarket || !Number.isFinite(now)) return unavailable;
+  const data = source.get(competitionEvidenceKey(sport, event.id, player));
+  const athleteId = evidenceId(data?.athleteId), teamId = evidenceId(data?.teamId);
+  const current = data?.currentGame, verifiedAt = Date.parse(current?.verifiedAt);
+  const start = Date.parse(event.commence_time);
+  if (data?.status !== "risk" || data?.scheduleComplete !== true || !athleteId || !teamId ||
+      !Array.isArray(data?.games) || !Number.isFinite(start) || !Number.isFinite(verifiedAt) ||
+      start - now > 3 * hour || now - start > 6 * hour ||
+      verifiedAt > now || now - verifiedAt > 30 * minute || String(current?.eventId || "") !== String(event.id) ||
+      !Array.isArray(current?.teams) || !exactName(player) ||
+      !exactName(event.home_team) || !exactName(event.away_team) ||
+      exactName(event.home_team) === exactName(event.away_team)) return unavailable;
+  const teams = current.teams.filter(team => evidenceId(team?.id) === teamId);
+  if (teams.length !== 1 || !Array.isArray(teams[0].players) ||
+      ![exactName(event.home_team), exactName(event.away_team)].includes(exactName(teams[0].name))) return unavailable;
+  const currentPlayers = current.teams.flatMap(team => Array.isArray(team?.players) ? team.players : []);
+  const athletes = currentPlayers.filter(item => evidenceId(item?.id) === athleteId);
+  const athlete = athletes[0];
+  if (athletes.length !== 1 || !teams[0].players?.includes(athlete) || athlete.available !== true ||
+      exactName(athlete.name) !== exactName(player) ||
+      currentPlayers.filter(item => exactName(item?.name) === exactName(player)).length !== 1 ||
+      injured?.has(normalizePlayerName(player))) return unavailable;
+  const asOf = new Date(Math.min(now, start) - 24 * hour).toISOString().slice(0, 10);
+  for (const game of data.games) {
+    if (!Array.isArray(game?.teams) || typeof game?.date !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(game.date) || !Number.isFinite(Date.parse(game.date))) return unavailable;
+    const teamIds = game.teams.map(team => evidenceId(team?.id));
+    if (teamIds.some(id => !id) || new Set(teamIds).size !== teamIds.length) return unavailable;
+    const day = game.date.slice(0, 10);
+    const parsed = Date.parse(`${day}T00:00:00Z`);
+    if (!Number.isFinite(parsed) || new Date(parsed).toISOString().slice(0, 10) !== day ||
+        (teamIds.includes(teamId) && day > asOf)) return unavailable;
+  }
+  const analysis = analyzeWorkloadCompetition({ sport, athleteId, games: data.games, asOf });
+  for (const comparison of analysis.comparisons) {
+    if (comparison.teamId !== teamId || comparison.recentTrend?.status !== "warning" ||
+        String(athlete.position || "").trim().toUpperCase() !== comparison.position) continue;
+    if (sport.startsWith("americanfootball") &&
+        ((market === "player_rush_yds" && comparison.position !== "RB") ||
+         (market === "player_reception_yds" && !["WR", "TE"].includes(comparison.position)))) continue;
+    const teammates = currentPlayers.filter(item => evidenceId(item?.id) === comparison.teammateId);
+    const teammate = teammates[0];
+    if (teammates.length !== 1 || !teams[0].players?.includes(teammate) || teammate.available !== true ||
+        String(teammate.position || "").trim().toUpperCase() !== comparison.position ||
+        !exactName(teammate.name) || currentPlayers.filter(item => exactName(item?.name) === exactName(teammate.name)).length !== 1 ||
+        injured?.has(normalizePlayerName(teammate.name))) continue;
+    const samples = [...comparison.recentTrend.previous.samples, ...comparison.recentTrend.recent.samples];
+    const identitiesMatch = samples.every(sample => {
+      const entries = data.games.filter(game => typeof game?.date === "string" && game.date.slice(0, 10) === sample.date)
+        .flatMap(game => Array.isArray(game.teams) ? game.teams : [])
+        .filter(team => evidenceId(team?.id) === teamId);
+      if (entries.length !== 1 || !Array.isArray(entries[0].players)) return false;
+      const historicalAthlete = entries[0].players.filter(item => evidenceId(item?.id) === athleteId);
+      const historicalTeammate = entries[0].players.filter(item => evidenceId(item?.id) === comparison.teammateId);
+      return historicalAthlete.length === 1 && historicalTeammate.length === 1 &&
+        exactName(historicalAthlete[0].name) === exactName(player) &&
+        exactName(historicalTeammate[0].name) === exactName(teammate.name);
+    });
+    if (!identitiesMatch) continue;
+    return { status: "risk", text: `Recent comparable games show ${teammate.name}'s workload and production rising while this player's workload fell. Association only; cause and betting impact are unknown.` };
+  }
+  return unavailable;
+}
+
 // Break ties between a player's lines by projected distance from the target, never price or feed order.
 const contextCushion = leg => Math.abs(leg.read.projected / leg.line - 1);
 const byContextLine = (a, b) => b.score - a.score || contextCushion(b) - contextCushion(a) ||
@@ -1023,7 +1115,7 @@ function offeredLeg(event, target, marketLinkMarket, player, market, main, side)
 export function buildBestParlay({
   events = [], oddsByEvent = new Map(), book, markets = [], injured = new Set(), maxLegs = parlayRules.maxLegs,
   alternateLegs = parlayRules.alternateLegs, sport = "", liveGames = null, includeScore = false, sideFilter = "all", rankBy = "strength",
-  smart = false, now = Date.now()
+  smart = false, now = Date.now(), competitionByPlayer = null
 }) {
   const games = [];
   const contextOnly = contextParlaySport(sport) && rankBy === "live-performance";
@@ -1035,6 +1127,7 @@ export function buildBestParlay({
   const liveChecked = new Set();
   const livePassed = new Set();
   const liveReasons = new Map();
+  const competitionCache = new Map();
   const sides = sideFilter === "over" || sideFilter === "under" ? [sideFilter] : ["over", "under"];
   let bookGames = 0;
   let pricesAt = Infinity;
@@ -1083,6 +1176,10 @@ export function buildBestParlay({
         }
       }
       for (const [key, { player, lines }] of playerLinesAcrossMarkets(freshTargetMarkets, gameSubject)) {
+        const competitionKey = JSON.stringify([sport, event.id, player, market]);
+        if (competitionByPlayer && !competitionCache.has(competitionKey)) competitionCache.set(competitionKey,
+          competitionFor({ source: competitionByPlayer, sport, event, player, market, now, injured }));
+        const competitionRisk = competitionCache.get(competitionKey)?.status === "risk";
         const selectedLines = liveOnly || pregame
           ? [...lines].filter(([, pair]) => contextOnly || pregame || (pair.over && pair.under)).map(([point, pair]) => ({ point, ...pair }))
           : [mainLine(lines, sideFilter, rankBy)];
@@ -1097,6 +1194,7 @@ export function buildBestParlay({
           }
           if (contextOnly) {
             for (const side of sides) {
+              if (side === "over" && competitionRisk) continue;
               if (!main[side] || !Number.isFinite(main[side].price)) continue;
               liveChecked.add(key);
               const signal = liveRead({ sport, market, line: main.point, player, game: liveGame, side, performance: true });
@@ -1127,6 +1225,7 @@ export function buildBestParlay({
             lineBooks = chances.length;
           }
           for (const side of sides) {
+            if (side === "over" && competitionRisk) continue;
             const outcome = main[side];
             if (!outcome) continue;
             const support = pregame && !smart ? percentageFor(percentages, main.point, side) : null;
@@ -1533,12 +1632,19 @@ const percentText = value => `${Math.round(value * 100)}%`;
 // Reviews one tracked pick against the book's current lines. Returns the line to take at the book (the same one
 // when nothing is clearly safer) with the estimated chance, and notes on what the review weighed.
 // status: updated | kept | won | lost | out | final | unavailable.
-export function reviewParlayLeg({ sport, market, player, side, line, book, odds, game = null, start = "", injured = new Set(), now = Date.now() }) {
+export function reviewParlayLeg({ sport, market, player, side, line, book, odds, game = null, start = "", injured = new Set(),
+  now = Date.now(), event = null, eventId = "", competitionByPlayer = null }) {
   const sideName = side === "under" ? "Under" : "Over";
+  const competition = competitionByPlayer
+    ? eventId && String(event?.id) === String(eventId) && Date.parse(start) === Date.parse(event?.commence_time)
+      ? competitionFor({ source: competitionByPlayer, sport, event, player, market, now, injured })
+      : competitionUnavailable() : null;
   const base = { side, line, target: Math.floor(line) + 1, price: null, link: "", alternate: false,
     from: { line, estimate: null }, estimate: null, projected: null, current: null };
   const finish = (status, extra = {}) => {
     const result = { ...base, ...extra, status };
+    if (competition) result.competition = ["won", "lost", "out", "final", "unavailable"].includes(status)
+      ? competitionUnavailable() : competition;
     result.target = Math.floor(result.line) + 1;
     result.notes = (extra.notes || []).slice(0, reviewRules.maxNotes);
     return result;
@@ -1634,10 +1740,14 @@ export function reviewParlayLeg({ sport, market, player, side, line, book, odds,
   }
   const own = candidates.find(candidate => Math.abs(candidate.point - line) < 1e-9) || null;
   let pick = own;
-  if (!own || own.estimate < reviewRules.safeChance) {
-    const safe = candidates.filter(candidate => candidate.estimate >= reviewRules.safeChance)
+  const riskOver = side === "over" && competition?.status === "risk";
+  if (!own || own.estimate < reviewRules.safeChance || riskOver) {
+    const choices = riskOver && own?.estimate >= reviewRules.safeChance
+      ? candidates.filter(candidate => candidate.point < line && candidate.estimate >= own.estimate + reviewRules.minGain)
+      : candidates;
+    const safe = choices.filter(candidate => candidate.estimate >= reviewRules.safeChance)
       .sort((a, b) => b.price - a.price || b.estimate - a.estimate)[0];
-    const strongest = [...candidates].sort((a, b) => b.estimate - a.estimate || b.price - a.price)[0];
+    const strongest = [...choices].sort((a, b) => b.estimate - a.estimate || b.price - a.price)[0];
     if (safe) pick = safe;
     else if (strongest && (!own || strongest.estimate >= own.estimate + reviewRules.minGain)) pick = strongest;
   }

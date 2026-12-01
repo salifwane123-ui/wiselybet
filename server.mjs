@@ -5,9 +5,10 @@ import { fileURLToPath } from "node:url";
 import { deleteAccount, displayName, firebaseEnabled, firebaseSignIn, firebaseWebConfig, getSessionUser, getSubscription, getUserData, logIn, logOut, parlayAlertDataKey, parlayAlertTicketsKey, pushDataKey, queueEmail, reportActive, signUp, subscribe, updateUserData } from "./auth.mjs";
 import { randomBytes } from "node:crypto";
 import { addSubscription, removeSubscription, sendTest, startPushChecker, vapidPublicKey, pushEnabled } from "./push.mjs";
-import { bestParlayMarkets, buildBestParlay, combineBestParlays, contextParlaySport, injuredPlayers, nbaRotationEvents, nflGameContext, parlayBooks, parlayRules, propsTtlMs, reviewParlayLeg, selectSlate, smartTicket } from "./best-parlay.mjs";
+import { bestParlayMarkets, buildBestParlay, combineBestParlays, competitionFor, contextParlaySport, injuredPlayers, nbaRotationEvents, nflGameContext, parlayBooks, parlayRules, propsTtlMs, reviewParlayLeg, selectSlate, smartTicket } from "./best-parlay.mjs";
 import { createSportsDataIO, sportsDataIOApiKey } from "./sportsdataio.mjs";
 import { createFeedReader } from "./expert-feed.mjs";
+import { loadCompetitionEvidence } from "./competition-history.mjs";
 import soccerSupport from "./soccer.js";
 import playerSearch from "./player-search.js";
 import parlayAlerts from "./parlay-alerts.js";
@@ -763,7 +764,7 @@ async function buildParlayResponse(sport, book, premium, { maxGames = parlayRule
   const liveOnly = ["live-positive", "live-performance"].includes(rankBy);
   const contextOnly = rankBy === "live-performance" && contextParlaySport(sport);
   const skipPregame = contextOnly && gameFilter === "upcoming";
-  const injuriesTask = skipPregame ? null : cached(`parlay-injuries:${sport}`, 10 * 60_000, () => fetchPlayerInjuries(sport)).then(injuredPlayers, () => null);
+  const injuriesTask = skipPregame ? null : cached(`parlay-injuries:${sport}`, 10 * 60_000, () => fetchPlayerInjuries(sport)).catch(() => null);
   const now = Date.now();
   const events = skipPregame ? [] : await fetchOddsApi(`sports/${encodeURIComponent(sport)}/events`, {});
   // Suggestions can be limited to player props when the user turns game and team totals off.
@@ -792,7 +793,8 @@ async function buildParlayResponse(sport, book, premium, { maxGames = parlayRule
     else if (game?.state === "pre") waiting.add(event.id);
     else if (!game) unknown += 1;
   });
-  const injured = await injuriesTask;
+  const injuryReport = await injuriesTask;
+  const injured = injuryReport ? injuredPlayers(injuryReport) : null;
   const respond = (scope, slateEvents, result, live, mode = rankBy) => ({
     sport,
     book,
@@ -821,8 +823,17 @@ async function buildParlayResponse(sport, book, premium, { maxGames = parlayRule
   const liveEvents = started.filter(event => liveGames.has(event.id));
   if (liveEvents.length && gameFilter !== "upcoming") {
     try {
+      const liveOdds = await price(liveEvents);
+      const competitionByPlayer = new Map();
+      await Promise.all(liveEvents.map(async event => {
+        const names = (liveGames.get(event.id)?.teams || []).flatMap(team => team.players || [])
+          .map(player => player.name).filter(Boolean).slice(0, 100);
+        if (!names.length) return;
+        const evidence = await reviewCompetitionEvidence(sport, event, names, injuryReport, now);
+        for (const [key, value] of evidence) competitionByPlayer.set(key, value);
+      }));
       liveResult = buildBestParlay({
-        events: liveEvents, oddsByEvent: await price(liveEvents), book, markets, injured: injured || new Set(), sport, liveGames,
+        events: liveEvents, oddsByEvent: liveOdds, book, markets, injured: injured || new Set(), sport, liveGames, competitionByPlayer,
         includeScore: includeScore || (!contextOnly && gameFilter === "both"), sideFilter, rankBy, smart
       });
     } catch (error) {
@@ -905,6 +916,37 @@ async function parlayLiveGame(sport, event) {
   return null;
 }
 
+let competitionRequests = 0;
+async function reviewCompetitionEvidence(sport, event, players, injuryReport, now) {
+  const updated = Date.parse(injuryReport?.sourceUpdatedAt);
+  if (!Number.isFinite(updated) || updated > now + 60_000 || now - updated > 30 * 60_000 || !espnScoreboardSports[sport]) return new Map();
+  if (competitionRequests >= 4) {
+    console.warn("Competition history unavailable: request limit reached.");
+    return new Map();
+  }
+  competitionRequests += 1;
+  const pending = loadCompetitionEvidence({
+    sport, league: espnScoreboardSports[sport], event, players, now,
+    fetchJson: (url, kind) => cached(`competition:${url}`,
+      kind === "live" ? 30_000 : 10 * 60_000,
+      () => requestEspnJson(new URL(url)))
+  }).catch(error => {
+    console.error("Competition history unavailable:", error.message);
+    return new Map();
+  }).finally(() => { competitionRequests -= 1; });
+  let timer;
+  try {
+    return await Promise.race([pending, new Promise(resolve => {
+      timer = setTimeout(() => {
+        console.warn("Competition history unavailable: request timed out.");
+        resolve(new Map());
+      }, 8_000);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Expert review of a tracked parlay (members only): each pick is re-read against the game, the box score and the
 // book's current lines, and moved to the line it is most likely to hit. Picks that can't be read come back
 // "unavailable" without failing the others.
@@ -937,10 +979,13 @@ async function reviewParlay(request, userKey, address) {
   for (const [key, entry] of reviewLimits) if (entry.reset < now) reviewLimits.delete(key);
 
   const sports = [...new Set(picks.filter(reviewable).map(pick => pick.sport))];
-  const slates = new Map(await Promise.all(sports.map(async sport => [sport, {
-    events: await fetchOddsApi(`sports/${encodeURIComponent(sport)}/events`, {}).catch(() => null),
-    injured: await cached(`parlay-injuries:${sport}`, 10 * 60_000, () => fetchPlayerInjuries(sport)).then(injuredPlayers, () => new Set())
-  }])));
+  const slates = new Map(await Promise.all(sports.map(async sport => {
+    const [events, injuryReport] = await Promise.all([
+      fetchOddsApi(`sports/${encodeURIComponent(sport)}/events`, {}).catch(() => null),
+      cached(`parlay-injuries:${sport}`, 10 * 60_000, () => fetchPlayerInjuries(sport)).catch(() => null)
+    ]);
+    return [sport, { events, injuryReport, injured: injuryReport ? injuredPlayers(injuryReport) : new Set() }];
+  })));
   let failed = 0;
   const results = await Promise.all(picks.map(async pick => {
     const echo = { sport: pick.sport, eventId: pick.eventId, player: pick.player, market: pick.market };
@@ -960,7 +1005,10 @@ async function reviewParlay(request, userKey, address) {
         parlayEventOdds(pick.sport, event, book, true, now, "live-performance"),
         started ? cached(`parlay-live:${pick.sport}:${event.id}`, 30_000, () => parlayLiveGame(pick.sport, event)).catch(() => null) : null
       ]);
-      return { ...echo, ...reviewParlayLeg({ ...pick, book, odds, game, start: event.commence_time, injured: slate.injured, now }) };
+      const competitionByPlayer = game?.state === "in"
+        ? await reviewCompetitionEvidence(pick.sport, event, [pick.player], slate.injuryReport, now) : new Map();
+      return { ...echo, ...reviewParlayLeg({ ...pick, book, odds, game, event, competitionByPlayer,
+        start: event.commence_time, injured: slate.injured, now }) };
     } catch (error) {
       console.error("Parlay review failed:", error.message);
       failed += 1;
@@ -1547,7 +1595,7 @@ const server = createServer(async (request, response) => {
       return;
     }
     // Guests may open the main page and the live scores; the odds and everything else need an account.
-    const guestAllowed = ["/", "/index.html", "/api/live-scores", "/api/matchup-insight", "/api/live-game", "/api/preview", "/api/preview-props", "/api/sports", "/api/events", "/api/player-props", "/api/player-injuries", "/api/players", "/api/best-parlay", "/api/news", "/game"].includes(url.pathname) ||
+    const guestAllowed = ["/", "/index.html", "/api/live-scores", "/api/matchup-insight", "/api/live-game", "/api/preview", "/api/preview-props", "/api/sports", "/api/events", "/api/player-props", "/api/player-injuries", "/api/players", "/api/best-parlay", "/api/competition", "/api/news", "/game"].includes(url.pathname) ||
       /^\/sounds\/[\w-]+\.(mp3|wav|ogg|m4a)$/i.test(url.pathname);
     if (!userKey && !guestAllowed) {
       if (url.pathname.startsWith("/api/")) return await sendJson(response, 401, { error: "Sign in to see the odds." });
@@ -1696,6 +1744,35 @@ const server = createServer(async (request, response) => {
       const result = await bestParlayFor(sport, book, premium, { sideFilter, rankBy: "live-performance", gameFilter, smart, totals });
       await sendJson(response, 200, smart ? smartTicket(result) : result);
       return;
+    }
+
+    if (url.pathname === "/api/competition") {
+      const sport = url.searchParams.get("sport") || "";
+      const eventId = url.searchParams.get("eventId") || "";
+      const market = url.searchParams.get("market") || "";
+      if (!Object.hasOwn(playerPropMarkets, sport) || !playerPropMarkets[sport].has(market) ||
+          !eventId || eventId.length > 100 || !/^[a-z0-9-]+$/i.test(eventId)) {
+        return sendJson(response, 400, { error: "Provide a supported sport, event and market." });
+      }
+      const now = Date.now();
+      const events = await fetchOddsApi(`sports/${encodeURIComponent(sport)}/events`, {});
+      const event = events.find(item => String(item.id) === eventId);
+      if (!event) return sendJson(response, 404, { error: "Game not found." });
+      if (Date.parse(event.commence_time) > now) return sendJson(response, 200, { warnings: [] });
+      const [game, report] = await Promise.all([
+        cached(`parlay-live:${sport}:${event.id}`, 30_000, () => parlayLiveGame(sport, event)).catch(() => null),
+        cached(`parlay-injuries:${sport}`, 10 * 60_000, () => fetchPlayerInjuries(sport)).catch(() => null)
+      ]);
+      if (game?.state !== "in") return sendJson(response, 200, { warnings: [] });
+      const players = [...new Set((game.teams || []).flatMap(team => team.players || [])
+        .map(player => player.name).filter(Boolean))].slice(0, 100);
+      const source = await reviewCompetitionEvidence(sport, event, players, report, now);
+      const injured = report ? injuredPlayers(report) : new Set();
+      const warnings = players.flatMap(player => {
+        const assessment = competitionFor({ source, sport, event, player, market, now, injured });
+        return assessment.status === "risk" ? [{ player, text: assessment.text }] : [];
+      });
+      return sendJson(response, 200, { warnings });
     }
 
     if (url.pathname === "/api/player-props") {

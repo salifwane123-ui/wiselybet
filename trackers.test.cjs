@@ -1407,7 +1407,10 @@ test("the expert review moves the new picks to likelier targets, then turns the 
   await c.runParlayReview("p1");
   assert.deepEqual([scorer.target, scorer.requestedTarget, scorer.bookLine], [24, undefined, undefined]);
   assert.deepEqual(plain(scorer.odds), { book: "draftkings", target: 24, price: 1.45 });
-  assert.deepEqual(plain(scorer.review), { parlay: "p1", status: "updated", from: 26, to: 24, fromEstimate: 0.62, estimate: 0.79,
+  const { competition, competitionRun, ...scorerReview } = scorer.review;
+  assert.deepEqual(plain(competition), { status: "unavailable", text: "Competition information is unavailable." });
+  assert.equal(competitionRun, parlay.review.competitionRun);
+  assert.deepEqual(plain(scorerReview), { parlay: "p1", status: "updated", from: 26, to: 24, fromEstimate: 0.62, estimate: 0.79,
     link: "https://sportsbook.draftkings.com/slip/24", notes: [
       { tone: "good", text: "Moved to Over 23.5: about 79% to hit" }, { tone: "good", text: "Close game: starters stay on the floor" },
       { tone: "neutral", text: "x".repeat(200) }] });
@@ -1415,7 +1418,10 @@ test("the expert review moves the new picks to likelier targets, then turns the 
   assert.deepEqual(plain(rebounder.odds), { book: "draftkings", target: 9, price: 1.8 });
   assert.equal(earlier.review, undefined, "picks already in the parlay are left alone");
   assert.deepEqual(forgotten, ["k1"]);
-  assert.deepEqual(plain(parlay.review), { status: "done", at: now, book: "draftkings", changed: 1, out: 0, unread: 0, reviewed: 2 });
+  const { competitionRun: run, competitionStartedAt, ...parlayReview } = parlay.review;
+  assert.equal(run, competitionRun);
+  assert.equal(competitionStartedAt, now - 5000);
+  assert.deepEqual(plain(parlayReview), { status: "done", at: now, book: "draftkings", changed: 1, out: 0, unread: 0, reviewed: 2 });
   assert.equal(c.parlayReviewRunning(parlay), false);
   assert.deepEqual(toasts, [["Expert review done for Best parlay · DraftKings: 1 target updated. DraftKings is ready.", "kind-tracked"]]);
 
@@ -1423,9 +1429,10 @@ test("the expert review moves the new picks to likelier targets, then turns the 
   assert.equal(summary.children[1].textContent, "✓ Expert review done · 1 target updated");
   const [movedRow, keptRow] = summary.children[2].children;
   assert.equal(movedRow.children[0].children[0].textContent, "↻ Jalen Brunson PTS: 26+ → 24+ · about 79%, up from 62%");
-  assert.deepEqual(movedRow.children[1].children.map(item => item.textContent), ["Close game: starters stay on the floor", "x".repeat(200)]);
+  assert.deepEqual(movedRow.children[1].children.map(item => item.textContent),
+    ["Close game: starters stay on the floor", "x".repeat(200), "Workload competition — unavailable: Competition information is unavailable."]);
   assert.equal(keptRow.children[0].children[0].textContent, "✓ Jayson Tatum Under 8.5 REB: kept · about 81%");
-  assert.equal(keptRow.children.length, 1, "the decision isn't repeated as a reason");
+  assert.equal(keptRow.children[1].children[0].textContent, "Workload competition — unavailable: Competition information is unavailable.");
   assert.equal(c.parlayReviewNote(scorer).textContent, "Expert review: 26+ → 24+ · about 79% to hit, up from 62%");
   assert.equal(c.parlayReviewNote(rebounder), null);
 
@@ -1477,6 +1484,148 @@ test("the expert review moves the new picks to likelier targets, then turns the 
   await c.runParlayReview("p1");
   assert.deepEqual(posts, []);
   assert.deepEqual([parlay.review.status, parlay.review.error], ["failed", "The review was interrupted."]);
+});
+
+function competitionReviewHarness() {
+  let now = Date.parse("2025-01-15T01:00:00Z");
+  class Clock extends Date { static now() { return now; } }
+  const node = (tag, className = "", text = "") => ({
+    tag, className, textContent: text, children: [], attributes: {}, listeners: {},
+    append(...children) { this.children.push(...children); },
+    setAttribute(name, value) { this.attributes[name] = String(value); },
+    addEventListener(type, listener) { this.listeners[type] = listener; }
+  });
+  const parlay = { id: "p", name: "Test parlay", sportsbook: "draftkings" };
+  const leg = { key: "k", name: "Player", parlay: "p", eventId: "e", stat: "PTS",
+    target: 20, odds: { book: "draftkings", target: 20, price: 2 } };
+  const removed = [];
+  const c = {
+    Date: Clock, parlays: [parlay], trackers: [leg], trackerStats: context.trackerStats,
+    element: node, trackerSnapshots: new Map(),
+    pickGoal: tracker => `${tracker.target}+`,
+    countText: (count, one) => `${count} ${one}${count === 1 ? "" : "s"}`,
+    sportsbookTitle: context.sportsbookTitle, safeLink: () => "", forgetSuggestions: noop,
+    saveTrackers: noop, saveParlays: noop, renderTrackers: noop, showActionToast: noop,
+    removeTracker: key => { removed.push(key); c.trackers = c.trackers.filter(item => item.key !== key); }
+  };
+  runInNewContext(slice("    // Expert review: right after a suggested parlay", "    function createParlayBookTools("), c);
+  const start = () => {
+    parlay.review = { status: "running", startedAt: now, book: parlay.sportsbook, from: { k: leg.target } };
+    return now;
+  };
+  const finish = (started, competition, overrides = {}) => c.finishParlayReview("p", started, ["k"], {
+    legs: [{ eventId: "e", status: "kept", target: 20, notes: [], competition, ...overrides }]
+  }, "");
+  const row = () => c.createParlayReviewSummary(parlay, c.trackers).children[2].children[0];
+  return { c, parlay, leg, removed, start, finish, row, advance: ms => { now += ms; } };
+}
+
+test("competition risk adds a warning and a user-controlled Remove without changing the pick", () => {
+  const h = competitionReviewHarness();
+  const started = h.start();
+  h.finish(started, { status: "risk", text: "Teammate workload rose recently." });
+  assert.equal(h.leg.target, 20);
+  assert.deepEqual(h.leg.odds, { book: "draftkings", target: 20, price: 2 });
+  assert.deepEqual(h.removed, []);
+  const item = h.row();
+  assert.equal(item.children[1].children[0].textContent, "⚠ Workload competition: Teammate workload rose recently.");
+  assert.equal(item.children[1].children[0].className, "is-warn");
+  const remove = item.children[0].children[1];
+  assert.equal(remove.textContent, "Remove");
+  assert.equal(remove.attributes["aria-label"], "Remove Player PTS from Test parlay");
+  remove.listeners.click();
+  assert.deepEqual(h.removed, ["k"]);
+  assert.equal(h.c.trackers.length, 0);
+});
+
+test("competition text is rendered as text and does not duplicate an existing Remove button", () => {
+  const h = competitionReviewHarness();
+  h.finish(h.start(), { status: "risk", text: "<img src=x onerror=alert(1)>" }, { status: "out" });
+  const item = h.row();
+  assert.equal(item.children[0].children.length, 2);
+  assert.equal(item.children[1].children[0].textContent, "⚠ Workload competition: <img src=x onerror=alert(1)>");
+});
+
+test("clear is explicit; missing, blank, malformed and unknown competition is unavailable", () => {
+  for (const value of [undefined, null, {}, [], "clear", { status: "clear", text: "" },
+    { status: "clear", text: 10 }, { status: "maybe", text: "clear" }, { status: "risk", text: "  " }]) {
+    const h = competitionReviewHarness();
+    h.finish(h.start(), value);
+    const item = h.row();
+    assert.match(item.children[1].children[0].textContent, /competition — unavailable/i);
+    assert.doesNotMatch(item.children[1].children[0].textContent, /\bclear\b/i);
+    assert.equal(item.children[0].children.length, 1);
+    assert.equal(h.leg.review.competition.status, "unavailable");
+  }
+  for (const [status, text] of [["clear", "No observed shift."], ["unavailable", "Not enough data."]]) {
+    const h = competitionReviewHarness();
+    h.finish(h.start(), { status, text });
+    const item = h.row();
+    assert.equal(item.children[1].children[0].textContent, `Workload competition — ${status}: ${text}`);
+    assert.equal(item.children[0].children.length, 1);
+  }
+});
+
+test("stale, moved or replaced reviews cannot apply or reuse a competition warning", () => {
+  const risk = { status: "risk", text: "Observed shift." };
+  for (const mutation of ["changed", "moved", "removed", "event", "superseded"]) {
+    const h = competitionReviewHarness();
+    const started = h.start();
+    if (mutation === "changed") h.leg.target = 21;
+    if (mutation === "moved") h.leg.parlay = "other";
+    if (mutation === "removed") h.c.trackers = [];
+    if (mutation === "event") h.leg.eventId = "different";
+    if (mutation === "superseded") h.parlay.review.startedAt++;
+    h.finish(started, risk);
+    assert.equal(h.leg.review, undefined, mutation);
+    assert.equal(h.removed.length, 0, mutation);
+  }
+  const h = competitionReviewHarness();
+  h.finish(h.start(), risk);
+  const staleButton = h.row().children[0].children[1];
+  h.leg.target = 21;
+  staleButton.listeners.click();
+  assert.deepEqual(h.removed, []);
+  assert.match(h.row().children[1].children[0].textContent, /unavailable/i);
+  h.leg.target = 20;
+  h.advance(10 * 60_000);
+  assert.match(h.row().children[1].children[0].textContent, /unavailable/i);
+  staleButton.listeners.click();
+  assert.deepEqual(h.removed, []);
+
+  const dismissed = competitionReviewHarness();
+  dismissed.finish(dismissed.start(), risk);
+  const hiddenButton = dismissed.row().children[0].children[1];
+  dismissed.parlay.review.dismissed = true;
+  hiddenButton.listeners.click();
+  assert.deepEqual(dismissed.removed, []);
+
+  const partial = competitionReviewHarness();
+  partial.finish(partial.start(), risk);
+  const old = partial.leg.review;
+  const next = { ...partial.leg, key: "k2", name: "Other", review: undefined };
+  partial.c.trackers.push(next);
+  partial.parlay.review = { status: "running", startedAt: Date.parse("2025-01-15T01:00:00Z"), book: "draftkings", from: { k2: 20 } };
+  partial.c.finishParlayReview("p", partial.parlay.review.startedAt, ["k2"],
+    { legs: [{ eventId: "e", status: "kept", target: 20, competition: { status: "clear", text: "No shift." } }] }, "");
+  assert.equal(partial.leg.review, old);
+  assert.match(partial.row().children[1].children[0].textContent, /unavailable/i);
+  assert.match(partial.c.createParlayReviewSummary(partial.parlay, partial.c.trackers).children[2].children[1].children[1].children[0].textContent, /clear/i);
+});
+
+test("a sportsbook change or an overlong review cannot present competition as current", () => {
+  const risk = { status: "risk", text: "Observed shift." };
+  const changedBook = competitionReviewHarness();
+  const started = changedBook.start();
+  changedBook.parlay.sportsbook = "fanduel";
+  changedBook.finish(started, risk);
+  assert.match(changedBook.row().children[1].children[0].textContent, /unavailable/i);
+  assert.equal(changedBook.row().children[0].children.length, 1);
+  const slow = competitionReviewHarness();
+  const start = slow.start();
+  slow.advance(10 * 60_000 + 1);
+  slow.finish(start, risk);
+  assert.match(slow.row().children[1].children[0].textContent, /unavailable/i);
 });
 
 test("the Expert review button reviews a parlay built by hand at its sportsbook, the one it last had, or the Best parlay one", async () => {
