@@ -2,7 +2,15 @@ import { subscriptionDetails } from "./auth.mjs";
 
 const parlayKey = "courtside.parlays.v1";
 const trackerKey = "courtside.trackers.v1";
+const activityWindowMs = 5 * 60_000;
 const validId = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+
+function activityDetails(data, checkedAt) {
+  const lastActiveAt = typeof data.lastActiveAt === "string" ? data.lastActiveAt : "";
+  const timestamp = Date.parse(lastActiveAt);
+  if (!Number.isFinite(timestamp) || timestamp > checkedAt) return { status: "unknown", lastActiveAt: "", checkedAt };
+  return { status: checkedAt - timestamp < activityWindowMs ? "recent" : "not-recent", lastActiveAt, checkedAt };
+}
 
 function fail(status, message) {
   const error = new Error(message);
@@ -24,6 +32,7 @@ function parseArray(value, label) {
 
 export function createAdminService({ auth, db, invalidateAccountCaches, now = Date.now }) {
   const userRef = uid => db.collection("users").doc(uid);
+  const presenceRef = uid => db.collection("presence").doc(uid);
   const auditRef = () => db.collection("adminAudit").doc();
   const noticeCollection = uid => db.collection("adminNotifications").doc(uid).collection("messages");
   const audit = (actor, action, target, detail = {}) => ({ actor, action, target, at: now(), ...detail });
@@ -55,12 +64,28 @@ export function createAdminService({ auth, db, invalidateAccountCaches, now = Da
       if (error?.code === "auth/invalid-page-token") fail(400, "Invalid account page token.");
       throw error;
     }
+    const refs = result.users.flatMap(user => {
+      requireId(user.uid);
+      return [userRef(user.uid), presenceRef(user.uid)];
+    });
+    const snapshots = refs.length ? await db.getAll(...refs, {
+      fieldMask: ["plan", "planUntil", "trialStartedAt", "trialEndsAtOverride", "lastActiveAt"]
+    }) : [];
+    const checkedAt = now();
+    const records = new Map(snapshots.map(snapshot => [snapshot.ref.path, snapshot.exists ? snapshot.data() : {}]));
     await record(actor, "account.list", "", { count: result.users.length });
     return {
-      users: result.users.map(user => ({
-        uid: user.uid, email: user.email || "", disabled: user.disabled === true,
-        createdAt: user.metadata?.creationTime || "", lastSignInAt: user.metadata?.lastSignInTime || ""
-      })),
+      users: result.users.map(user => {
+        const accountData = records.get(userRef(user.uid).path);
+        const presence = records.get(presenceRef(user.uid).path);
+        if (!accountData || !presence) throw new Error("Customer directory data could not be read.");
+        return {
+          uid: user.uid, email: user.email || "", disabled: user.disabled === true,
+          createdAt: user.metadata?.creationTime || "", lastSignInAt: user.metadata?.lastSignInTime || "",
+          subscriptionStatus: subscriptionDetails(accountData, checkedAt).status,
+          activity: activityDetails(presence, checkedAt)
+        };
+      }),
       nextPageToken: result.pageToken || null
     };
   }
@@ -74,13 +99,15 @@ export function createAdminService({ auth, db, invalidateAccountCaches, now = Da
       throw error;
     }
     requireId(user.uid);
-    const data = await userData(user.uid);
+    const [data, presence] = await Promise.all([userData(user.uid), presenceRef(user.uid).get()]);
+    const checkedAt = now();
     await record(actor, "account.read", user.uid);
     return {
       uid: user.uid, email: user.email || "", disabled: user.disabled === true,
       createdAt: user.metadata?.creationTime || "", lastSignInAt: user.metadata?.lastSignInTime || "",
-      subscription: { ...subscriptionDetails(data, now()), trialStartedAt: data.trialStartedAt || 0,
-        trialEndsAtOverride: data.trialEndsAtOverride || 0 }
+      subscription: { ...subscriptionDetails(data, checkedAt), trialStartedAt: data.trialStartedAt || 0,
+        trialEndsAtOverride: data.trialEndsAtOverride || 0 },
+      activity: activityDetails(presence.exists ? presence.data() : {}, checkedAt)
     };
   }
   async function setDisabled(actor, uid, disabled) {

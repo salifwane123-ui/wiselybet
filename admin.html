@@ -97,6 +97,7 @@
           <div class="stack">
             <label>Filter loaded customers<input id="filter-users" type="search" autocomplete="off" placeholder="Email or account ID"></label>
             <p class="small">Filter searches loaded customers. Use exact lookup to find any account.</p>
+            <p class="small">Recent activity means an app request within five minutes when checked, including background requests. It does not confirm the customer is online. Refresh to update.</p>
             <form id="lookup-form" class="stack">
               <label>Exact email or Firebase UID<input id="query" required maxlength="254" autocomplete="off"></label>
               <button type="submit" class="secondary">Find account</button>
@@ -112,8 +113,8 @@
             <div class="content">
               <section class="panel profile" aria-labelledby="account-name">
                 <div class="panel-heading"><div><div class="eyebrow">Selected customer</div><h2 id="account-name" class="profile-name" tabindex="-1"></h2><p id="account-uid" class="profile-meta small"></p></div><span id="account-status" class="badge"></span></div>
-                <dl class="facts"><div><dt>Created</dt><dd id="account-created"></dd></div><div><dt>Last sign-in</dt><dd id="account-signin"></dd></div><div><dt>Subscription status</dt><dd id="account-subscription-status"></dd></div><div><dt>Plan</dt><dd id="account-plan"></dd></div><div><dt>Plan access until</dt><dd id="account-plan-until"></dd></div></dl>
-                <button id="account-toggle" class="secondary" type="button"></button>
+                <dl class="facts"><div><dt>Created</dt><dd id="account-created"></dd></div><div><dt>Last sign-in</dt><dd id="account-signin"></dd></div><div><dt>App activity</dt><dd id="account-activity"></dd></div><div><dt>Last app request</dt><dd id="account-last-active"></dd></div><div><dt>Subscription status</dt><dd id="account-subscription-status"></dd></div><div><dt>Plan</dt><dd id="account-plan"></dd></div><div><dt>Plan access until</dt><dd id="account-plan-until"></dd></div></dl>
+                <div class="inline"><button id="account-toggle" class="secondary" type="button"></button><button id="refresh-account" class="secondary" type="button">Refresh account status</button></div>
               </section>
               <div class="cards">
                 <section class="panel" aria-labelledby="parlays-heading">
@@ -167,6 +168,11 @@
       let account = null, parlays = [], users = [], nextPageToken = null, busy = false, focusAccount = false;
       const status = (message, error = false) => { $("status").textContent = message; $("status").setAttribute("role", error ? "alert" : "status"); };
       const date = value => value && !Number.isNaN(new Date(value).getTime()) ? new Date(value).toLocaleString() : "Not available";
+      const subscriptionLabel = value => ({ active: "Active plan", trial: "Trial", expired: "Expired", "not-started": "Not started" })[value] || "Not available";
+      const activityLabel = activity => {
+        const label = ({ recent: "Recent activity", "not-recent": "No recent activity", unknown: "Activity unknown" })[activity.status] || "Activity unknown";
+        return `${label} · checked ${date(activity.checkedAt)}`;
+      };
       async function api(path, body) {
         const response = await fetch(path, body === undefined ? {} : {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
@@ -201,10 +207,11 @@
         const shown = users.filter(user => `${user.email} ${user.uid}`.toLowerCase().includes(filter));
         list.replaceChildren();
         for (const user of shown) {
-          const li = document.createElement("li"), button = document.createElement("button"), name = document.createElement("strong"), meta = document.createElement("span");
+          const li = document.createElement("li"), button = document.createElement("button"), name = document.createElement("strong"), meta = document.createElement("span"), activity = document.createElement("span");
           button.type = "button"; button.className = "customer"; button.setAttribute("aria-current", String(account?.uid === user.uid));
           name.textContent = user.email || "No email"; meta.textContent = `${user.uid} · ${user.disabled ? "Sign-in disabled" : "Sign-in enabled"}`;
-          button.append(name, meta); button.addEventListener("click", () => void run(() => lookup(user.uid, true)));
+          activity.textContent = `${activityLabel(user.activity)} · ${subscriptionLabel(user.subscriptionStatus)}`;
+          button.append(name, meta, activity); button.addEventListener("click", () => void run(() => lookup(user.uid, true)));
           li.append(button); list.append(li);
         }
         $("directory-count").textContent = `${users.length} customer${users.length === 1 ? "" : "s"} loaded${nextPageToken ? " · more available" : ""}`;
@@ -230,13 +237,17 @@
         $("account-uid").textContent = `Firebase UID: ${user.uid}`;
         $("account-status").textContent = user.disabled ? "Sign-in disabled" : "Sign-in enabled";
         $("account-created").textContent = date(user.createdAt); $("account-signin").textContent = date(user.lastSignInAt);
-        $("account-subscription-status").textContent = ({ active: "Active plan", trial: "Trial", expired: "Expired", "not-started": "Not started" })[user.subscription.status] || "Not available";
+        $("account-activity").textContent = activityLabel(user.activity);
+        $("account-last-active").textContent = date(user.activity.lastActiveAt);
+        $("account-subscription-status").textContent = subscriptionLabel(user.subscription.status);
         $("account-plan").textContent = user.subscription.plan || "No paid plan";
         $("account-plan-until").textContent = date(user.subscription.planUntil);
         const override = user.subscription.trialEndsAtOverride;
         $("subscription-details").textContent = `Trial started: ${date(user.subscription.trialStartedAt)} · Trial ends: ${override === 1 ? "Expired" : date(user.subscription.trialEndsAt)}`;
         $("account-toggle").textContent = user.disabled ? "Re-enable sign-in" : "Disable sign-in";
         $("empty-account").hidden = true; $("account-workspace").hidden = false; $("account-workspace").disabled = false;
+        const listed = users.find(item => item.uid === user.uid);
+        if (listed) { listed.disabled = user.disabled; listed.subscriptionStatus = user.subscription.status; listed.activity = user.activity; }
         renderUsers();
       }
       async function lookup(query, focus = false) {
@@ -342,6 +353,10 @@
         await api("/api/admin/account-status", { uid: user.uid, disabled });
         const listed = users.find(item => item.uid === user.uid); if (listed) listed.disabled = disabled;
         await refreshAfterWrite(() => lookup(user.uid), "Account status updated.");
+      }));
+      $("refresh-account").addEventListener("click", () => void run(async () => {
+        account = await api("/api/admin/user", { query: current().uid });
+        showAccount(account); status("Account status refreshed.");
       }));
       $("subscription-form").addEventListener("submit", event => { event.preventDefault(); void run(async () => {
         const user = current(), mode = $("subscription-mode").value;

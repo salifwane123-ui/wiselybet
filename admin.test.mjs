@@ -44,6 +44,11 @@ function fakeDatabase() {
   }
   return {
     data, collection, batch: writer,
+    async getAll(...args) {
+      const options = args.pop();
+      assert.deepEqual(options.fieldMask, ["plan", "planUntil", "trialStartedAt", "trialEndsAtOverride", "lastActiveAt"]);
+      return Promise.all(args.map(ref => ref.get()));
+    },
     async runTransaction(fn) { const transaction = writer(); const result = await fn(transaction); await transaction.commit(); return result; }
   };
 }
@@ -134,9 +139,31 @@ test("customer directory returns paginated public account fields and audits acce
   assert.deepEqual(first.users.map(user => user.uid), ["user1"]);
   assert.equal(first.nextPageToken, "next");
   assert.equal(first.users[0].email, "one@example.test");
+  assert.equal(first.users[0].activity.status, "unknown");
+  assert.equal(first.users[0].subscriptionStatus, "not-started");
   assert.deepEqual(await service.listUsers("admin", first.nextPageToken), { users: [], nextPageToken: null });
   await assert.rejects(service.listUsers("admin", "bad"), { status: 400 });
   assert.ok([...db.data.values()].some(entry => entry.action === "account.list" && entry.actor === "admin"));
+});
+
+test("directory and account report recent activity and subscription independently", async () => {
+  const { db, service } = fixture();
+  db.data.set("users/user1", { plan: "monthly", planUntil: 2_000_000 });
+  db.data.set("presence/user1", { lastActiveAt: new Date(700_001).toISOString() });
+  let user = (await service.listUsers("admin", null)).users[0];
+  assert.equal(user.activity.status, "recent");
+  assert.equal(user.activity.checkedAt, 1_000_000);
+  assert.equal(user.subscriptionStatus, "active");
+  const account = await service.lookup("admin", "user1");
+  assert.deepEqual(account.activity, user.activity);
+  db.data.set("presence/user1", { lastActiveAt: new Date(700_000).toISOString() });
+  user = (await service.listUsers("admin", null)).users[0];
+  assert.equal(user.activity.status, "not-recent");
+  assert.equal(user.subscriptionStatus, "active");
+  db.data.set("presence/user1", { lastActiveAt: new Date(1_000_001).toISOString() });
+  assert.equal((await service.lookup("admin", "user1")).activity.status, "unknown");
+  db.data.set("presence/user1", { lastActiveAt: "invalid" });
+  assert.equal((await service.lookup("admin", "user1")).activity.status, "unknown");
 });
 
 test("customer lookup reports subscription status without starting a trial", async () => {
@@ -190,8 +217,8 @@ test("customer workspace loads more accounts and isolates selected account detai
   const calls = [];
   let failSecondMessages = true;
   const responses = {
-    "/api/admin/users": { users: [{ uid: "u1", email: "one@example.test", disabled: false }], nextPageToken: "page2" },
-    "/api/admin/users?pageToken=page2": { users: [{ uid: "u2", email: "two@example.test", disabled: true }], nextPageToken: null }
+    "/api/admin/users": { users: [{ uid: "u1", email: "one@example.test", disabled: false, activity: { status: "recent", checkedAt: 1_000_000 }, subscriptionStatus: "active" }], nextPageToken: "page2" },
+    "/api/admin/users?pageToken=page2": { users: [{ uid: "u2", email: "two@example.test", disabled: true, activity: { status: "unknown", checkedAt: 1_000_000 }, subscriptionStatus: "expired" }], nextPageToken: null }
   };
   const fetch = async (path, options = {}) => {
     const body = options.body && JSON.parse(options.body); calls.push([path, body]);
@@ -200,7 +227,8 @@ test("customer workspace loads more accounts and isolates selected account detai
       return { ok: false, status: 503, json: async () => ({ error: "Temporarily unavailable" }) };
     }
     let data = responses[path];
-    if (path === "/api/admin/user") data = { uid: body.query, email: `${body.query}@example.test`, disabled: false, subscription: {} };
+    if (path === "/api/admin/user") data = { uid: body.query, email: `${body.query}@example.test`, disabled: false,
+      subscription: { status: "trial" }, activity: { status: "not-recent", checkedAt: 1_000_000, lastActiveAt: new Date(700_000).toISOString() } };
     if (path.startsWith("/api/admin/parlays?")) data = { parlays: [{ parlay: { id: "p1", name: "Ticket" }, picks: [{ name: path.includes("u1") ? "First pick" : "Second pick" }] }] };
     if (path.startsWith("/api/admin/support?")) data = { requests: [{ id: "r1", uid: path.includes("u1") ? "u1" : "u2", topic: "Help", status: "open", createdAt: 1, message: path.includes("u1") ? "First request" : "Second request" }] };
     if (path.startsWith("/api/admin/notifications?")) data = { notifications: [] };
@@ -215,12 +243,16 @@ test("customer workspace loads more accounts and isolates selected account detai
   const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve)); };
   await settle();
   assert.equal(elements["user-list"].children.length, 1);
+  assert.match(elements["user-list"].children[0].children[0].children[2].textContent, /Recent activity.*Active plan/);
   assert.equal(elements["load-more-users"].hidden, false);
   elements["load-more-users"].fire("click"); await settle();
   assert.equal(elements["user-list"].children.length, 2);
   assert.equal(elements["load-more-users"].hidden, true);
   elements["user-list"].children[0].children[0].fire("click"); await settle();
   assert.equal(elements["account-name"].textContent, "u1@example.test");
+  assert.match(elements["account-activity"].textContent, /No recent activity/);
+  assert.equal(elements["account-subscription-status"].textContent, "Trial");
+  assert.match(elements["user-list"].children[0].children[0].children[2].textContent, /No recent activity.*Trial/);
   assert.equal(elements["account-name"].focused, true);
   assert.match(elements["parlay-list"].children[0].children[1].textContent, /First pick/);
   assert.equal(elements["support-list"].children[0].children[1].textContent, "First request");

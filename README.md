@@ -109,6 +109,8 @@ After securing and testing the project, add the chosen Firebase Authentication U
 
 The customer directory loads Firebase Authentication accounts 50 at a time; use **Load more customers** to browse the rest. The directory filter searches loaded customers only, while exact email/UID lookup searches all accounts. Opening a customer loads their saved parlays, active messages and latest 50 support requests. These reads are audited. Support requests include only those saved after the console feature was enabled.
 
+The directory and account view show subscription status and activity separately. Recent activity means a recorded signed-in app request in the five minutes before the displayed check time; background requests can count, so it is not an online-presence guarantee. Use the refresh buttons to update the snapshot. No new tracking is added; the console reads the existing `presence/{uid}` last-active record.
+
 The console can look up an account, change sign-in or subscription status, send in-app notices, propose parlay changes, and manage newly submitted support requests. Notices are not email or push notifications, and proposals require the account owner's action. Subscription changes do not process payments. Feedback submitted before activation is not imported. Audit entries and support records are retained until account deletion; dismissing a notice removes it. Subscription cache invalidation is local to the running server instance.
 
 ### Odds providers and key changes
