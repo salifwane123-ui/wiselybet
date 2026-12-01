@@ -2916,6 +2916,14 @@
       #tracker-panel .tracker-window-enter .tracker-card, .tracker-insight.is-updated, #tracker-panel .tracker-bar span::after { animation: none; }
       #tracker-panel .tracker-bar span { transition: none; }
     }
+    #admin-link[hidden], #admin-notices[hidden] { display: none; }
+    #admin-link { display: inline-block; margin-bottom: 12px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px; color: var(--accent); background: var(--surface); text-decoration: none; }
+    #admin-notices { margin-bottom: 16px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+    #admin-notices h2 { margin: 0 0 8px; font-size: 1rem; }
+    #admin-notices ul { margin: 0; padding: 0; list-style: none; }
+    #admin-notices li { padding: 10px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+    #admin-notices p { white-space: pre-wrap; }
+    #admin-notices button { margin: 0 8px 6px 0; }
     #expert-picks { min-width: 0; margin: 0 0 16px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
     #expert-picks h2, #expert-picks h3, #expert-picks p { margin: 0 0 5px; }
     #expert-picks h3 { font-size: 1rem; }
@@ -3122,6 +3130,12 @@
 
       <div class="dashboard-grid">
         <main class="main-column">
+          <a id="admin-link" href="/admin" hidden>Administration</a>
+          <section id="admin-notices" aria-labelledby="admin-notices-heading" hidden>
+            <h2 id="admin-notices-heading">Messages from support</h2>
+            <p id="admin-notices-status" role="status"></p>
+            <ul id="admin-notices-list"></ul>
+          </section>
           <section id="expert-picks" aria-labelledby="expert-heading">
             <h2 id="expert-heading">Expert parlay suggestions</h2>
             <p>Published by analysts, collected with AI. Odds are as published, not live.</p>
@@ -12493,6 +12507,101 @@
     void pollTrackers();
     window.setInterval(() => void pollTrackers(), followedPollIntervalMs);
 
+    // Administrator proposals are applied only after this account explicitly approves them.
+    if (signedIn && !embedMode) {
+      const adminLink = document.querySelector("#admin-link");
+      const noticeBox = document.querySelector("#admin-notices");
+      const noticeList = document.querySelector("#admin-notices-list");
+      const noticeStatus = document.querySelector("#admin-notices-status");
+      let noticesBusy = false;
+      async function refreshAdminAccess() {
+        try { adminLink.hidden = (await getJson("/api/admin/access")).enabled !== true; }
+        catch (error) { adminLink.hidden = true; console.error("Could not check administrator access:", error); }
+      }
+      function currentProposal(proposal) {
+        const matches = parlays.filter(parlay => parlay.id === proposal?.parlayId);
+        const picks = trackers.filter(tracker => tracker.parlay === proposal?.parlayId);
+        if (matches.length !== 1 || JSON.stringify({ parlay: matches[0], picks }) !== proposal?.snapshot) {
+          throw new Error("This parlay has changed. Ask support to review it again.");
+        }
+        return { parlay: matches[0], picks };
+      }
+      async function refreshAdminNotices() {
+        if (noticesBusy || document.hidden) return;
+        noticesBusy = true;
+        try {
+          const result = await getJson("/api/notifications");
+          if (!Array.isArray(result.notifications)) throw new Error("Invalid notification response.");
+          noticeList.replaceChildren();
+          noticeBox.hidden = !result.notifications.length;
+          noticeStatus.textContent = "";
+          for (const notice of result.notifications) {
+            const item = element("li");
+            item.append(element("p", "", notice.text));
+            const proposal = notice.proposal;
+            if (notice.kind === "parlay-proposal" && proposal) {
+              let original = null;
+              try { original = JSON.parse(proposal.snapshot); } catch (error) { console.error("Invalid parlay proposal:", error); }
+              const parlayName = original?.parlay?.name || "this parlay";
+              const player = original?.picks?.find(pick => pick.key === proposal.pickKey);
+              const details = proposal.action === "rename" ? `Rename “${parlayName}” to “${proposal.name}”.` :
+                proposal.action === "remove-pick" ? `Remove ${player?.name || "the specified pick"} (${player?.stat || "stat unavailable"}) from “${parlayName}”.` :
+                proposal.action === "delete" ? `Delete “${parlayName}” and keep its picks separately.` : "Unsupported proposal.";
+              item.append(element("p", "", details));
+              const approve = element("button", "", "Approve change");
+              approve.type = "button";
+              approve.disabled = !["rename", "remove-pick", "delete"].includes(proposal.action);
+              approve.addEventListener("click", async () => {
+                approve.disabled = true;
+                try {
+                  currentProposal(proposal);
+                  if (proposal.action === "remove-pick" && trackers.filter(pick => pick.key === proposal.pickKey).length !== 1) {
+                    throw new Error("This pick is ambiguous. Ask support to review it again.");
+                  }
+                  const accepted = await postJson("/api/notifications/claim", { id: notice.id });
+                  if (JSON.stringify(accepted.proposal) !== JSON.stringify(proposal)) throw new Error("The proposal changed. Please refresh.");
+                  const { parlay, picks } = currentProposal(proposal);
+                  if (proposal.action === "rename") { parlay.name = proposal.name; saveParlays(); renderTrackers(); }
+                  else if (proposal.action === "remove-pick") {
+                    const selected = picks.filter(pick => pick.key === proposal.pickKey);
+                    if (selected.length !== 1 || trackers.filter(pick => pick.key === proposal.pickKey).length !== 1) {
+                      throw new Error("The proposed pick is no longer available or is ambiguous.");
+                    }
+                    removeTracker(selected[0].key);
+                  } else { deleteParlay(parlay); renderTrackers(); }
+                  if ((localStorage.getItem(parlayStorageKey) || "[]") !== JSON.stringify(parlays) ||
+                      (localStorage.getItem(trackerStorageKey) || "[]") !== JSON.stringify(trackers)) {
+                    throw new Error("The change could not be saved on this device. Check your tracker and account sync.");
+                  }
+                  await postJson("/api/notifications/dismiss", { id: notice.id });
+                  item.remove();
+                  noticeStatus.textContent = "Change applied. Account sync will save it.";
+                } catch (error) { noticeStatus.textContent = error.message; approve.disabled = false; }
+              });
+              item.append(approve);
+            }
+            const dismiss = element("button", "", "Dismiss");
+            dismiss.type = "button";
+            dismiss.addEventListener("click", async () => {
+              dismiss.disabled = true;
+              try {
+                await postJson("/api/notifications/dismiss", { id: notice.id });
+                item.remove(); if (!noticeList.children.length) noticeBox.hidden = true;
+              } catch (error) { noticeStatus.textContent = error.message; dismiss.disabled = false; }
+            });
+            item.append(dismiss);
+            noticeList.append(item);
+          }
+        } catch (error) {
+          noticeBox.hidden = false;
+          noticeStatus.textContent = `Support messages could not be loaded: ${error.message}`;
+        } finally { noticesBusy = false; }
+      }
+      void refreshAdminAccess();
+      void refreshAdminNotices();
+      window.setInterval(() => { if (!document.hidden) { void refreshAdminAccess(); void refreshAdminNotices(); } }, 60_000);
+    }
+
     // Banner, skeletons, settings panel, data export/import, age gate, offline handling.
     const bannerElement = document.querySelector("#app-banner");
     const bannerRetry = document.querySelector("#app-banner-retry");
@@ -13744,9 +13853,12 @@
         feedbackSend.textContent = "Sending…";
         countFeedback();
         let problem = "";
+        let warning = "";
         try {
           const reply = await fetch("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-          if (!reply.ok) problem = (await reply.json().catch(() => ({}))).error || "Your feedback couldn't be sent. Please try again.";
+          const result = await reply.json().catch(() => ({}));
+          if (!reply.ok) problem = result.error || "Your feedback couldn't be sent. Please try again.";
+          else warning = result.emailWarning || "";
         } catch {
           problem = "Your feedback couldn't be sent. Check your connection and try again.";
         }
@@ -13762,6 +13874,7 @@
         countFeedback();
         feedbackFields.hidden = true;
         feedbackSend.hidden = true;
+        feedbackDone.textContent = warning || "Thanks! Your feedback was sent.";
         feedbackDone.hidden = false;
         feedbackCancel.textContent = "Close";
         feedbackCancel.focus();

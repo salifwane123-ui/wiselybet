@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { verifyAdminCookie } from "./admin-auth.mjs";
 
 const dataDirectory = process.env.DATA_DIR || join(dirname(fileURLToPath(import.meta.url)), "data");
 const usersFile = join(dataDirectory, "users.json");
@@ -51,6 +52,26 @@ function firebase() {
     return { auth: getAuth(app), db: getFirestore(app) };
   })();
   return firebasePromise;
+}
+export const firebaseServices = firebase;
+export const adminEnabled = () => firebaseEnabled && process.env.ADMIN_CONSOLE_ENABLED === "1";
+
+export async function getAdminSession(request) {
+  if (!adminEnabled()) return null;
+  const allowedUids = new Set((process.env.ADMIN_UIDS || "").split(",").map(value => value.trim()).filter(Boolean));
+  const cookie = parseCookies(request)[cookieName];
+  if (!cookie || !allowedUids.size) return null;
+  try {
+    return await verifyAdminCookie({ cookie, allowedUids, ...(await firebase()) });
+  } catch (error) {
+    console.error("Administrator authorization failed:", error.message);
+    throw httpError(503, "Administrator access cannot be verified right now.");
+  }
+}
+
+export function invalidateAccountCaches(userKey) {
+  lastAccountCheck.delete(userKey);
+  subscriptions.delete(userKey);
 }
 
 let users = {};
@@ -269,6 +290,21 @@ export async function deleteAccount(userKey, response) {
     // Blocks late saves (a closing tab, a phone alert check) from recreating the record while it is deleted.
     deletedUsers.add(userKey);
     try {
+      await db.collection("users").doc(userKey).set({ deleting: true }, { merge: true });
+      const deleteMatches = async (collection, field) => {
+        for (;;) {
+          const matches = await db.collection(collection).where(field, "==", userKey).limit(400).get();
+          if (matches.empty) break;
+          const batch = db.batch();
+          for (const doc of matches.docs) batch.delete(doc.ref);
+          await batch.commit();
+        }
+      };
+      await db.recursiveDelete(db.collection("adminNotifications").doc(userKey));
+      await deleteMatches("supportRequests", "uid");
+      await deleteMatches("adminAudit", "target");
+      await deleteMatches("adminAudit", "actor");
+      await db.collection("adminAccess").doc(userKey).delete();
       await Promise.all([db.collection("users").doc(userKey).delete(), db.collection("presence").doc(userKey).delete()]);
       await auth.deleteUser(userKey).catch(error => {
         if (error?.code !== "auth/user-not-found") throw error;
@@ -308,6 +344,7 @@ export async function getUserData(userKey) {
   if (firebaseEnabled) {
     const { db } = await firebase();
     const snapshot = await db.collection("users").doc(userKey).get();
+    if (snapshot.exists && snapshot.data().deleting === true) throw httpError(409, "Account deletion is in progress. Please retry deletion.");
     return snapshot.exists ? snapshot.data().data || {} : {};
   }
   await load();
@@ -361,6 +398,7 @@ export async function updateUserData(userKey, body, internal = false) {
     const reference = db.collection("users").doc(userKey);
     await db.runTransaction(async transaction => {
       const snapshot = await transaction.get(reference);
+      if (snapshot.exists && snapshot.data().deleting === true) throw httpError(409, "Account deletion is in progress. Please retry deletion.");
       const next = mergeData(snapshot.exists ? snapshot.data().data || {} : {});
       // Readable copies so the tracked players and parlays can be browsed in the Firebase console.
       const readable = {};
@@ -430,7 +468,8 @@ async function readSubscription(userKey) {
     const { db } = await firebase();
     const snapshot = await db.collection("users").doc(userKey).get();
     const saved = snapshot.exists ? snapshot.data() : {};
-    return { trialStartedAt: saved.trialStartedAt || 0, plan: saved.plan || "", planUntil: saved.planUntil || 0 };
+    return { trialStartedAt: saved.trialStartedAt || 0, trialEndsAtOverride: saved.trialEndsAtOverride || 0,
+      plan: saved.plan || "", planUntil: saved.planUntil || 0 };
   }
   await load();
   const user = users[userKey] || {};
@@ -468,7 +507,7 @@ export async function getSubscription(userKey) {
     subscriptions.set(userKey, record);
   }
   const now = Date.now();
-  const trialEndsAt = record.trialStartedAt + trialMs;
+  const trialEndsAt = record.trialEndsAtOverride || record.trialStartedAt + trialMs;
   const status = record.planUntil > now ? "active" : now < trialEndsAt ? "trial" : "expired";
   return {
     status,

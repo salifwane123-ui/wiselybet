@@ -258,12 +258,19 @@
       accountMessage.className = "";
       accountMessage.textContent = "Preparing your file…";
       let body = {};
+      let supportData = null;
       let problem = "";
       try {
         const reply = await fetch("/api/user-data", { cache: "no-store" });
         if (reply.status === 401) { location.replace("/login"); return; }
         body = await reply.json().catch(() => ({}));
         if (!reply.ok) problem = body.error || "Your data couldn't be loaded. Please try again.";
+        if (!problem) {
+          const supportReply = await fetch("/api/account/support-data", { cache: "no-store" });
+          const supportBody = await supportReply.json().catch(() => ({}));
+          if (!supportReply.ok) problem = supportBody.error || "Your support data couldn't be loaded. Please try again.";
+          else supportData = supportBody;
+        }
       } catch {
         problem = "Your data couldn't be loaded. Check your connection and try again.";
       }
@@ -278,7 +285,7 @@
         if (typeof value !== "string") { data[key] = value; continue; }
         try { data[key] = JSON.parse(value); } catch { data[key] = value; }
       }
-      const payload = { app: "courtside", version: 1, exportedAt: new Date().toISOString(), account: { username: body.username }, subscription: body.subscription, data };
+      const payload = { app: "courtside", version: 1, exportedAt: new Date().toISOString(), account: { username: body.username }, subscription: body.subscription, data, support: supportData };
       const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
       const link = document.createElement("a");
       link.href = url;

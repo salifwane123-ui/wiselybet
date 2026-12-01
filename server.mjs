@@ -2,19 +2,24 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { deleteAccount, displayName, firebaseEnabled, firebaseSignIn, firebaseWebConfig, getSessionUser, getSubscription, getUserData, logIn, logOut, parlayAlertDataKey, parlayAlertTicketsKey, pushDataKey, queueEmail, reportActive, signUp, subscribe, updateUserData } from "./auth.mjs";
+import { adminEnabled, deleteAccount, displayName, firebaseEnabled, firebaseServices, firebaseSignIn, firebaseWebConfig, getAdminSession, getSessionUser, getSubscription, getUserData, invalidateAccountCaches, logIn, logOut, parlayAlertDataKey, parlayAlertTicketsKey, pushDataKey, queueEmail, reportActive, signUp, subscribe, updateUserData } from "./auth.mjs";
 import { randomBytes } from "node:crypto";
 import { addSubscription, removeSubscription, sendTest, startPushChecker, vapidPublicKey, pushEnabled } from "./push.mjs";
 import { bestParlayMarkets, buildBestParlay, combineBestParlays, competitionFor, contextParlaySport, injuredPlayers, nbaRotationEvents, nflGameContext, parlayBooks, parlayRules, propsTtlMs, reviewParlayLeg, selectSlate, smartTicket } from "./best-parlay.mjs";
 import { createSportsDataIO, sportsDataIOApiKey } from "./sportsdataio.mjs";
 import { createFeedReader } from "./expert-feed.mjs";
 import { loadCompetitionEvidence } from "./competition-history.mjs";
+import { createAdminService } from "./admin.mjs";
 import soccerSupport from "./soccer.js";
 import playerSearch from "./player-search.js";
 import parlayAlerts from "./parlay-alerts.js";
 
 const directory = dirname(fileURLToPath(import.meta.url));
 const readExpertFeed = createFeedReader();
+async function adminService() {
+  if (!adminEnabled()) throw httpError(503, "Administrator tools are not enabled.");
+  return createAdminService({ ...(await firebaseServices()), invalidateAccountCaches });
+}
 const port = Number(process.env.PORT || 3000);
 const apiKey = process.env.THE_ODDS_API_KEY;
 const oddsProvider = (process.env.ODDS_PROVIDER || "the-odds-api").trim().toLowerCase();
@@ -1224,7 +1229,7 @@ const webManifest = JSON.stringify({
     { src: "/icon.svg", sizes: "any", type: "image/svg+xml" }
   ]
 });
-const serviceWorker = `const shell = "courtside-shell-v4";
+const serviceWorker = `const shell = "courtside-shell-v5";
 self.addEventListener("push", event => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch (error) { data = { body: event.data && event.data.text() }; }
@@ -1252,7 +1257,7 @@ self.addEventListener("activate", event => {
 });
 self.addEventListener("fetch", event => {
   const url = new URL(event.request.url);
-  if (event.request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/")) return;
+  if (event.request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/") || url.pathname === "/admin") return;
   event.respondWith(fetch(event.request).then(response => {
     if (response.ok && !response.redirected) { const copy = response.clone(); caches.open(shell).then(cache => cache.put(event.request, copy)); }
     return response;
@@ -1408,6 +1413,15 @@ async function deliverMail(message) {
 const feedbackTopics = { idea: "Idea or request", bug: "Something isn't working", data: "Odds or stats look wrong", account: "Account or plan", other: "Other" };
 const feedbackLimits = new Map();
 const feedbackTotal = { count: 0, reset: 0, max: 40 };
+const adminActionLimits = new Map();
+function limitAdminActions(uid) {
+  const now = Date.now();
+  for (const [key, entry] of adminActionLimits) if (entry.reset <= now) adminActionLimits.delete(key);
+  let entry = adminActionLimits.get(uid);
+  if (!entry) adminActionLimits.set(uid, entry = { count: 0, reset: now + 60_000 });
+  entry.count += 1;
+  return entry.count > 30;
+}
 
 async function handleFeedback(request, response, userKey) {
   if (!mailReady()) throw httpError(503, "Feedback can't be sent right now. Please try again later.");
@@ -1452,8 +1466,15 @@ async function handleFeedback(request, response, userKey) {
 <div style="white-space:pre-wrap;line-height:1.5;border-left:3px solid #a9ec24;padding:8px 12px;background:#f6f8f2">${escapeHtml(text)}</div>
 </div>`
   };
+  if (adminEnabled()) await (await adminService()).saveSupport(userKey, topic, text);
   if (mailConfig.dryRun) return sendJson(response, 200, { ok: true, dryRun: true, ...message });
-  return sendJson(response, 200, await deliverMail(message));
+  try {
+    return sendJson(response, 200, await deliverMail(message));
+  } catch (error) {
+    if (!adminEnabled()) throw error;
+    console.error("Feedback was saved, but email notification failed:", error.message);
+    return sendJson(response, 200, { ok: true, saved: true, emailWarning: "Your request was saved, but the email notification could not be sent." });
+  }
 }
 
 // Script errors from visitors' browsers go to the server log (without personal data) so problems surface quickly.
@@ -1488,7 +1509,8 @@ const server = createServer(async (request, response) => {
 
   const requestPath = (request.url || "").split("?")[0];
   if (request.method !== "GET") {
-    const postRoutes = ["/api/auth/signup", "/api/auth/login", "/api/auth/logout", "/api/auth/firebase", "/api/send-parlay-email", "/api/subscription/subscribe", "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/feedback", "/api/client-error", "/api/account/delete", "/api/parlay-review"];
+    const adminPostRoutes = ["/api/admin/user", "/api/admin/account-status", "/api/admin/subscription", "/api/admin/notification", "/api/admin/retract", "/api/admin/parlay-proposal", "/api/admin/support-status"];
+    const postRoutes = ["/api/auth/signup", "/api/auth/login", "/api/auth/logout", "/api/auth/firebase", "/api/send-parlay-email", "/api/subscription/subscribe", "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/feedback", "/api/client-error", "/api/account/delete", "/api/parlay-review", "/api/notifications/dismiss", "/api/notifications/claim", ...adminPostRoutes];
     const allowed = (request.method === "POST" && postRoutes.includes(requestPath)) ||
       (request.method === "PUT" && requestPath === "/api/user-data");
     if (!allowed) {
@@ -1517,6 +1539,32 @@ const server = createServer(async (request, response) => {
       }
       const userKey = await getSessionUser(request);
       if (!userKey) return await sendJson(response, 401, { error: "Please sign in." });
+      if (adminPostRoutes.includes(requestPath)) {
+        if (!origin || !/^application\/json(?:\s*;|$)/i.test(request.headers["content-type"] || "")) {
+          return await sendJson(response, 403, { error: "A same-origin JSON request is required." });
+        }
+        const admin = await getAdminSession(request);
+        if (!admin || admin !== userKey) return await sendJson(response, 403, { error: "Administrator access required." });
+        if (limitAdminActions(admin)) return await sendJson(response, 429, { error: "Too many administrator actions. Please wait a minute." });
+        const service = await adminService();
+        const body = await readJsonBody(request, 10_000);
+        if (requestPath === "/api/admin/user") return await sendJson(response, 200, await service.lookup(admin, body?.query));
+        if (requestPath === "/api/admin/account-status") return await sendJson(response, 200, await service.setDisabled(admin, body?.uid, body?.disabled));
+        if (requestPath === "/api/admin/subscription") return await sendJson(response, 200, await service.setSubscription(admin, body?.uid, body?.mode, body?.plan, body?.until));
+        if (requestPath === "/api/admin/notification") return await sendJson(response, 200, await service.sendNotice(admin, body?.uid, body?.message));
+        if (requestPath === "/api/admin/retract") return await sendJson(response, 200, await service.retractNotice(admin, body?.uid, body?.id));
+        if (requestPath === "/api/admin/parlay-proposal") return await sendJson(response, 200, await service.proposeParlay(admin, body?.uid, body));
+        if (requestPath === "/api/admin/support-status") return await sendJson(response, 200, await service.setSupportStatus(admin, body?.id, body?.status));
+      }
+      if (requestPath === "/api/notifications/dismiss" || requestPath === "/api/notifications/claim") {
+        if (!origin || !/^application\/json(?:\s*;|$)/i.test(request.headers["content-type"] || "")) {
+          return await sendJson(response, 403, { error: "A same-origin JSON request is required." });
+        }
+        const service = await adminService();
+        const id = (await readJsonBody(request, 500))?.id;
+        return await sendJson(response, 200, requestPath === "/api/notifications/claim"
+          ? await service.claimProposal(userKey, id) : await service.dismissNotice(userKey, id));
+      }
       if (requestPath === "/api/user-data") {
         await updateUserData(userKey, await readJsonBody(request, 1_100_000));
         return await sendJson(response, 200, { ok: true });
@@ -1543,6 +1591,10 @@ const server = createServer(async (request, response) => {
       if (requestPath === "/api/parlay-review") return await sendJson(response, 200, await reviewParlay(request, userKey, address));
       return await handleSendEmail(request, response);
     } catch (caught) {
+      if ((requestPath.startsWith("/api/admin/") || requestPath.startsWith("/api/notifications/")) && !caught.status) {
+        console.error("Support request failed:", caught.message);
+        return sendJson(response, 503, { error: "The request could not be completed. Please try again." });
+      }
       return sendJson(response, caught.status || 500, { error: caught.message || "Request failed." });
     }
   }
@@ -1575,6 +1627,27 @@ const server = createServer(async (request, response) => {
 
     const userKey = await getSessionUser(request);
     if (userKey) reportActive(userKey);
+    if (url.pathname === "/api/admin/access") {
+      const admin = userKey ? await getAdminSession(request) : null;
+      return await sendJson(response, 200, { enabled: Boolean(admin && admin === userKey) });
+    }
+    if (url.pathname === "/admin" || url.pathname.startsWith("/api/admin/")) {
+      if (!userKey) return await sendJson(response, 401, { error: "Please sign in." });
+      const admin = await getAdminSession(request);
+      if (!admin || admin !== userKey) return await sendJson(response, 403, { error: "Administrator access required." });
+      if (url.pathname === "/admin") {
+        response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        response.end(await readFile(join(directory, "admin.html")));
+        return;
+      }
+      if (limitAdminActions(admin)) return await sendJson(response, 429, { error: "Too many administrator actions. Please wait a minute." });
+      const service = await adminService();
+      if (url.pathname === "/api/admin/parlays") return await sendJson(response, 200, { parlays: await service.parlays(admin, url.searchParams.get("uid")) });
+      if (url.pathname === "/api/admin/notifications") return await sendJson(response, 200, { notifications: await service.sentNotices(admin, url.searchParams.get("uid")) });
+      if (url.pathname === "/api/admin/support") return await sendJson(response, 200, { requests: await service.support(admin) });
+      if (url.pathname === "/api/admin/audit") return await sendJson(response, 200, { entries: await service.auditLog(admin) });
+      return await sendJson(response, 404, { error: "Administrator endpoint not found." });
+    }
     // Premium = signed in with an active trial or subscription; an expired trial falls back to the guest preview.
     const sub = userKey ? await getSubscription(userKey) : null;
     const premium = Boolean(sub && sub.status !== "expired");
@@ -1606,6 +1679,15 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (url.pathname === "/api/auth/me") return await sendJson(response, 200, { username: displayName(userKey) });
+    if (url.pathname === "/api/account/support-data") {
+      const data = firebaseEnabled
+        ? await createAdminService({ ...(await firebaseServices()), invalidateAccountCaches }).exportAccountData(userKey)
+        : { notifications: [], supportRequests: [], accountActions: [] };
+      return await sendJson(response, 200, data);
+    }
+    if (url.pathname === "/api/notifications") return await sendJson(response, 200, {
+      notifications: adminEnabled() ? await (await adminService()).notices(userKey) : []
+    });
     if (url.pathname === "/api/push/key") return await sendJson(response, 200, { key: pushEnabled ? vapidPublicKey : "" });
     if (url.pathname === "/api/user-data") {
       let data = {};
@@ -2119,6 +2201,10 @@ const server = createServer(async (request, response) => {
     return await sendPage(response, 404, "404.html");
   } catch (error) {
     console.error("Request failed:", error.message);
+    if ((url.pathname === "/admin" || url.pathname.startsWith("/api/admin/") ||
+         url.pathname === "/api/notifications" || url.pathname === "/api/account/support-data") && !error.status) {
+      return await sendJson(response, 503, { error: "This data is temporarily unavailable. Please try again." });
+    }
     await sendJson(response, error.status || 502, {
       error: error.message || "Unable to retrieve odds."
     });

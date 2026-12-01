@@ -1,0 +1,274 @@
+const parlayKey = "courtside.parlays.v1";
+const trackerKey = "courtside.trackers.v1";
+const validId = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+
+function fail(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  throw error;
+}
+
+function text(value, max) {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+function parseArray(value, label) {
+  if (value === undefined) return [];
+  let result;
+  try { result = JSON.parse(value); } catch { fail(409, `Saved ${label} cannot be read.`); }
+  if (!Array.isArray(result)) fail(409, `Saved ${label} cannot be read.`);
+  return result;
+}
+
+export function createAdminService({ auth, db, invalidateAccountCaches, now = Date.now }) {
+  const userRef = uid => db.collection("users").doc(uid);
+  const auditRef = () => db.collection("adminAudit").doc();
+  const noticeCollection = uid => db.collection("adminNotifications").doc(uid).collection("messages");
+  const audit = (actor, action, target, detail = {}) => ({ actor, action, target, at: now(), ...detail });
+  const requireId = id => { if (!validId(id)) fail(400, "Invalid account ID."); };
+  const activeAccount = snapshot => {
+    if (snapshot.exists && snapshot.data().deleting === true) fail(409, "Account deletion is in progress.");
+  };
+  async function getUser(id) {
+    try { return await auth.getUser(id); }
+    catch (error) {
+      if (error?.code === "auth/user-not-found") fail(404, "Account not found.");
+      throw error;
+    }
+  }
+  async function record(actor, action, target, detail) {
+    await auditRef().set(audit(actor, action, target, detail));
+  }
+  async function userData(uid) {
+    const snapshot = await userRef(uid).get();
+    return snapshot.exists ? snapshot.data() : {};
+  }
+  async function lookup(actor, query) {
+    const term = text(query, 254);
+    if (!term) fail(400, "Enter an exact email address or account ID.");
+    let user;
+    try { user = term.includes("@") ? await auth.getUserByEmail(term) : await auth.getUser(term); }
+    catch (error) {
+      if (error?.code === "auth/user-not-found") fail(404, "Account not found.");
+      throw error;
+    }
+    requireId(user.uid);
+    const data = await userData(user.uid);
+    await record(actor, "account.read", user.uid);
+    return {
+      uid: user.uid, email: user.email || "", disabled: user.disabled === true,
+      createdAt: user.metadata?.creationTime || "", lastSignInAt: user.metadata?.lastSignInTime || "",
+      subscription: { plan: data.plan || "", planUntil: data.planUntil || 0,
+        trialStartedAt: data.trialStartedAt || 0, trialEndsAtOverride: data.trialEndsAtOverride || 0 }
+    };
+  }
+  async function setDisabled(actor, uid, disabled) {
+    requireId(uid);
+    if (typeof disabled !== "boolean") fail(400, "Select a valid account status.");
+    if (actor === uid && disabled) fail(400, "You cannot disable your own account here.");
+    await getUser(uid);
+    await record(actor, "account.status.attempt", uid, { disabled });
+    await auth.updateUser(uid, { disabled });
+    invalidateAccountCaches(uid);
+    if (disabled) {
+      try { await auth.revokeRefreshTokens(uid); }
+      catch (error) {
+        console.error("Could not revoke disabled account sessions:", error.message);
+        fail(503, "The account was disabled, but session revocation failed. Check Firebase before retrying.");
+      }
+    }
+    try { await record(actor, "account.status.changed", uid, { disabled }); }
+    catch (error) {
+      console.error("Could not complete admin audit:", error.message);
+      fail(503, "The account status changed, but its audit confirmation failed. Check the audit log before retrying.");
+    }
+    return { ok: true };
+  }
+  async function setSubscription(actor, uid, mode, plan, until) {
+    requireId(uid);
+    await getUser(uid);
+    const timestamp = Number(until);
+    if (!["active", "trial", "expired"].includes(mode) ||
+        (mode === "active" && !["monthly", "yearly"].includes(plan)) ||
+        (mode !== "expired" && (!Number.isSafeInteger(timestamp) || timestamp <= now() || timestamp > now() + 366 * 86_400_000))) {
+      fail(400, "Choose a valid status and an end date within one year.");
+    }
+    const update = mode === "active"
+      ? { plan, planUntil: timestamp, trialEndsAtOverride: 1 }
+      : { plan: "", planUntil: 0, trialEndsAtOverride: mode === "trial" ? timestamp : 1 };
+    await db.runTransaction(async transaction => {
+      activeAccount(await transaction.get(userRef(uid)));
+      transaction.set(userRef(uid), update, { merge: true });
+      transaction.set(auditRef(), audit(actor, "subscription.changed", uid, { mode, plan: update.plan, until: mode === "expired" ? 0 : timestamp }));
+    });
+    invalidateAccountCaches(uid);
+    return { ok: true };
+  }
+  async function parlays(actor, uid) {
+    requireId(uid);
+    await getUser(uid);
+    const data = (await userData(uid)).data || {};
+    const saved = parseArray(data[parlayKey], "parlays");
+    const trackers = parseArray(data[trackerKey], "picks");
+    await record(actor, "parlays.read", uid);
+    return saved.filter(parlay => parlay && typeof parlay.id === "string").map(parlay => ({
+      parlay, picks: trackers.filter(pick => pick?.parlay === parlay.id)
+    }));
+  }
+  async function sendNotice(actor, uid, message) {
+    requireId(uid);
+    await getUser(uid);
+    const body = text(message, 1000);
+    if (!body) fail(400, "Enter a notification message.");
+    await db.runTransaction(async transaction => {
+      activeAccount(await transaction.get(userRef(uid)));
+      transaction.set(noticeCollection(uid).doc(), { kind: "message", text: body, createdAt: now(), dismissed: false });
+      transaction.set(auditRef(), audit(actor, "notification.sent", uid));
+    });
+    return { ok: true };
+  }
+  async function proposeParlay(actor, uid, body) {
+    requireId(uid);
+    await getUser(uid);
+    const action = body?.action, parlayId = body?.parlayId;
+    if (!["rename", "remove-pick", "delete"].includes(action) || typeof parlayId !== "string" || parlayId.length > 128) {
+      fail(400, "Choose a valid parlay change.");
+    }
+    const name = text(body?.name, 40);
+    const pickKey = typeof body?.pickKey === "string" ? body.pickKey : "";
+    if (action === "rename" && !name) fail(400, "Enter a new parlay name.");
+    await db.runTransaction(async transaction => {
+      const account = await transaction.get(userRef(uid));
+      activeAccount(account);
+      const data = account.exists ? account.data().data || {} : {};
+      const saved = parseArray(data[parlayKey], "parlays");
+      const trackers = parseArray(data[trackerKey], "picks");
+      const matching = saved.filter(item => item?.id === parlayId);
+      if (matching.length !== 1) fail(409, "That parlay has changed or is no longer available.");
+      const parlay = matching[0];
+      const picks = trackers.filter(item => item?.parlay === parlayId);
+      if (action === "remove-pick" && (pickKey.length > 300 || picks.filter(pick => pick?.key === pickKey).length !== 1 ||
+          trackers.filter(pick => pick?.key === pickKey).length !== 1)) {
+        fail(409, "That pick has changed or is no longer available.");
+      }
+      const proposal = { action, parlayId, name, pickKey, snapshot: JSON.stringify({ parlay, picks }) };
+      if (Buffer.byteLength(proposal.snapshot, "utf8") > 64_000) fail(413, "This parlay is too large to propose safely.");
+      transaction.set(noticeCollection(uid).doc(), {
+        kind: "parlay-proposal", text: "Support suggested a change to your parlay. Review it before applying.",
+        proposal, createdAt: now(), dismissed: false
+      });
+      transaction.set(auditRef(), audit(actor, "parlay.proposed", uid, { action, parlayId }));
+    });
+    return { ok: true };
+  }
+  async function notices(uid) {
+    requireId(uid);
+    const snapshot = await noticeCollection(uid).orderBy("createdAt", "desc").limit(50).get();
+    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })).filter(item => item.dismissed !== true);
+  }
+  async function dismissNotice(uid, id) {
+    requireId(uid);
+    if (!validId(id)) fail(400, "Invalid notification ID.");
+    const ref = noticeCollection(uid).doc(id);
+    await db.runTransaction(async transaction => {
+      const current = await transaction.get(ref);
+      if (!current.exists) fail(404, "Notification not found.");
+      transaction.delete(ref);
+    });
+    return { ok: true };
+  }
+  async function claimProposal(uid, id) {
+    requireId(uid);
+    if (!validId(id)) fail(400, "Invalid notification ID.");
+    const ref = noticeCollection(uid).doc(id);
+    return db.runTransaction(async transaction => {
+      const current = await transaction.get(ref);
+      if (!current.exists || current.data().dismissed || current.data().kind !== "parlay-proposal") {
+        fail(409, "This proposal is no longer available.");
+      }
+      const value = current.data();
+      if (!value.acceptedAt) {
+        const account = await transaction.get(userRef(uid));
+        activeAccount(account);
+        const data = account.exists ? account.data().data || {} : {};
+        const saved = parseArray(data[parlayKey], "parlays");
+        const trackers = parseArray(data[trackerKey], "picks");
+        const matches = saved.filter(item => item?.id === value.proposal?.parlayId);
+        const picks = trackers.filter(item => item?.parlay === value.proposal?.parlayId);
+        if (matches.length !== 1 || JSON.stringify({ parlay: matches[0], picks }) !== value.proposal?.snapshot) {
+          fail(409, "Your saved parlay changed since this proposal. Ask support to review it again.");
+        }
+        transaction.update(ref, { acceptedAt: now() });
+        transaction.set(auditRef(), audit(uid, "parlay.approved", uid, { parlayId: value.proposal?.parlayId || "" }));
+      }
+      return { proposal: value.proposal };
+    });
+  }
+  async function sentNotices(actor, uid) {
+    requireId(uid);
+    await getUser(uid);
+    const result = await notices(uid);
+    await record(actor, "notification.list", uid);
+    return result;
+  }
+  async function retractNotice(actor, uid, id) {
+    requireId(uid);
+    if (!validId(id)) fail(400, "Invalid notification ID.");
+    const ref = noticeCollection(uid).doc(id);
+    await db.runTransaction(async transaction => {
+      const notice = await transaction.get(ref);
+      if (!notice.exists || notice.data().dismissed) fail(409, "This notification is no longer active.");
+      if (notice.data().acceptedAt) fail(409, "The user has already approved this proposal.");
+      transaction.delete(ref);
+      transaction.set(auditRef(), audit(actor, "notification.retracted", uid, { notificationId: id }));
+    });
+    return { ok: true };
+  }
+  async function support(actor) {
+    const snapshot = await db.collection("supportRequests").orderBy("createdAt", "desc").limit(50).get();
+    await record(actor, "support.list", "");
+    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+  }
+  async function auditLog(actor) {
+    const snapshot = await db.collection("adminAudit").orderBy("at", "desc").limit(50).get();
+    await record(actor, "audit.read", "");
+    return snapshot.docs.map(doc => doc.data());
+  }
+  async function setSupportStatus(actor, id, status) {
+    if (!validId(id) || !["open", "closed"].includes(status)) fail(400, "Invalid support request or status.");
+    const ref = db.collection("supportRequests").doc(id);
+    await db.runTransaction(async transaction => {
+      const request = await transaction.get(ref);
+      if (!request.exists) fail(404, "Support request not found.");
+      transaction.update(ref, { status, updatedAt: now() });
+      transaction.set(auditRef(), audit(actor, "support.status.changed", request.data().uid, { status, requestId: id }));
+    });
+    return { ok: true };
+  }
+  async function saveSupport(uid, topic, message) {
+    requireId(uid);
+    await db.runTransaction(async transaction => {
+      activeAccount(await transaction.get(userRef(uid)));
+      transaction.set(db.collection("supportRequests").doc(), { uid, topic, message, status: "open", createdAt: now(), updatedAt: now() });
+    });
+  }
+  async function exportAccountData(uid) {
+    requireId(uid);
+    const [messages, requests, auditEntries] = await Promise.all([
+      noticeCollection(uid).get(),
+      db.collection("supportRequests").where("uid", "==", uid).get(),
+      db.collection("adminAudit").where("target", "==", uid).get()
+    ]);
+    return {
+      notifications: messages.docs.map(doc => ({ id: doc.id, ...doc.data() })),
+      supportRequests: requests.docs.map(doc => ({ id: doc.id, ...doc.data() })),
+      accountActions: auditEntries.docs.map(doc => {
+        const { actor, target, ...entry } = doc.data();
+        return entry;
+      })
+    };
+  }
+  return { lookup, setDisabled, setSubscription, parlays, sendNotice, proposeParlay, notices, dismissNotice,
+    claimProposal, sentNotices, retractNotice,
+    support, auditLog, setSupportStatus, saveSupport, exportAccountData };
+}

@@ -243,6 +243,22 @@ test("health check, legal pages, robots.txt and shared files are public", async 
   }
 });
 
+test("administrator routes reject guests and ordinary accounts, including direct API calls", async () => {
+  const anonymousAccess = await get("/api/admin/access");
+  assert.deepEqual(await anonymousAccess.json(), { enabled: false });
+  assert.equal((await get("/admin")).status, 401);
+  const cookie = await signUp("not-an-admin");
+  const access = await get("/api/admin/access", cookie);
+  assert.deepEqual(await access.json(), { enabled: false });
+  assert.equal((await get("/admin", cookie)).status, 403);
+  assert.equal((await get("/api/admin/support", cookie)).status, 403);
+  assert.equal((await post("/api/admin/user", { query: "someone@example.test" }, cookie,
+    { Origin: server.base })).status, 403);
+  assert.equal((await post("/api/admin/account-status", { uid: "other", disabled: true }, cookie,
+    { Origin: "https://other.example" })).status, 403);
+  assert.equal((await post("/api/admin/account-status", { uid: "other", disabled: true }, cookie)).status, 403);
+});
+
 test("best parlay rejects empty and unsupported selected sports before fetching odds", async () => {
   for (const sports of ["", "invalid", "basketball_nba,invalid"]) {
     const reply = await get(`/api/best-parlay?sport=all&book=fanduel&sports=${encodeURIComponent(sports)}`);

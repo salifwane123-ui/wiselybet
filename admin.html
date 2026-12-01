@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Administration | WiselyBet</title>
+  <script>
+    try { if (JSON.parse(localStorage.getItem("courtside.settings.v1") || "{}").theme === "light") document.documentElement.dataset.theme = "light"; } catch (error) { console.error("Could not read theme:", error); }
+  </script>
+  <style>
+    :root { color-scheme: dark; --bg: #101714; --panel: #1a241d; --text: #eef4ea; --muted: #b6c4b5; --line: #405043; --accent: #c9ef5b; }
+    html[data-theme="light"] { color-scheme: light; --bg: #f3f6ef; --panel: #fff; --text: #18251a; --muted: #526457; --line: #c4d2c3; --accent: #416d12; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+    header, main { width: min(1120px, calc(100% - 32px)); margin: auto; }
+    header { padding: 28px 0 10px; }
+    a { color: var(--accent); }
+    h1 { margin: 8px 0; font-size: clamp(1.7rem, 5vw, 2.4rem); }
+    h2 { margin: 0 0 12px; font-size: 1.15rem; }
+    p { margin: 8px 0; color: var(--muted); }
+    main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 14px; padding: 0 0 35px; }
+    section { min-width: 0; padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+    .wide { grid-column: 1 / -1; }
+    form, .stack { display: grid; gap: 10px; }
+    label { display: grid; gap: 4px; color: var(--muted); }
+    input, select, textarea, button { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; }
+    input, select, textarea { width: 100%; color: var(--text); background: var(--bg); }
+    textarea { min-height: 100px; resize: vertical; }
+    button { cursor: pointer; color: var(--bg); background: var(--accent); border-color: var(--accent); font-weight: 650; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .secondary { color: var(--text); background: transparent; border-color: var(--line); }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .row > * { flex: 1 1 150px; }
+    #status { min-height: 1.5em; color: var(--text); }
+    ul { list-style: none; margin: 0; padding: 0; }
+    li { border-top: 1px solid var(--line); padding: 12px 0; overflow-wrap: anywhere; }
+    li p { white-space: pre-wrap; }
+    .small { font-size: .85rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/">← Back to WiselyBet</a>
+    <h1>Administration</h1>
+    <p>Access is restricted and actions are audited. Parlay changes require the user’s approval.</p>
+    <p id="status" role="status" aria-live="polite"></p>
+  </header>
+  <main>
+    <section class="wide">
+      <h2>Find an account</h2>
+      <form id="lookup-form" class="row">
+        <label>Email or Firebase UID<input id="query" required maxlength="254" autocomplete="off"></label>
+        <button type="submit">Find account</button>
+      </form>
+      <div id="account" hidden>
+        <p id="account-details"></p>
+        <div class="row"><button id="account-toggle" class="secondary" type="button"></button><button id="load-parlays" class="secondary" type="button">Load saved parlays</button></div>
+      </div>
+    </section>
+    <section>
+      <h2>Subscription</h2>
+      <p class="small">This adjusts app access only; no payment is taken or refunded.</p>
+      <form id="subscription-form">
+        <label>Status<select id="subscription-mode"><option value="trial">Trial</option><option value="active">Active plan</option><option value="expired">Expired</option></select></label>
+        <label>Plan<select id="subscription-plan"><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></label>
+        <label>End date and time<input id="subscription-until" type="datetime-local"></label>
+        <button type="submit">Update subscription</button>
+      </form>
+    </section>
+    <section>
+      <h2>Message selected user</h2>
+      <p class="small">Shown inside the app; this does not send an email or phone push.</p>
+      <form id="notice-form">
+        <label>Message<textarea id="notice-text" maxlength="1000" required></textarea></label>
+        <button type="submit">Send in-app message</button>
+      </form>
+      <button id="load-notices" class="secondary" type="button">Show sent messages</button>
+      <ul id="sent-notices"></ul>
+    </section>
+    <section class="wide">
+      <h2>Parlay support</h2>
+      <p class="small">Load an account’s parlays first. Changes are proposed, not applied until the user accepts them.</p>
+      <form id="proposal-form">
+        <label>Parlay<select id="parlay-select" required><option value="">Load an account’s parlays</option></select></label>
+        <label>Proposed change<select id="proposal-action"><option value="rename">Rename parlay</option><option value="remove-pick">Remove a pick</option><option value="delete">Delete parlay, keeping picks separately</option></select></label>
+        <label id="proposal-name-label">New name<input id="proposal-name" maxlength="40"></label>
+        <label id="proposal-pick-label" hidden>Pick<select id="proposal-pick"></select></label>
+        <button type="submit">Send proposal for approval</button>
+      </form>
+    </section>
+    <section>
+      <h2>Support requests</h2>
+      <p class="small">Shows the latest 50 requests submitted after this feature was enabled. Select an account to reply with an in-app message.</p>
+      <button id="load-support" class="secondary" type="button">Refresh requests</button>
+      <ul id="support-list"></ul>
+    </section>
+    <section>
+      <h2>Audit log</h2>
+      <p class="small">Latest 50 administrator actions. Message contents are not included.</p>
+      <button id="load-audit" class="secondary" type="button">Refresh audit log</button>
+      <ul id="audit-list"></ul>
+    </section>
+  </main>
+  <script>
+    (() => {
+      const $ = id => document.getElementById(id);
+      let account = null, parlays = [];
+      const status = (message, error = false) => { $("status").textContent = message; $("status").setAttribute("role", error ? "alert" : "status"); };
+      async function api(path, body) {
+        const response = await fetch(path, body === undefined ? {} : {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+        });
+        const value = await response.json();
+        if (!response.ok) throw new Error(value.error || `Request failed (${response.status}).`);
+        return value;
+      }
+      function current() {
+        if (!account) throw new Error("Find an account first.");
+        return account;
+      }
+      async function run(task) {
+        try { status("Working…"); await task(); } catch (error) { status(error.message || "The request failed.", true); }
+      }
+      async function lookup(query) {
+        account = null; parlays = []; $("account").hidden = true; renderParlays();
+        account = await api("/api/admin/user", { query });
+        $("account-details").textContent = `${account.email || "No email"} · UID ${account.uid} · ${account.disabled ? "Sign-in disabled" : "Sign-in enabled"} · Plan ${account.subscription.plan || "none"}${account.subscription.planUntil ? ` until ${new Date(account.subscription.planUntil).toLocaleString()}` : ""}`;
+        $("account-toggle").textContent = account.disabled ? "Re-enable sign-in" : "Disable sign-in";
+        $("account").hidden = false;
+        status("Account loaded.");
+      }
+      function renderParlays() {
+        const select = $("parlay-select");
+        select.replaceChildren(new Option(parlays.length ? "Choose a parlay" : "No parlays loaded", ""));
+        parlays.forEach((entry, index) => select.add(new Option(entry.parlay.name || "Unnamed parlay", String(index))));
+        renderProposal();
+      }
+      function renderProposal() {
+        const action = $("proposal-action").value;
+        $("proposal-name-label").hidden = action !== "rename";
+        $("proposal-pick-label").hidden = action !== "remove-pick";
+        const entry = parlays[Number($("parlay-select").value)];
+        const pick = $("proposal-pick");
+        pick.replaceChildren(new Option("Choose a pick", ""));
+        if ($("parlay-select").value && entry) entry.picks.forEach((item, index) =>
+          pick.add(new Option(`${item.name || "Player"} · ${item.stat || ""} · target ${item.target || ""}`, String(index))));
+      }
+      $("lookup-form").addEventListener("submit", event => { event.preventDefault(); void run(() => lookup($("query").value.trim())); });
+      $("account-toggle").addEventListener("click", () => void run(async () => {
+        const user = current(), disabled = !user.disabled;
+        if (!confirm(`${disabled ? "Disable" : "Re-enable"} sign-in for ${user.email || user.uid}?`)) { status("No change made."); return; }
+        await api("/api/admin/account-status", { uid: user.uid, disabled });
+        await lookup(user.uid); status("Account status updated.");
+      }));
+      $("subscription-form").addEventListener("submit", event => { event.preventDefault(); void run(async () => {
+        const user = current(), mode = $("subscription-mode").value;
+        const until = mode === "expired" ? 0 : new Date($("subscription-until").value).getTime();
+        if (!confirm(`Update subscription access for ${user.email || user.uid}?`)) { status("No change made."); return; }
+        await api("/api/admin/subscription", { uid: user.uid, mode, plan: $("subscription-plan").value, until });
+        await lookup(user.uid); status("Subscription updated; no payment was processed.");
+      }); });
+      $("notice-form").addEventListener("submit", event => { event.preventDefault(); void run(async () => {
+        const user = current();
+        await api("/api/admin/notification", { uid: user.uid, message: $("notice-text").value });
+        $("notice-text").value = ""; status("In-app message sent to the selected account.");
+      }); });
+      $("load-notices").addEventListener("click", () => void run(async () => {
+        const user = current(), result = await api(`/api/admin/notifications?uid=${encodeURIComponent(user.uid)}`);
+        const list = $("sent-notices"); list.replaceChildren();
+        for (const item of result.notifications) {
+          const li = document.createElement("li"), body = document.createElement("p");
+          body.textContent = item.text; li.append(body);
+          const retract = document.createElement("button"); retract.type = "button"; retract.className = "secondary";
+          retract.textContent = item.acceptedAt ? "Already approved" : "Retract";
+          retract.disabled = Boolean(item.acceptedAt);
+          retract.addEventListener("click", () => void run(async () => {
+            if (!confirm("Retract this message?")) { status("No change made."); return; }
+            await api("/api/admin/retract", { uid: user.uid, id: item.id }); li.remove(); status("Message retracted.");
+          }));
+          li.append(retract); list.append(li);
+        }
+        status(`Loaded ${result.notifications.length} active messages.`);
+      }));
+      $("load-parlays").addEventListener("click", () => void run(async () => {
+        const user = current(); const result = await api(`/api/admin/parlays?uid=${encodeURIComponent(user.uid)}`);
+        parlays = result.parlays; renderParlays(); status(`Loaded ${parlays.length} parlays.`);
+      }));
+      $("parlay-select").addEventListener("change", renderProposal);
+      $("proposal-action").addEventListener("change", renderProposal);
+      $("proposal-form").addEventListener("submit", event => { event.preventDefault(); void run(async () => {
+        const user = current(), index = $("parlay-select").value;
+        if (!index || !parlays[Number(index)]) throw new Error("Choose a parlay.");
+        const entry = parlays[Number(index)], action = $("proposal-action").value;
+        const pickIndex = $("proposal-pick").value;
+        if (action === "remove-pick" && (!pickIndex || !entry.picks[Number(pickIndex)])) throw new Error("Choose a pick.");
+        await api("/api/admin/parlay-proposal", { uid: user.uid, parlayId: entry.parlay.id, action,
+          name: $("proposal-name").value, pickKey: action === "remove-pick" ? entry.picks[Number(pickIndex)].key : "" });
+        status("Proposal sent. The parlay will change only if the user approves it.");
+      }); });
+      $("load-support").addEventListener("click", () => void run(async () => {
+        const result = await api("/api/admin/support"); const list = $("support-list"); list.replaceChildren();
+        for (const item of result.requests) {
+          const li = document.createElement("li"), heading = document.createElement("strong"), body = document.createElement("p");
+          heading.textContent = `${item.topic} · ${item.status} · ${new Date(item.createdAt).toLocaleString()}`;
+          body.textContent = item.message; li.append(heading, body);
+          const row = document.createElement("div"); row.className = "row";
+          const open = document.createElement("button"); open.type = "button"; open.className = "secondary"; open.textContent = "Select account";
+          open.addEventListener("click", () => void run(async () => { $("query").value = item.uid; await lookup(item.uid); }));
+          const toggle = document.createElement("button"); toggle.type = "button"; toggle.className = "secondary"; toggle.textContent = item.status === "open" ? "Close request" : "Reopen request";
+          toggle.addEventListener("click", () => void run(async () => {
+            await api("/api/admin/support-status", { id: item.id, status: item.status === "open" ? "closed" : "open" });
+            $("load-support").click();
+          }));
+          row.append(open, toggle); li.append(row); list.append(li);
+        }
+        status(`Loaded ${result.requests.length} support requests.`);
+      }));
+      $("load-audit").addEventListener("click", () => void run(async () => {
+        const result = await api("/api/admin/audit"); const list = $("audit-list"); list.replaceChildren();
+        for (const entry of result.entries) {
+          const li = document.createElement("li"); li.textContent = `${new Date(entry.at).toLocaleString()} · ${entry.action} · actor ${entry.actor}${entry.target ? ` · account ${entry.target}` : ""}`; list.append(li);
+        }
+        status(`Loaded ${result.entries.length} audit entries.`);
+      }));
+    })();
+  </script>
+</body>
+</html>

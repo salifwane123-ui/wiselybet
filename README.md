@@ -84,6 +84,8 @@ All settings come from environment variables.
 | `FIREBASE_KEY_JSON` | (none) | Firebase service-account JSON, raw or base64. |
 | `FIREBASE_KEY_FILE` | `./firebase-key.json` | Service-account file, used when `FIREBASE_KEY_JSON` is empty. |
 | `FIREBASE_WEB_JSON` | `./firebase-web.json` | Firebase web config (`apiKey`, `authDomain`, `projectId`, `appId`). |
+| `ADMIN_CONSOLE_ENABLED` | off | `1` enables the Firebase administrator console and saves new feedback as support requests. Do not enable until the prerequisites below are met. |
+| `ADMIN_UIDS` | (none) | Comma-separated Firebase UIDs permitted to use the administrator console; each must also have an enabled Firestore access flag. |
 | `DATA_DIR` | `./data` | Folder for local accounts and sessions (local mode only). |
 | `TRIAL_MINUTES` | `5` | Free-trial length for new accounts. |
 | `SUBSCRIPTIONS_DEMO` | on | Demo checkout that takes no payment. `0` turns checkout off until real payments are connected. |
@@ -96,6 +98,16 @@ All settings come from environment variables.
 | `SUPPORT_EMAIL` | (none) | Public support address shown on the legal pages. Without it, they point to the in-app feedback form. |
 
 Keep secrets such as `firebase-key.json` and `.env` out of git; both are listed in `.gitignore`.
+
+### Administrator console
+
+The console is disabled by default and requires Firebase. The proposal approval flow does not prevent all cross-device sync conflicts: a concurrent edit may overwrite a change. Real Firebase end-to-end testing is still needed.
+
+Before any activation, verify the live Firebase project's Firestore security rules with the rules simulator or emulator. Ordinary Firebase clients must not read or write `adminAccess`, `adminNotifications` (including its subcollections), `supportRequests`, or `adminAudit`. Check **all** overlapping wildcard matches: Firestore grants access if any matching `allow` expression permits it, so adding a narrower `deny` does not override an existing permissive rule. Do not replace existing rules without reviewing their effects on the rest of the application. The server's Firebase Admin SDK bypasses Firestore rules.
+
+After securing and testing the project, add the chosen Firebase Authentication UID to the server's `ADMIN_UIDS`, create the Firestore document `adminAccess/{uid}` with the boolean field `enabled: true`, and set `ADMIN_CONSOLE_ENABLED=1`. Both the allowlist and the exact boolean are required for each request; set the field to `false` or remove the UID to revoke console access. Avoid sharing service-account credentials or adding them to the repository.
+
+The console can look up an account, change sign-in or subscription status, send in-app notices, propose parlay changes, and manage newly submitted support requests. Notices are not email or push notifications, and proposals require the account owner's action. Subscription changes do not process payments. Feedback submitted before activation is not imported. Audit entries and support records are retained until account deletion; dismissing a notice removes it. Subscription cache invalidation is local to the running server instance.
 
 ### Odds providers and key changes
 
