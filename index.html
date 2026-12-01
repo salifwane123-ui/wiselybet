@@ -2590,6 +2590,12 @@
     .app-dialog-actions button { width: auto; min-height: 40px; padding: 8px 16px; border-radius: 10px; font-size: .82rem; }
     .app-dialog-actions button[hidden] { display: none; }
     .app-dialog-actions button:disabled { cursor: not-allowed; }
+    .app-dialog-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0; padding: 12px; border-radius: 10px; background: rgba(0,0,0,.2); }
+    .app-dialog-stats-row { display: grid; gap: 4px; }
+    .app-dialog-stats-row strong { font-size: .85rem; color: #e7f0ea; }
+    .app-dialog-stats-row span { font-size: .78rem; color: var(--muted); }
+    .app-dialog-stats-row .loss { color: #ffb3b3; }
+    .app-dialog-stats-row .gain { color: #c9ef5b; }
     .app-dialog-cancel { border: 1px solid #2d3e50; background: transparent; color: var(--muted); font-weight: 700; }
     .app-dialog-cancel:hover:not(:disabled) { background: transparent; color: #e7f0ea; }
     .app-dialog-primary { background: #c9ef5b; color: #16200a; font-weight: 800; }
@@ -11178,6 +11184,53 @@
         return [];
       }
     }
+    function recordBettingOutcome(tracker, outcome) {
+      try {
+        const today = new Date().toISOString().split('T')[0];
+        const riskData = JSON.parse(localStorage.getItem(bettingRiskDataKey) || "{}");
+        
+        if (!riskData[today]) {
+          riskData[today] = {
+            date: today,
+            startTime: Date.now(),
+            bets: [],
+            dailyLosses: 0,
+            dailyWins: 0,
+            dailyNetProfit: 0,
+            bettingCount: 0,
+            lastBetTime: Date.now()
+          };
+        }
+
+        const record = riskData[today];
+        const stake = tracker.stake || 50;
+        const payout = outcome === "win" ? stake * 2 : 0;
+        
+        if (outcome === "win") {
+          record.dailyWins += payout;
+          record.dailyNetProfit += payout - stake;
+        } else if (outcome === "loss") {
+          record.dailyLosses += stake;
+          record.dailyNetProfit -= stake;
+        }
+
+        record.bets.push({
+          timestamp: Date.now(),
+          identity: tracker.key || tracker.name,
+          stake: stake,
+          payout: payout,
+          outcome: outcome
+        });
+
+        record.bettingCount = record.bets.length;
+        record.lastBetTime = Date.now();
+
+        riskData[today] = record;
+        localStorage.setItem(bettingRiskDataKey, JSON.stringify(riskData));
+      } catch {
+        // Silently fail if localStorage not available
+      }
+    }
     function recordHistory(tracker, final, result) {
       const history = readHistory();
       // One result per pick and line, even when the pick sits in several parlays or is seen again after a reload.
@@ -11192,6 +11245,10 @@
       const side = trackerSide(tracker);
       if (history.some(item => sameGame(item) && item.name === tracker.name && item.stat === tracker.stat &&
           Number(item.target) === Number(tracker.target) && trackerSide(item) === side)) return;
+      
+      // Record betting outcome for responsible betting feature
+      recordBettingOutcome(tracker, result === "win" ? "win" : "loss");
+      
       history.unshift({
         name: tracker.name,
         stat: tracker.stat,
@@ -13274,17 +13331,187 @@
       </div>
     </form>
   </dialog>
+  <dialog id="betting-recommendation-dialog" class="app-dialog" aria-labelledby="betting-recommendation-title">
+    <form id="betting-recommendation-form" class="app-dialog-body">
+      <div class="app-dialog-head">
+        <span class="app-dialog-icon is-danger" aria-hidden="true">⚠</span>
+        <h2 id="betting-recommendation-title">Call It for the Day</h2>
+      </div>
+      <p class="app-dialog-intro" id="betting-recommendation-message"></p>
+      <div id="betting-recommendation-stats" class="app-dialog-stats"></div>
+      <p class="app-dialog-note">Responsible gambling is about staying in control. If you're concerned, please call <strong>1-800-GAMBLER</strong> (1-800-426-2537) or visit <a href="https://www.ncpgambling.org/" target="_blank">ncpgambling.org</a> for support.</p>
+      <div class="app-dialog-actions">
+        <button type="button" class="app-dialog-cancel" id="betting-recommendation-continue">Continue Betting</button>
+        <button type="button" class="app-dialog-primary" id="betting-recommendation-break">Take a Break</button>
+      </div>
+    </form>
+  </dialog>
   <script>
     // Responsible play and account care: the time check, Take a break, feedback and account deletion.
     (() => {
       if (new URLSearchParams(location.search).has("embed")) return;
       const breakKey = "courtside.break.v1";
+      const bettingRiskDataKey = "courtside.bettingRisk.v1";
       const sessionKey = "wiselybet.session.v1";
       const signedIn = Boolean(window.wiselyUser);
       const root = document.documentElement;
       const readJson = key => {
         try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; }
       };
+
+      // Responsible Betting: assess risk and generate recommendations
+      function assessBettingRisk(record, now = Date.now()) {
+        if (!record || !record.bets || record.bets.length === 0) {
+          return { level: "none", reasons: [], shouldRecommendBreak: false };
+        }
+
+        const reasons = [];
+        let riskScore = 0;
+
+        // Check 1: Excessive daily losses
+        const excessiveLoesThreshold = 400;
+        if (record.dailyLosses > excessiveLoesThreshold) {
+          reasons.push(`Daily losses ($${record.dailyLosses.toFixed(2)}) exceed recommended threshold`);
+          riskScore += 3;
+        }
+
+        // Check 2: Chasing losses (rebetting profits)
+        if (record.dailyNetProfit < 0 && record.bettingCount > 4) {
+          const totalBetAmount = record.dailyLosses + record.dailyWins;
+          const losesPercentage = (record.dailyLosses / (totalBetAmount || 1)) * 100;
+          
+          if (losesPercentage > 55) {
+            reasons.push(`Losing streak detected: ${losesPercentage.toFixed(0)}% of bets are losses`);
+            riskScore += 2.5;
+          }
+        }
+
+        // Check 3: High betting frequency in short time
+        if (record.bettingCount > 8) {
+          const timeSinceStart = record.lastBetTime - record.startTime;
+          const hoursSpent = timeSinceStart / (1000 * 60 * 60);
+          const betsPerHour = record.bettingCount / Math.max(hoursSpent, 0.1);
+          
+          if (betsPerHour > 2.5) {
+            reasons.push(`High betting frequency: ${betsPerHour.toFixed(1)} bets per hour`);
+            riskScore += 2;
+          }
+        }
+
+        // Check 4: Consecutive losses
+        const recentBets = record.bets.slice(-5);
+        const consecutiveLosses = recentBets.filter(b => b.outcome === "loss").length;
+        if (consecutiveLosses >= 3) {
+          reasons.push(`${consecutiveLosses} losses in the last 5 bets - consider taking a break`);
+          riskScore += 1.5;
+        }
+
+        // Check 5: Increasing bet sizes
+        if (record.bets.length >= 4) {
+          const recentStakes = record.bets.slice(-3).map(b => b.stake || 0).filter(s => s > 0);
+          const earlyStakes = record.bets.slice(0, 3).map(b => b.stake || 0).filter(s => s > 0);
+          
+          if (recentStakes.length > 0 && earlyStakes.length > 0) {
+            const avgRecent = recentStakes.reduce((a, b) => a + b, 0) / recentStakes.length;
+            const avgEarly = earlyStakes.reduce((a, b) => a + b, 0) / earlyStakes.length;
+            
+            if (avgRecent > avgEarly * 1.3) {
+              reasons.push(`Bet sizes increasing over time - potential sign of chasing losses`);
+              riskScore += 1.5;
+            }
+          }
+        }
+
+        // Determine risk level
+        let level = "none";
+        if (riskScore >= 2.5) level = "high";
+        else if (riskScore >= 1.5) level = "medium";
+        else if (riskScore > 0) level = "low";
+
+        return {
+          level,
+          riskScore,
+          reasons,
+          shouldRecommendBreak: level === "high" || (level === "medium" && record.bettingCount > 7)
+        };
+      }
+
+      function getTodayRecord() {
+        const today = new Date().toISOString().split('T')[0];
+        const riskData = readJson(bettingRiskDataKey) || {};
+        return riskData[today] || null;
+      }
+
+      function shouldShowBettingRecommendation() {
+        const record = getTodayRecord();
+        if (!record) return false;
+        
+        const assessment = assessBettingRisk(record);
+        if (!assessment.shouldRecommendBreak) return false;
+
+        const today = new Date().toISOString().split('T')[0];
+        const shownTodayKey = `courtside.bettingRecommendationShown.${today}`;
+        return !readJson(shownTodayKey);
+      }
+
+      function markBettingRecommendationShown() {
+        const today = new Date().toISOString().split('T')[0];
+        const shownTodayKey = `courtside.bettingRecommendationShown.${today}`;
+        try {
+          localStorage.setItem(shownTodayKey, JSON.stringify({ shown: true, at: Date.now() }));
+        } catch { /* ignore */ }
+      }
+
+      function showBettingRecommendation() {
+        const record = getTodayRecord();
+        if (!record) return;
+
+        const assessment = assessBettingRisk(record);
+        const dialog = document.querySelector("#betting-recommendation-dialog");
+        const messageEl = document.querySelector("#betting-recommendation-message");
+        const statsEl = document.querySelector("#betting-recommendation-stats");
+
+        // Build message
+        let message = "Based on your betting activity today, we recommend taking a break:\n\n";
+        if (record.dailyNetProfit < 0) {
+          message += `• You've lost $${Math.abs(record.dailyNetProfit).toFixed(2)} so far today\n`;
+          message += "• Continuing to bet may lead to larger losses\n";
+        }
+        if (record.bettingCount > 8) {
+          const timeSpent = Math.round((record.lastBetTime - record.startTime) / 60_000);
+          message += `• You've placed ${record.bettingCount} bets in ${timeSpent} minutes\n`;
+          message += "• Taking a break can help you make more thoughtful decisions\n";
+        }
+        if (assessment.reasons.length > 0) {
+          message += `• ${assessment.reasons[0]}\n`;
+        }
+        message += "\nRemember: Gambling should be fun and within your means.";
+
+        messageEl.textContent = message;
+
+        // Build stats
+        statsEl.innerHTML = `
+          <div class="app-dialog-stats-row">
+            <strong>Total Bets</strong>
+            <span>${record.bettingCount}</span>
+          </div>
+          <div class="app-dialog-stats-row">
+            <strong>Wins</strong>
+            <span class="gain">$${record.dailyWins.toFixed(2)}</span>
+          </div>
+          <div class="app-dialog-stats-row">
+            <strong>Losses</strong>
+            <span class="loss">$${record.dailyLosses.toFixed(2)}</span>
+          </div>
+          <div class="app-dialog-stats-row">
+            <strong>Net Profit</strong>
+            <span class="${record.dailyNetProfit < 0 ? 'loss' : 'gain'}">${record.dailyNetProfit < 0 ? '-' : ''}$${Math.abs(record.dailyNetProfit).toFixed(2)}</span>
+          </div>
+        `;
+
+        dialog.showModal();
+        markBettingRecommendationShown();
+      }
 
       // A finished break is cleared so it stops following the account around.
       const savedBreak = readJson(breakKey);
@@ -13364,6 +13591,11 @@
           showReminder(now - state.start);
         }
         try { localStorage.setItem(sessionKey, JSON.stringify(state)); } catch { /* no time check without storage */ }
+
+        // Check for betting recommendation (responsible betting)
+        if (shouldShowBettingRecommendation() && !document.querySelector("#betting-recommendation-dialog[open]")) {
+          showBettingRecommendation();
+        }
       }
       document.querySelector("#session-keep").addEventListener("click", hideReminder);
       document.querySelector("#session-break").addEventListener("click", () => {
@@ -13372,6 +13604,16 @@
       });
       window.addEventListener("resize", placeReminder);
       document.addEventListener("visibilitychange", tick);
+      
+      // Betting recommendation dialog handlers
+      document.querySelector("#betting-recommendation-continue").addEventListener("click", () => {
+        document.querySelector("#betting-recommendation-dialog").close();
+      });
+      document.querySelector("#betting-recommendation-break").addEventListener("click", () => {
+        document.querySelector("#betting-recommendation-dialog").close();
+        openBreak();
+      });
+
       setInterval(tick, 30_000);
       tick();
 
