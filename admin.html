@@ -30,17 +30,19 @@
     .topbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 22px 0; border-bottom: 1px solid var(--line); }
     .brand { color: var(--text); text-decoration: none; font-weight: 800; letter-spacing: .03em; }
     .brand span { color: var(--accent); }
-    .hero { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 16px; padding: 32px 0 24px; }
+    .hero { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 16px; padding: 28px 0 18px; }
     .eyebrow { color: var(--accent); font-size: .75rem; font-weight: 800; text-transform: uppercase; letter-spacing: .12em; }
     .hero p { max-width: 62ch; margin-top: 9px; }
     .secure { border: 1px solid var(--line); border-radius: 999px; padding: 7px 12px; color: var(--muted); font-size: .8rem; }
     #status { min-height: 1.5em; margin-bottom: 12px; color: var(--text); }
     #status[role="alert"], .error { color: var(--danger); }
-    .workspace { display: grid; grid-template-columns: minmax(270px, 360px) minmax(0, 1fr); gap: 18px; align-items: start; padding-bottom: 48px; }
+    .workspace { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 20px; align-items: start; padding-bottom: 48px; }
     fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
     .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
     .panel { min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
-    .directory { position: sticky; top: 16px; }
+    .admin-nav { position: sticky; top: 16px; display: grid; gap: 6px; padding: 12px; }
+    .admin-nav a { display: block; padding: 10px 12px; border-radius: 9px; color: var(--text); text-decoration: none; font-weight: 650; }
+    .admin-nav a:hover, .admin-nav a:first-of-type { background: var(--panel-alt); }
     .panel-heading { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 14px; }
     .panel-heading p { margin-top: 3px; }
     .small { font-size: .84rem; }
@@ -48,13 +50,25 @@
     label { display: grid; gap: 5px; color: var(--muted); font-size: .9rem; font-weight: 600; }
     .inline { display: flex; gap: 8px; flex-wrap: wrap; }
     .inline > * { flex: 1 1 140px; }
-    .directory-list, .item-list { list-style: none; padding: 0; margin: 0; }
-    .directory-list { max-height: 50vh; overflow-y: auto; }
-    .directory-list li + li, .item-list li + li { border-top: 1px solid var(--line); }
-    .customer { display: block; width: 100%; text-align: left; color: var(--text); background: transparent; border: 1px solid transparent; overflow-wrap: anywhere; }
-    .customer:hover, .customer[aria-current="true"] { background: var(--panel-alt); border-color: var(--line); }
-    .customer strong, .customer span { display: block; }
-    .customer span { color: var(--muted); font-size: .8rem; font-weight: 400; }
+    .directory-tools { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+    .directory-tools label { flex: 1 1 150px; }
+    .directory-tools .search { flex: 2 1 260px; }
+    .directory-tools button { flex: 0 0 auto; }
+    .table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+    .customer-table { width: 100%; min-width: 760px; border-collapse: collapse; text-align: left; }
+    .customer-table th { background: var(--panel-alt); color: var(--muted); font-size: .78rem; font-weight: 700; }
+    .customer-table th, .customer-table td { padding: 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+    .customer-table tbody tr:last-child td { border-bottom: 0; }
+    .customer-table tbody tr:hover, .customer-table tbody tr.selected { background: var(--panel-alt); }
+    .customer-table td { overflow-wrap: anywhere; }
+    .customer-id { color: var(--muted); font-size: .77rem; }
+    .customer-name { display: flex; align-items: center; gap: 10px; min-width: 220px; }
+    .avatar { display: grid; flex: 0 0 36px; width: 36px; height: 36px; place-items: center; border-radius: 50%; background: var(--panel-alt); border: 1px solid var(--line); color: var(--accent); font-weight: 800; }
+    .customer-table .open-customer { min-height: 40px; white-space: nowrap; }
+    .state-chip { display: inline-block; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; font-size: .8rem; white-space: nowrap; }
+    .state-chip.recent { color: var(--accent); }
+    .item-list { list-style: none; padding: 0; margin: 0; }
+    .item-list li + li { border-top: 1px solid var(--line); }
     .content { display: grid; gap: 16px; min-width: 0; }
     .empty { padding: 45px 24px; text-align: center; }
     .empty p { margin: 10px auto 0; max-width: 48ch; }
@@ -76,8 +90,8 @@
     [hidden] { display: none !important; }
     @media (max-width: 850px) {
       .workspace { grid-template-columns: minmax(0, 1fr); }
-      .directory { position: static; }
-      .directory-list { max-height: 320px; }
+      .admin-nav { position: static; display: flex; overflow-x: auto; }
+      .admin-nav a { white-space: nowrap; }
     }
     @media (max-width: 500px) { .shell { width: calc(100% - 24px); } .panel { padding: 16px; } .hero { padding-top: 24px; } }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
@@ -92,22 +106,32 @@
   <main class="shell">
     <fieldset id="workspace-controls"><legend class="visually-hidden">Administration workspace</legend>
       <div class="workspace">
-        <aside class="panel directory" aria-labelledby="customers-heading">
-          <div class="panel-heading"><div><div class="eyebrow">Directory</div><h2 id="customers-heading">Customers</h2><p id="directory-count" class="small">Loading customers…</p></div><button id="refresh-users" class="secondary" type="button">Refresh</button></div>
-          <div class="stack">
-            <label>Filter loaded customers<input id="filter-users" type="search" autocomplete="off" placeholder="Email or account ID"></label>
-            <p class="small">Filter searches loaded customers. Use exact lookup to find any account.</p>
-            <p class="small">Recent activity means an app request within five minutes when checked, including background requests. It does not confirm the customer is online. Refresh to update.</p>
-            <form id="lookup-form" class="stack">
-              <label>Exact email or Firebase UID<input id="query" required maxlength="254" autocomplete="off"></label>
-              <button type="submit" class="secondary">Find account</button>
-            </form>
-            <ul id="user-list" class="directory-list" aria-label="Loaded customers"></ul>
-            <p id="directory-empty" class="small" hidden></p>
-            <button id="load-more-users" class="secondary" type="button" hidden>Load more customers</button>
-          </div>
-        </aside>
+        <nav class="panel admin-nav" aria-label="Administration sections">
+          <a href="#directory">Customers</a><a href="#customer-section">Customer details</a><a href="#support-overview">Support requests</a><a href="#audit-overview">Audit log</a>
+        </nav>
         <div class="content">
+          <section id="directory" class="panel" aria-labelledby="customers-heading">
+            <div class="panel-heading"><div><div class="eyebrow">Directory</div><h2 id="customers-heading">Customer management</h2><p id="directory-count" class="small">Loading customers…</p></div></div>
+            <div class="stack">
+              <div class="directory-tools">
+                <label class="search">Search loaded customers<input id="filter-users" type="search" autocomplete="off" placeholder="Email or account ID"></label>
+                <label>Sign-in<select id="filter-access"><option value="all">All accounts</option><option value="enabled">Enabled</option><option value="disabled">Disabled</option></select></label>
+                <label>Subscription<select id="filter-plan"><option value="all">All plans</option><option value="active">Active plan</option><option value="trial">Trial</option><option value="expired">Expired</option><option value="not-started">Not started</option></select></label>
+                <label>Activity<select id="filter-activity"><option value="all">All activity</option><option value="recent">Recent activity</option><option value="not-recent">No recent activity</option><option value="unknown">Activity unknown</option></select></label>
+                <button id="refresh-users" class="secondary" type="button">Refresh</button>
+              </div>
+              <p class="small">Search and filters apply to loaded customers only. Recent activity reflects app requests, including background requests, within five minutes of the displayed check time; it does not confirm the customer is online.</p>
+              <details><summary>Find any account by exact email or Firebase UID</summary><div class="stack">
+                <form id="lookup-form" class="inline"><label>Exact email or Firebase UID<input id="query" required maxlength="254" autocomplete="off"></label><button type="submit" class="secondary">Find account</button></form>
+              </div></details>
+              <div class="table-wrap" role="region" aria-label="Customer directory; scroll horizontally to see all columns" tabindex="0">
+                <table class="customer-table"><caption class="visually-hidden">Loaded customers</caption><thead><tr><th scope="col">Customer</th><th scope="col">Sign-in</th><th scope="col">Subscription</th><th scope="col">Activity</th><th scope="col">Last app request</th><th scope="col">Account</th></tr></thead><tbody id="user-list"></tbody></table>
+              </div>
+              <p id="directory-empty" class="small" hidden></p>
+              <div><button id="load-more-users" class="secondary" type="button" hidden>Load more customers</button></div>
+            </div>
+          </section>
+          <div id="customer-section" class="content">
           <section id="empty-account" class="panel empty"><div class="eyebrow">Customer workspace</div><h2>Select a customer</h2><p>Open a customer from the directory or find one by exact email or Firebase UID to view their account and support history.</p></section>
           <fieldset id="account-workspace" hidden disabled><legend class="visually-hidden">Selected customer</legend>
             <div class="content">
@@ -154,9 +178,10 @@
               </div>
             </div>
           </fieldset>
+          </div>
           <div class="cards">
-            <section class="panel"><details><summary>All recent support requests</summary><div class="stack"><p class="small">Latest 50 requests across customers, saved since this feature was enabled.</p><button id="load-all-support" class="secondary" type="button">Refresh requests</button><ul id="all-support-list" class="item-list"></ul></div></details></section>
-            <section class="panel"><details><summary>Audit log</summary><div class="stack"><p class="small">Latest 50 administrator actions. Message contents are not included.</p><button id="load-audit" class="secondary" type="button">Refresh audit log</button><ul id="audit-list" class="item-list"></ul></div></details></section>
+            <section id="support-overview" class="panel"><details><summary>All recent support requests</summary><div class="stack"><p class="small">Latest 50 requests across customers, saved since this feature was enabled.</p><button id="load-all-support" class="secondary" type="button">Refresh requests</button><ul id="all-support-list" class="item-list"></ul></div></details></section>
+            <section id="audit-overview" class="panel"><details><summary>Audit log</summary><div class="stack"><p class="small">Latest 50 administrator actions. Message contents are not included.</p><button id="load-audit" class="secondary" type="button">Refresh audit log</button><ul id="audit-list" class="item-list"></ul></div></details></section>
           </div>
         </div>
       </div>
@@ -204,17 +229,36 @@
       }
       function renderUsers() {
         const list = $("user-list"), filter = $("filter-users").value.trim().toLowerCase();
-        const shown = users.filter(user => `${user.email} ${user.uid}`.toLowerCase().includes(filter));
+        const access = $("filter-access").value, plan = $("filter-plan").value, activity = $("filter-activity").value;
+        const shown = users.filter(user =>
+          `${user.email} ${user.uid}`.toLowerCase().includes(filter) &&
+          (access === "all" || (access === "disabled" ? user.disabled : !user.disabled)) &&
+          (plan === "all" || user.subscriptionStatus === plan) &&
+          (activity === "all" || user.activity.status === activity));
         list.replaceChildren();
         for (const user of shown) {
-          const li = document.createElement("li"), button = document.createElement("button"), name = document.createElement("strong"), meta = document.createElement("span"), activity = document.createElement("span");
-          button.type = "button"; button.className = "customer"; button.setAttribute("aria-current", String(account?.uid === user.uid));
-          name.textContent = user.email || "No email"; meta.textContent = `${user.uid} · ${user.disabled ? "Sign-in disabled" : "Sign-in enabled"}`;
-          activity.textContent = `${activityLabel(user.activity)} · ${subscriptionLabel(user.subscriptionStatus)}`;
-          button.append(name, meta, activity); button.addEventListener("click", () => void run(() => lookup(user.uid, true)));
-          li.append(button); list.append(li);
+          const row = document.createElement("tr"), identity = document.createElement("td"), person = document.createElement("div");
+          const avatar = document.createElement("span"), details = document.createElement("div"), name = document.createElement("strong"), id = document.createElement("div");
+          row.className = account?.uid === user.uid ? "selected" : "";
+          person.className = "customer-name"; avatar.className = "avatar"; avatar.setAttribute("aria-hidden", "true");
+          avatar.textContent = (user.email || "?").charAt(0).toUpperCase();
+          name.textContent = user.email || "No email"; id.className = "customer-id"; id.textContent = user.uid;
+          details.append(name, id); person.append(avatar, details); identity.append(person); row.append(identity);
+          const signIn = document.createElement("td"), planCell = document.createElement("td"), activityCell = document.createElement("td"), lastActive = document.createElement("td"), action = document.createElement("td");
+          signIn.textContent = user.disabled ? "Disabled" : "Enabled";
+          planCell.textContent = subscriptionLabel(user.subscriptionStatus);
+          const chip = document.createElement("span"), checked = document.createElement("div");
+          chip.className = `state-chip${user.activity.status === "recent" ? " recent" : ""}`;
+          chip.textContent = ({ recent: "Recent activity", "not-recent": "No recent activity", unknown: "Activity unknown" })[user.activity.status] || "Activity unknown";
+          checked.className = "customer-id"; checked.textContent = `Checked ${date(user.activity.checkedAt)}`;
+          activityCell.append(chip, checked); lastActive.textContent = date(user.activity.lastActiveAt);
+          const button = document.createElement("button"); button.type = "button"; button.className = "secondary open-customer";
+          button.textContent = "Open"; button.setAttribute("aria-label", `Open ${user.email || user.uid}`);
+          button.setAttribute("aria-current", String(account?.uid === user.uid));
+          button.addEventListener("click", () => void run(() => lookup(user.uid, true))); action.append(button);
+          row.append(signIn, planCell, activityCell, lastActive, action); list.append(row);
         }
-        $("directory-count").textContent = `${users.length} customer${users.length === 1 ? "" : "s"} loaded${nextPageToken ? " · more available" : ""}`;
+        $("directory-count").textContent = `${shown.length} shown · ${users.length} customer${users.length === 1 ? "" : "s"} loaded${nextPageToken ? " · more available" : ""}`;
         $("directory-empty").hidden = shown.length > 0;
         $("directory-empty").textContent = users.length ? "No loaded customers match this filter." : "No customers found.";
         $("load-more-users").hidden = !nextPageToken;
@@ -344,6 +388,7 @@
         status(`Loaded ${result.requests.length} recent support requests.`);
       }
       $("filter-users").addEventListener("input", renderUsers);
+      for (const id of ["filter-access", "filter-plan", "filter-activity"]) $(id).addEventListener("change", renderUsers);
       $("refresh-users").addEventListener("click", () => void run(() => loadUsers(true)));
       $("load-more-users").addEventListener("click", () => void run(() => loadUsers()));
       $("lookup-form").addEventListener("submit", event => { event.preventDefault(); void run(() => lookup($("query").value.trim(), true)); });
