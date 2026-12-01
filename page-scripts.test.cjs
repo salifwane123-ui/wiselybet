@@ -51,7 +51,7 @@ test("the decorative face appears briefly and pauses for hidden pages or reduced
     timers.delete(id);
     timer.fn();
   };
-  runTimer(60000);
+  runTimer(17500);
   assert.ok(classes.has("is-visible"));
   runTimer(4000);
   assert.equal(classes.has("is-visible"), false);
@@ -60,7 +60,7 @@ test("the decorative face appears briefly and pauses for hidden pages or reduced
   assert.equal(timers.size, 0);
   document.hidden = false;
   listeners.visibilitychange();
-  runTimer(60000);
+  runTimer(17500);
   motion.matches = true;
   listeners.motion();
   assert.equal(classes.has("is-visible"), false);

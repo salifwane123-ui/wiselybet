@@ -14134,7 +14134,7 @@
     timer = setTimeout(() => {
       face.classList.add("is-visible");
       timer = setTimeout(schedule, 4000);
-    }, 30000 + Math.random() * 60000);
+    }, 10000 + Math.random() * 15000);
   }
   document.addEventListener("visibilitychange", schedule);
   motion.addEventListener("change", schedule);
