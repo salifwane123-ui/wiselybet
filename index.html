@@ -2932,9 +2932,64 @@
     #expert-cards { display: grid; grid-auto-flow: column; grid-auto-columns: min(88%, 320px); overflow-x: auto; gap: 10px; scroll-snap-type: x proximity; }
     #expert-cards article { scroll-snap-align: start; margin-top: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-raised); }
     #expert-cards ul { padding-left: 20px; margin: 8px 0; }
+    .background-bird {
+      position: fixed; top: var(--bird-height, 30vh); left: 0; z-index: 1;
+      width: 38px; height: 24px; color: #dce9c4; opacity: 0;
+      pointer-events: none;
+    }
+    .background-bird.is-flying { animation: bird-crossing var(--bird-duration, 10s) linear both; }
+    .background-bird svg { display: block; width: 100%; height: 100%; transform: scaleX(var(--bird-direction, 1)); }
+    .background-bird .bird-wing { transform-origin: 19px 13px; }
+    .background-bird.is-flying .bird-wing { animation: bird-flap .55s ease-in-out infinite alternate; }
+    html[data-theme="light"] .background-bird { color: #567044; }
+    @keyframes bird-crossing {
+      0% { transform: translateX(var(--bird-start)); opacity: 0; }
+      8%, 92% { opacity: .38; }
+      100% { transform: translateX(var(--bird-end)); opacity: 0; }
+    }
+    @keyframes bird-flap { from { transform: scaleY(.55); } to { transform: scaleY(1.2); } }
+    @media (prefers-reduced-motion: reduce) { .background-bird { display: none; } }
   </style>
 </head>
 <body>
+  <div id="background-bird" class="background-bird" aria-hidden="true">
+    <svg viewBox="0 0 38 24" focusable="false">
+      <path d="M12 14c4-2 9-2 13-1l6-3-3 4 3 2-7-1c-4 2-9 2-12 1l-5 2 3-3-3-2z" fill="currentColor"/>
+      <path class="bird-wing" d="M19 13C15 9 10 5 4 5c5 2 9 6 13 10m2-2c4-4 9-8 15-8-5 2-9 6-13 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </div>
+  <script>
+    (() => {
+      const bird = document.getElementById("background-bird");
+      const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      let timer;
+      function stop() {
+        window.clearTimeout(timer);
+        bird.classList.remove("is-flying");
+      }
+      function schedule(first = false) {
+        stop();
+        if (document.hidden || motion.matches) return;
+        timer = window.setTimeout(fly, first ? 4000 + Math.random() * 8000 : 22000 + Math.random() * 28000);
+      }
+      function fly() {
+        if (document.hidden || motion.matches) return;
+        const forward = Math.random() < .5;
+        bird.style.setProperty("--bird-height", `${15 + Math.random() * 60}vh`);
+        bird.style.setProperty("--bird-duration", `${8 + Math.random() * 4}s`);
+        bird.style.setProperty("--bird-direction", forward ? "1" : "-1");
+        bird.style.setProperty("--bird-start", forward ? "-45px" : "100vw");
+        bird.style.setProperty("--bird-end", forward ? "100vw" : "-45px");
+        bird.classList.add("is-flying");
+      }
+      bird.addEventListener("animationend", event => {
+        if (event.target === bird && event.animationName === "bird-crossing") schedule();
+      });
+      document.addEventListener("visibilitychange", () => schedule(true));
+      motion.addEventListener("change", () => schedule(true));
+      schedule(true);
+    })();
+  </script>
   <a class="skip-link" href="#game-list">Skip to the odds</a>
   <div class="app-shell">
     <aside class="sidebar">

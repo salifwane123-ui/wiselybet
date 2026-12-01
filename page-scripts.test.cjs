@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { readdirSync, readFileSync } = require("node:fs");
 const { join } = require("node:path");
-const { Script } = require("node:vm");
+const { Script, runInNewContext } = require("node:vm");
 
 const pages = readdirSync(__dirname).filter(name => name.endsWith(".html")).sort();
 
@@ -22,6 +22,46 @@ test("the checker finds the site's pages and scripts", () => {
     assert.ok(pages.includes(page), `${page} is missing`);
   }
   assert.ok(inlineScripts(readFileSync(join(__dirname, "index.html"), "utf8")).length >= 5, "index.html's inline scripts were not found");
+});
+
+test("background bird flies occasionally and stops for reduced motion or hidden pages", () => {
+  const html = readFileSync(join(__dirname, "index.html"), "utf8");
+  const code = inlineScripts(html).find(script => script.code.includes('document.getElementById("background-bird")')).code;
+  const handlers = {}, classes = new Set(), properties = {};
+  const bird = {
+    classList: { add: name => classes.add(name), remove: name => classes.delete(name) },
+    style: { setProperty: (name, value) => { properties[name] = value; } },
+    addEventListener: (name, listener) => { handlers[`bird:${name}`] = listener; }
+  };
+  const motion = { matches: false, addEventListener: (name, listener) => { handlers[`motion:${name}`] = listener; } };
+  const document = { hidden: false, getElementById: () => bird, addEventListener: (name, listener) => { handlers[name] = listener; } };
+  let pending = null;
+  const window = {
+    matchMedia: () => motion,
+    setTimeout: (callback, delay) => { pending = { callback, delay }; return 1; },
+    clearTimeout: () => { pending = null; }
+  };
+  runInNewContext(code, { window, document, Math: { random: () => .25 } });
+  assert.equal(pending.delay, 6000);
+  pending.callback(); pending = null;
+  assert.ok(classes.has("is-flying"));
+  assert.equal(properties["--bird-start"], "-45px");
+  assert.equal(properties["--bird-end"], "100vw");
+  handlers["bird:animationend"]({ target: {}, animationName: "bird-flap" });
+  assert.ok(classes.has("is-flying"));
+  handlers["bird:animationend"]({ target: bird, animationName: "bird-crossing" });
+  assert.equal(classes.has("is-flying"), false);
+  assert.equal(pending.delay, 29000);
+  document.hidden = true; handlers.visibilitychange();
+  assert.equal(pending, null);
+  document.hidden = false; motion.matches = true; handlers.visibilitychange();
+  assert.equal(pending, null);
+  motion.matches = false; handlers["motion:change"]();
+  assert.equal(pending.delay, 6000);
+  pending.callback();
+  motion.matches = true; handlers["motion:change"]();
+  assert.equal(classes.has("is-flying"), false);
+  assert.equal(pending, null);
 });
 
 for (const page of pages) {
