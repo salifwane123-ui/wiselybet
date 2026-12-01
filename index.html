@@ -5399,6 +5399,7 @@
       }
       if (!data.injuryCheck) note("The injury report is unavailable right now, so double-check each player's status.", true);
       else if (data.injuredSkipped) note(`${data.injuredSkipped} player${data.injuredSkipped === 1 ? " on the injury report was" : "s on the injury report were"} left out.`);
+      note("Teammate workload checks are limited to supported live data. Unchecked picks are not confirmed safe.", true);
       if (data.limited && sport === "all") {
         note("Preview: core player-prop markets across supported sports. Members also get additional markets where available.");
       } else if (data.limited) {
@@ -6454,7 +6455,12 @@
           injuryFresh ? "No matching report in the current ESPN feed. This is not medical clearance." :
           "The injury feed is missing or outdated. Availability is unknown.");
       }
-      add("Recent form", "Unavailable. Recent player game logs are not connected; today's odds do not establish good or poor form.");
+      add("Recent form", "A broader recent-form assessment is unavailable; today's odds do not establish good or poor form.");
+      const competition = (context.competition || []).find(item => item.player === player);
+      add("Teammate workload", competition?.text || (context.loading ? "Checking recent workload..." :
+        context.competitionError ? `Unavailable: ${context.competitionError}` :
+        "Unavailable or insufficient evidence for this player. This does not confirm the pick is safe."),
+        competition ? "warning" : "neutral");
 
       const odds = playerMarketSignal(event, player, market, now);
       if (odds) {
@@ -6487,11 +6493,11 @@
 
       const good = !context.refreshError && basketball && live && confirmedRole && athlete.starter === true &&
         injuryFresh && matches.length === 0 && fouls !== null && fouls <= 1 && odds?.favorable;
-      const tone = injuryRisk || foulRisk || benchRisk ? "warning" : good ? "good" : "neutral";
+      const tone = injuryRisk || foulRisk || benchRisk || competition ? "warning" : good ? "good" : "neutral";
       return {
         tone, rows,
         label: tone === "warning" ? "Reported risk" : tone === "good" ? "Favorable live signals" : context.loading ? "Checking signals" : "Limited evidence",
-        summary: tone === "warning" ? "An available injury, starting-role or live-foul signal warrants caution. Other factors may be unknown." :
+        summary: tone === "warning" ? "An available player signal warrants caution. Other factors may be unknown." :
           tone === "good" ? "Confirmed starter, no matching current injury report, 0–1 live fouls and fresh Over support from at least two books. This is not a good-form rating." :
           "There is not enough verified evidence for a favorable rating. Missing data is not a positive signal.",
         checkedAt: report?.checkedAt || game?.updatedAt || ""
@@ -6681,19 +6687,23 @@
       const gameRequest = event.commence_time && event.home_team && event.away_team
         ? fetchLiveGame({ sport, date: event.commence_time, home: event.home_team, away: event.away_team })
         : Promise.reject(new Error("Game date or teams were not provided."));
-      const [injuries, game] = await Promise.allSettled([fetchSignalInjuries(sport), gameRequest]);
+      const competitionRequest = getJson(`/api/competition?sport=${encodeURIComponent(sport)}&eventId=${encodeURIComponent(event.id)}&market=${encodeURIComponent(market)}`);
+      const [injuries, game, competition] = await Promise.allSettled([fetchSignalInjuries(sport), gameRequest, competitionRequest]);
       if (requestId !== playerPropsRequestId || sport !== sportSelect.value ||
           event.id !== propEventSelect.value || market !== propMarketSelect.value) return;
       const context = {
         injuries: injuries.status === "fulfilled" ? injuries.value : null,
         injuryError: injuries.status === "rejected" ? injuries.reason.message : "",
         game: game.status === "fulfilled" ? game.value : null,
-        gameError: game.status === "rejected" ? game.reason.message : ""
+        gameError: game.status === "rejected" ? game.reason.message : "",
+        competition: competition.status === "fulfilled" && Array.isArray(competition.value?.warnings) ? competition.value.warnings : [],
+        competitionError: competition.status === "rejected" ? competition.reason.message :
+          Array.isArray(competition.value?.warnings) ? "" : "The workload response was invalid."
       };
       for (const { button, input } of inputs) {
         if (button.isConnected) updatePlayerSignalButton(button, { ...input, context });
       }
-      propSignalStatus.textContent = context.injuryError || context.gameError
+      propSignalStatus.textContent = context.injuryError || context.gameError || context.competitionError
         ? "Some player data could not be loaded. Open an icon for details; the next refresh will retry."
         : "Signals checked. Form, public bet counts, projected rotation and historical foul tendencies are not available.";
     }
@@ -8780,9 +8790,33 @@
     ];
     const parlayReviewRuns = new Map();
     let parlayReviewTicker = 0;
+    let parlayCompetitionSequence = 0;
 
     function parlayReviewRunning(parlay) {
       return parlay?.review?.status === "running";
+    }
+    function normalizeParlayCompetition(value) {
+      if (!value || typeof value !== "object" || Array.isArray(value) ||
+          !["risk", "clear", "unavailable"].includes(value.status) ||
+          typeof value.text !== "string" || !value.text.trim()) {
+        return { status: "unavailable", text: "Competition information is unavailable." };
+      }
+      return { status: value.status, text: value.text.trim().slice(0, 240) };
+    }
+    function currentParlayCompetition(parlay, tracker) {
+      const review = parlay?.review;
+      const at = Number(review?.at);
+      const started = Number(review?.competitionStartedAt);
+      const age = Date.now() - at;
+      if (review?.status !== "done" || review.dismissed || !review.competitionRun ||
+          tracker.review?.competitionRun !== review.competitionRun ||
+          tracker.review?.parlay !== parlay.id || tracker.parlay !== parlay.id ||
+          tracker.review?.to !== tracker.target || parlay.sportsbook !== review.book ||
+          !Number.isFinite(at) || !Number.isFinite(started) || started <= 0 ||
+          at < started || at - started > parlayReviewStaleMs || age < 0 || age >= parlayReviewStaleMs) {
+        return normalizeParlayCompetition(null);
+      }
+      return normalizeParlayCompetition(tracker.review.competition);
     }
     function parlayReviewStep(review, now = Date.now()) {
       const index = Math.floor(Math.max(0, now - (Number(review?.startedAt) || now)) / parlayReviewStepMs);
@@ -8899,7 +8933,7 @@
       finishParlayReview(parlayId, startedAt, sent.map(item => item.key), body, error);
     }
     // An "updated" pick moves to its new target and that line's price at the book; every reviewed pick keeps the reasons.
-    function applyParlayReview(parlay, keys, legs) {
+    function applyParlayReview(parlay, keys, legs, competitionRun) {
       const { book, from = {} } = parlay.review;
       const summary = { changed: 0, out: 0, unread: 0, reviewed: 0 };
       keys.forEach((key, index) => {
@@ -8928,6 +8962,7 @@
           parlay: parlay.id, status, from: from[key], to: tracker.target,
           fromEstimate: chance(result.from?.estimate), estimate: chance(result.estimate),
           link: moves ? safeLink(result.link) : "",
+          competitionRun, competition: normalizeParlayCompetition(result.competition),
           notes: (Array.isArray(result.notes) ? result.notes : []).slice(0, 6)
             .map(note => ({ tone: ["good", "warn"].includes(note?.tone) ? note.tone : "neutral", text: String(note?.text || "").slice(0, 200) }))
             .filter(note => note.text)
@@ -8945,7 +8980,8 @@
         parlay.review = { status: "failed", at: Date.now(), book, error };
         text = `Expert review didn't finish for ${parlay.name}: ${error} Your picks are unchanged and ${title} is ready.`;
       } else {
-        const summary = applyParlayReview(parlay, keys, body?.legs || []);
+        const competitionRun = `${startedAt}:${Date.now()}:${++parlayCompetitionSequence}`;
+        const summary = applyParlayReview(parlay, keys, body?.legs || [], competitionRun);
         // Every pick was undone, moved or changed meanwhile: nothing was reviewed.
         if (!summary.reviewed) {
           delete parlay.review;
@@ -8953,7 +8989,7 @@
           renderTrackers();
           return;
         }
-        parlay.review = { status: "done", at: Date.now(), book, ...summary };
+        parlay.review = { status: "done", at: Date.now(), book, ...summary, competitionRun, competitionStartedAt: startedAt };
         text = `Expert review done for ${parlay.name}: ${parlayReviewOutcome(parlay.review)}.` +
           `${summary.out ? ` ${countText(summary.out, "pick")} can't hit anymore.` : ""} ${title} is ready.`;
       }
@@ -8999,7 +9035,7 @@
       close.addEventListener("click", () => dismissParlayReview(parlay));
       box.append(close);
       if (review.status === "failed") {
-        box.append(element("p", "tracker-review-title", "Expert review didn't finish"), element("p", "", `${review.error} Your picks are unchanged.`));
+        box.append(element("p", "tracker-review-title", "Expert review didn't finish"), element("p", "", `${review.error} Your picks are unchanged. Competition information is unavailable.`));
         const retry = element("button", "tracker-parlay-btn", "Review again");
         retry.type = "button";
         retry.disabled = !parlayReviewablePicks(legs).length;
@@ -9012,6 +9048,7 @@
       const list = element("ul", "tracker-review-list");
       for (const tracker of reviewed) {
         const { status, from, estimate, fromEstimate, notes = [] } = tracker.review;
+        const competition = currentParlayCompetition(parlay, tracker);
         const short = trackerStats[tracker.stat]?.short || tracker.stat;
         const moved = tracker.review.to === tracker.target && from !== tracker.target;
         const item = element("li", status === "out" || status === "lost" ? "is-missing" : moved ? "is-moved" : "");
@@ -9028,20 +9065,25 @@
         }
         const row = element("div", "tracker-review-row");
         row.append(element("span", "", text));
-        if (status === "out" || status === "lost") {
+        if (status === "out" || status === "lost" || competition.status === "risk") {
           const drop = element("button", "tracker-parlay-btn", "Remove");
           drop.type = "button";
           drop.setAttribute("aria-label", `Remove ${tracker.name} ${short} from ${parlay.name}`);
-          drop.addEventListener("click", () => removeTracker(tracker.key));
+          drop.addEventListener("click", () => {
+            if (status === "out" || status === "lost" ||
+                (trackers.includes(tracker) && parlays.includes(parlay) &&
+                  currentParlayCompetition(parlay, tracker).status === "risk")) removeTracker(tracker.key);
+          });
           row.append(drop);
         }
         item.append(row);
         const why = notes.filter(note => !/^Moved to |already rates|— kept/.test(note.text)).slice(0, 4);
-        if (why.length) {
-          const reasons = element("ul", "tracker-review-why");
-          for (const note of why) reasons.append(element("li", `is-${note.tone}`, note.text));
-          item.append(reasons);
-        }
+        const reasons = element("ul", "tracker-review-why");
+        for (const note of why) reasons.append(element("li", `is-${note.tone}`, note.text));
+        const label = competition.status === "risk" ? "⚠ Workload competition" :
+          competition.status === "clear" ? "Workload competition — clear" : "Workload competition — unavailable";
+        reasons.append(element("li", competition.status === "risk" ? "is-warn" : "is-neutral", `${label}: ${competition.text}`));
+        item.append(reasons);
         list.append(item);
       }
       if (reviewed.length) box.append(list);
@@ -13842,6 +13884,7 @@
         if (Number.isFinite(p.implied)) add(card, "p", `${(p.implied * 100).toFixed(1)}% implied by the published ticket price (includes margin).`);
         const ul = add(card, "ul", "");
         for (const leg of p.legs) add(ul, "li", leg);
+        add(card, "p", "Teammate workload check unavailable for this published ticket; its source legs cannot currently be checked reliably. The original picks are unchanged.");
         const link = add(card, "a", `${p.analyst} · ${p.publisher}`);
         link.href = p.sourceUrl; link.target = "_blank"; link.rel = "noopener noreferrer";
         return card;

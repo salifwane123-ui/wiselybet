@@ -60,6 +60,17 @@ test("green means favorable available live signals, never a good-form or popular
   assert.match(row(result, "Market lean").text, /not a bet count/);
 });
 
+test("a teammate workload warning applies only to its matched player", () => {
+  const input = fixture();
+  input.context.competition = [{ player, text: "Observed workload shift; cause is unknown." }];
+  const result = assessPlayerSignals(input);
+  assert.equal(result.tone, "warning");
+  assert.match(row(result, "Teammate workload").text, /cause is unknown/);
+  input.context.competition[0].player = "Another Player";
+  assert.equal(assessPlayerSignals(input).tone, "good");
+  assert.match(row(assessPlayerSignals(input), "Teammate workload").text, /not confirm the pick is safe/);
+});
+
 test("any active injury risk takes precedence over favorable odds and role", () => {
   for (const status of ["Out", "Doubtful", "Questionable", "Day-To-Day", "Probable", "Suspended"]) {
     const input = fixture();
@@ -277,6 +288,7 @@ function loaderSetup() {
     propMarketSelect: { value: input.market },
     fetchSignalInjuries: () => new Promise((resolve, reject) => { pending.injuries = { resolve, reject }; }),
     fetchLiveGame: () => new Promise((resolve, reject) => { pending.game = { resolve, reject }; }),
+    getJson: async () => ({ warnings: [] }),
     updatePlayerSignalButton: (button, value) => updates.push(value)
   };
   const load = runInNewContext(`${loader}\nloadPlayerSignals;`, context);
