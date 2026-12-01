@@ -251,6 +251,8 @@ test("administrator routes reject guests and ordinary accounts, including direct
   const access = await get("/api/admin/access", cookie);
   assert.deepEqual(await access.json(), { enabled: false });
   assert.equal((await get("/admin", cookie)).status, 403);
+  assert.equal((await get("/api/admin/users", cookie)).status, 403);
+  assert.equal((await get("/api/admin/support?uid=other", cookie)).status, 403);
   assert.equal((await get("/api/admin/support", cookie)).status, 403);
   assert.equal((await post("/api/admin/user", { query: "someone@example.test" }, cookie,
     { Origin: server.base })).status, 403);

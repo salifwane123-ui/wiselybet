@@ -489,6 +489,20 @@ async function writeSubscription(userKey, record) {
   }
 }
 
+export function subscriptionDetails(record, now = Date.now()) {
+  const trialEndsAt = record.trialEndsAtOverride || (record.trialStartedAt ? record.trialStartedAt + trialMs : 0);
+  const status = record.planUntil > now ? "active" : now < trialEndsAt ? "trial" :
+    !record.trialStartedAt && !record.trialEndsAtOverride ? "not-started" : "expired";
+  return {
+    status,
+    plan: status === "active" ? record.plan : "",
+    planUntil: status === "active" ? record.planUntil : 0,
+    trialEndsAt,
+    remainingMs: status === "trial" ? trialEndsAt - now : 0,
+    serverNow: now
+  };
+}
+
 export async function getSubscription(userKey) {
   let record = subscriptions.get(userKey);
   if (!record) {
@@ -506,17 +520,7 @@ export async function getSubscription(userKey) {
     }
     subscriptions.set(userKey, record);
   }
-  const now = Date.now();
-  const trialEndsAt = record.trialEndsAtOverride || record.trialStartedAt + trialMs;
-  const status = record.planUntil > now ? "active" : now < trialEndsAt ? "trial" : "expired";
-  return {
-    status,
-    plan: status === "active" ? record.plan : "",
-    planUntil: status === "active" ? record.planUntil : 0,
-    trialEndsAt,
-    remainingMs: status === "trial" ? trialEndsAt - now : 0,
-    serverNow: now
-  };
+  return subscriptionDetails(record);
 }
 
 export async function subscribe(userKey, planKey) {

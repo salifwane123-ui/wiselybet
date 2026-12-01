@@ -1642,9 +1642,10 @@ const server = createServer(async (request, response) => {
       }
       if (limitAdminActions(admin)) return await sendJson(response, 429, { error: "Too many administrator actions. Please wait a minute." });
       const service = await adminService();
+      if (url.pathname === "/api/admin/users") return await sendJson(response, 200, await service.listUsers(admin, url.searchParams.get("pageToken")));
       if (url.pathname === "/api/admin/parlays") return await sendJson(response, 200, { parlays: await service.parlays(admin, url.searchParams.get("uid")) });
       if (url.pathname === "/api/admin/notifications") return await sendJson(response, 200, { notifications: await service.sentNotices(admin, url.searchParams.get("uid")) });
-      if (url.pathname === "/api/admin/support") return await sendJson(response, 200, { requests: await service.support(admin) });
+      if (url.pathname === "/api/admin/support") return await sendJson(response, 200, { requests: await service.support(admin, url.searchParams.get("uid")) });
       if (url.pathname === "/api/admin/audit") return await sendJson(response, 200, { entries: await service.auditLog(admin) });
       return await sendJson(response, 404, { error: "Administrator endpoint not found." });
     }

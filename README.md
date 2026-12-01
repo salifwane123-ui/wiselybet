@@ -107,6 +107,8 @@ Before any activation, verify the live Firebase project's Firestore security rul
 
 After securing and testing the project, add the chosen Firebase Authentication UID to the server's `ADMIN_UIDS`, create the Firestore document `adminAccess/{uid}` with the boolean field `enabled: true`, and set `ADMIN_CONSOLE_ENABLED=1`. Both the allowlist and the exact boolean are required for each request; set the field to `false` or remove the UID to revoke console access. Avoid sharing service-account credentials or adding them to the repository.
 
+The customer directory loads Firebase Authentication accounts 50 at a time; use **Load more customers** to browse the rest. The directory filter searches loaded customers only, while exact email/UID lookup searches all accounts. Opening a customer loads their saved parlays, active messages and latest 50 support requests. These reads are audited. Support requests include only those saved after the console feature was enabled.
+
 The console can look up an account, change sign-in or subscription status, send in-app notices, propose parlay changes, and manage newly submitted support requests. Notices are not email or push notifications, and proposals require the account owner's action. Subscription changes do not process payments. Feedback submitted before activation is not imported. Audit entries and support records are retained until account deletion; dismissing a notice removes it. Subscription cache invalidation is local to the running server instance.
 
 ### Odds providers and key changes

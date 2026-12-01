@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { createAdminService } from "./admin.mjs";
 
 function fakeDatabase() {
@@ -52,6 +54,11 @@ function fixture() {
   const auth = {
     async getUser(uid) { if (!users.has(uid)) throw missing(); return users.get(uid); },
     async getUserByEmail(email) { const user = [...users.values()].find(item => item.email === email); if (!user) throw missing(); return user; },
+    async listUsers(limit, token) {
+      assert.equal(limit, 50);
+      if (token === "bad") throw Object.assign(new Error("bad token"), { code: "auth/invalid-page-token" });
+      return token ? { users: [] } : { users: [...users.values()], pageToken: "next" };
+    },
     async updateUser(uid, update) { updated.push([uid, update]); Object.assign(users.get(uid), update); },
     async revokeRefreshTokens(uid) { revoked.push(uid); }
   };
@@ -119,6 +126,117 @@ test("account disable revokes sessions and plan changes invalidate the account c
   assert.deepEqual(invalidated, ["user1", "user1"]);
   await assert.rejects(service.setDisabled("user1", "user1", true), { status: 400 });
   await assert.rejects(service.setSubscription("admin", "user1", "trial", "", 999_999), { status: 400 });
+});
+
+test("customer directory returns paginated public account fields and audits access", async () => {
+  const { db, service } = fixture();
+  const first = await service.listUsers("admin", null);
+  assert.deepEqual(first.users.map(user => user.uid), ["user1"]);
+  assert.equal(first.nextPageToken, "next");
+  assert.equal(first.users[0].email, "one@example.test");
+  assert.deepEqual(await service.listUsers("admin", first.nextPageToken), { users: [], nextPageToken: null });
+  await assert.rejects(service.listUsers("admin", "bad"), { status: 400 });
+  assert.ok([...db.data.values()].some(entry => entry.action === "account.list" && entry.actor === "admin"));
+});
+
+test("customer lookup reports subscription status without starting a trial", async () => {
+  const { db, service } = fixture();
+  assert.equal((await service.lookup("admin", "user1")).subscription.status, "not-started");
+  assert.equal(db.data.has("users/user1"), false);
+  db.data.set("users/user1", { plan: "monthly", planUntil: 2_000_000 });
+  let subscription = (await service.lookup("admin", "user1")).subscription;
+  assert.equal(subscription.status, "active");
+  assert.equal(subscription.plan, "monthly");
+  db.data.set("users/user1", { trialStartedAt: 900_000, trialEndsAtOverride: 2_000_000 });
+  subscription = (await service.lookup("admin", "user1")).subscription;
+  assert.equal(subscription.status, "trial");
+  assert.equal(subscription.trialEndsAt, 2_000_000);
+  db.data.set("users/user1", { trialStartedAt: 900_000, trialEndsAtOverride: 1 });
+  assert.equal((await service.lookup("admin", "user1")).subscription.status, "expired");
+});
+
+test("customer support history excludes other accounts and returns the newest requests", async () => {
+  const { db, service } = fixture();
+  for (let i = 0; i < 55; i++) db.data.set(`supportRequests/r${i}`, { uid: "user1", createdAt: i, message: `request ${i}` });
+  db.data.set("supportRequests/other", { uid: "other", createdAt: 100, message: "Private" });
+  const requests = await service.support("admin", "user1");
+  assert.equal(requests.length, 50);
+  assert.equal(requests[0].message, "request 54");
+  assert.equal(requests.at(-1).message, "request 5");
+  assert.ok(requests.every(item => item.uid === "user1"));
+  await assert.rejects(service.support("admin", ""), { status: 400 });
+  assert.ok([...db.data.values()].some(entry => entry.action === "support.list" && entry.target === "user1"));
+});
+
+test("customer workspace loads more accounts and isolates selected account details", async () => {
+  class Element {
+    constructor(id = "") { this.id = id; this.value = ""; this.children = []; this.events = {}; this.hidden = false; this.disabled = false; this.textContent = ""; }
+    setAttribute(name, value) { this[name] = value; }
+    removeAttribute(name) { delete this[name]; }
+    addEventListener(name, callback) { this.events[name] = callback; }
+    append(...children) { this.children.push(...children); }
+    replaceChildren(...children) { this.children = children; if (this.id === "parlay-select" || this.id === "proposal-pick") this.value = ""; }
+    add(option) { this.children.push(option); }
+    focus() { assert.equal(elements["workspace-controls"].disabled, false); this.focused = true; }
+    reset() {
+      for (const id of ({ "notice-form": ["notice-text"], "proposal-form": ["proposal-name"], "subscription-form": ["subscription-until"] })[this.id] || []) elements[id].value = "";
+    }
+    fire(name) { this.events[name]({ preventDefault() {} }); }
+  }
+  const html = readFileSync(new URL("./admin.html", import.meta.url), "utf8");
+  const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
+  const elements = Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => [id, new Element(id)]));
+  elements["proposal-action"].value = "rename";
+  const calls = [];
+  let failSecondMessages = true;
+  const responses = {
+    "/api/admin/users": { users: [{ uid: "u1", email: "one@example.test", disabled: false }], nextPageToken: "page2" },
+    "/api/admin/users?pageToken=page2": { users: [{ uid: "u2", email: "two@example.test", disabled: true }], nextPageToken: null }
+  };
+  const fetch = async (path, options = {}) => {
+    const body = options.body && JSON.parse(options.body); calls.push([path, body]);
+    if (path === "/api/admin/notifications?uid=u2" && failSecondMessages) {
+      failSecondMessages = false;
+      return { ok: false, status: 503, json: async () => ({ error: "Temporarily unavailable" }) };
+    }
+    let data = responses[path];
+    if (path === "/api/admin/user") data = { uid: body.query, email: `${body.query}@example.test`, disabled: false, subscription: {} };
+    if (path.startsWith("/api/admin/parlays?")) data = { parlays: [{ parlay: { id: "p1", name: "Ticket" }, picks: [{ name: path.includes("u1") ? "First pick" : "Second pick" }] }] };
+    if (path.startsWith("/api/admin/support?")) data = { requests: [{ id: "r1", uid: path.includes("u1") ? "u1" : "u2", topic: "Help", status: "open", createdAt: 1, message: path.includes("u1") ? "First request" : "Second request" }] };
+    if (path.startsWith("/api/admin/notifications?")) data = { notifications: [] };
+    assert.ok(data, `Unexpected request ${path}`);
+    return { ok: true, json: async () => data };
+  };
+  runInNewContext(script, {
+    document: { getElementById: id => elements[id], createElement: () => new Element() },
+    Option: class { constructor(text, value) { this.text = text; this.value = value; } },
+    fetch, confirm: () => true, console
+  });
+  const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve)); };
+  await settle();
+  assert.equal(elements["user-list"].children.length, 1);
+  assert.equal(elements["load-more-users"].hidden, false);
+  elements["load-more-users"].fire("click"); await settle();
+  assert.equal(elements["user-list"].children.length, 2);
+  assert.equal(elements["load-more-users"].hidden, true);
+  elements["user-list"].children[0].children[0].fire("click"); await settle();
+  assert.equal(elements["account-name"].textContent, "u1@example.test");
+  assert.equal(elements["account-name"].focused, true);
+  assert.match(elements["parlay-list"].children[0].children[1].textContent, /First pick/);
+  assert.equal(elements["support-list"].children[0].children[1].textContent, "First request");
+  elements["notice-text"].value = "Draft for first customer";
+  elements["subscription-until"].value = "2027-01-01T10:00";
+  elements["user-list"].children[1].children[0].fire("click"); await settle();
+  assert.equal(elements["account-name"].textContent, "u2@example.test");
+  assert.match(elements["parlay-list"].children[0].children[1].textContent, /Second pick/);
+  assert.equal(elements["support-list"].children[0].children[1].textContent, "Second request");
+  assert.equal(elements["notice-text"].value, "");
+  assert.equal(elements["subscription-until"].value, "");
+  assert.ok(calls.some(([path]) => path === "/api/admin/support?uid=u2"));
+  assert.match(elements["notices-state"].textContent, /Temporarily unavailable/);
+  assert.equal(elements.status.role, "alert");
+  elements["load-notices"].fire("click"); await settle();
+  assert.equal(elements["notices-state"].textContent, "No active messages or proposals.");
 });
 
 test("deleting accounts reject new administrative writes and support requests", async () => {

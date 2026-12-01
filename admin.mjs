@@ -1,3 +1,5 @@
+import { subscriptionDetails } from "./auth.mjs";
+
 const parlayKey = "courtside.parlays.v1";
 const trackerKey = "courtside.trackers.v1";
 const validId = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
@@ -43,6 +45,25 @@ export function createAdminService({ auth, db, invalidateAccountCaches, now = Da
     const snapshot = await userRef(uid).get();
     return snapshot.exists ? snapshot.data() : {};
   }
+  async function listUsers(actor, pageToken) {
+    if (pageToken !== null && (typeof pageToken !== "string" || pageToken.length > 2048)) {
+      fail(400, "Invalid account page token.");
+    }
+    let result;
+    try { result = await auth.listUsers(50, pageToken || undefined); }
+    catch (error) {
+      if (error?.code === "auth/invalid-page-token") fail(400, "Invalid account page token.");
+      throw error;
+    }
+    await record(actor, "account.list", "", { count: result.users.length });
+    return {
+      users: result.users.map(user => ({
+        uid: user.uid, email: user.email || "", disabled: user.disabled === true,
+        createdAt: user.metadata?.creationTime || "", lastSignInAt: user.metadata?.lastSignInTime || ""
+      })),
+      nextPageToken: result.pageToken || null
+    };
+  }
   async function lookup(actor, query) {
     const term = text(query, 254);
     if (!term) fail(400, "Enter an exact email address or account ID.");
@@ -58,8 +79,8 @@ export function createAdminService({ auth, db, invalidateAccountCaches, now = Da
     return {
       uid: user.uid, email: user.email || "", disabled: user.disabled === true,
       createdAt: user.metadata?.creationTime || "", lastSignInAt: user.metadata?.lastSignInTime || "",
-      subscription: { plan: data.plan || "", planUntil: data.planUntil || 0,
-        trialStartedAt: data.trialStartedAt || 0, trialEndsAtOverride: data.trialEndsAtOverride || 0 }
+      subscription: { ...subscriptionDetails(data, now()), trialStartedAt: data.trialStartedAt || 0,
+        trialEndsAtOverride: data.trialEndsAtOverride || 0 }
     };
   }
   async function setDisabled(actor, uid, disabled) {
@@ -224,10 +245,18 @@ export function createAdminService({ auth, db, invalidateAccountCaches, now = Da
     });
     return { ok: true };
   }
-  async function support(actor) {
-    const snapshot = await db.collection("supportRequests").orderBy("createdAt", "desc").limit(50).get();
-    await record(actor, "support.list", "");
-    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+  async function support(actor, uid = null) {
+    let snapshot;
+    if (uid !== null) {
+      requireId(uid);
+      await getUser(uid);
+      snapshot = await db.collection("supportRequests").where("uid", "==", uid).get();
+    } else {
+      snapshot = await db.collection("supportRequests").orderBy("createdAt", "desc").limit(50).get();
+    }
+    await record(actor, "support.list", uid || "");
+    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 50);
   }
   async function auditLog(actor) {
     const snapshot = await db.collection("adminAudit").orderBy("at", "desc").limit(50).get();
@@ -268,7 +297,7 @@ export function createAdminService({ auth, db, invalidateAccountCaches, now = Da
       })
     };
   }
-  return { lookup, setDisabled, setSubscription, parlays, sendNotice, proposeParlay, notices, dismissNotice,
+  return { listUsers, lookup, setDisabled, setSubscription, parlays, sendNotice, proposeParlay, notices, dismissNotice,
     claimProposal, sentNotices, retractNotice,
     support, auditLog, setSupportStatus, saveSupport, exportAccountData };
 }

@@ -8,105 +8,165 @@
     try { if (JSON.parse(localStorage.getItem("courtside.settings.v1") || "{}").theme === "light") document.documentElement.dataset.theme = "light"; } catch (error) { console.error("Could not read theme:", error); }
   </script>
   <style>
-    :root { color-scheme: dark; --bg: #101714; --panel: #1a241d; --text: #eef4ea; --muted: #b6c4b5; --line: #405043; --accent: #c9ef5b; }
-    html[data-theme="light"] { color-scheme: light; --bg: #f3f6ef; --panel: #fff; --text: #18251a; --muted: #526457; --line: #c4d2c3; --accent: #416d12; }
+    :root { color-scheme: dark; --bg: #0c1511; --panel: #15241b; --panel-alt: #1b2c21; --text: #f2f7ef; --muted: #becfc0; --line: #405748; --accent: #c9ef5b; --accent-text: #142008; --danger: #ffc0af; }
+    html[data-theme="light"] { color-scheme: light; --bg: #f1f5ee; --panel: #fff; --panel-alt: #e8f0e5; --text: #18251a; --muted: #405747; --line: #b7cabb; --accent: #416d12; --accent-text: #fff; --danger: #8c2c1a; }
     * { box-sizing: border-box; }
     body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
-    header, main { width: min(1120px, calc(100% - 32px)); margin: auto; }
-    header { padding: 28px 0 10px; }
     a { color: var(--accent); }
-    h1 { margin: 8px 0; font-size: clamp(1.7rem, 5vw, 2.4rem); }
-    h2 { margin: 0 0 12px; font-size: 1.15rem; }
-    p { margin: 8px 0; color: var(--muted); }
-    main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 14px; padding: 0 0 35px; }
-    section { min-width: 0; padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
-    .wide { grid-column: 1 / -1; }
-    form, .stack { display: grid; gap: 10px; }
-    label { display: grid; gap: 4px; color: var(--muted); }
-    input, select, textarea, button { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; }
+    button, input, select, textarea { font: inherit; }
+    button, input, select, textarea { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; }
     input, select, textarea { width: 100%; color: var(--text); background: var(--bg); }
     textarea { min-height: 100px; resize: vertical; }
-    button { cursor: pointer; color: var(--bg); background: var(--accent); border-color: var(--accent); font-weight: 650; }
-    button:disabled { opacity: .5; cursor: not-allowed; }
-    .secondary { color: var(--text); background: transparent; border-color: var(--line); }
-    .row { display: flex; flex-wrap: wrap; gap: 8px; }
-    .row > * { flex: 1 1 150px; }
-    #status { min-height: 1.5em; color: var(--text); }
-    ul { list-style: none; margin: 0; padding: 0; }
-    li { border-top: 1px solid var(--line); padding: 12px 0; overflow-wrap: anywhere; }
-    li p { white-space: pre-wrap; }
-    .small { font-size: .85rem; }
+    button { cursor: pointer; color: var(--accent-text); background: var(--accent); border-color: var(--accent); font-weight: 700; min-height: 44px; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    button.secondary { color: var(--text); background: transparent; border-color: var(--line); }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: clamp(2rem, 4vw, 3rem); line-height: 1.1; letter-spacing: -.04em; }
+    h2 { font-size: 1.2rem; }
+    h3 { font-size: 1rem; }
+    p { color: var(--muted); }
+    .shell { width: min(1540px, calc(100% - 40px)); margin: auto; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 22px 0; border-bottom: 1px solid var(--line); }
+    .brand { color: var(--text); text-decoration: none; font-weight: 800; letter-spacing: .03em; }
+    .brand span { color: var(--accent); }
+    .hero { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 16px; padding: 32px 0 24px; }
+    .eyebrow { color: var(--accent); font-size: .75rem; font-weight: 800; text-transform: uppercase; letter-spacing: .12em; }
+    .hero p { max-width: 62ch; margin-top: 9px; }
+    .secure { border: 1px solid var(--line); border-radius: 999px; padding: 7px 12px; color: var(--muted); font-size: .8rem; }
+    #status { min-height: 1.5em; margin-bottom: 12px; color: var(--text); }
+    #status[role="alert"], .error { color: var(--danger); }
+    .workspace { display: grid; grid-template-columns: minmax(270px, 360px) minmax(0, 1fr); gap: 18px; align-items: start; padding-bottom: 48px; }
+    fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+    .panel { min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
+    .directory { position: sticky; top: 16px; }
+    .panel-heading { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 14px; }
+    .panel-heading p { margin-top: 3px; }
+    .small { font-size: .84rem; }
+    .stack { display: grid; gap: 12px; }
+    label { display: grid; gap: 5px; color: var(--muted); font-size: .9rem; font-weight: 600; }
+    .inline { display: flex; gap: 8px; flex-wrap: wrap; }
+    .inline > * { flex: 1 1 140px; }
+    .directory-list, .item-list { list-style: none; padding: 0; margin: 0; }
+    .directory-list { max-height: 50vh; overflow-y: auto; }
+    .directory-list li + li, .item-list li + li { border-top: 1px solid var(--line); }
+    .customer { display: block; width: 100%; text-align: left; color: var(--text); background: transparent; border: 1px solid transparent; overflow-wrap: anywhere; }
+    .customer:hover, .customer[aria-current="true"] { background: var(--panel-alt); border-color: var(--line); }
+    .customer strong, .customer span { display: block; }
+    .customer span { color: var(--muted); font-size: .8rem; font-weight: 400; }
+    .content { display: grid; gap: 16px; min-width: 0; }
+    .empty { padding: 45px 24px; text-align: center; }
+    .empty p { margin: 10px auto 0; max-width: 48ch; }
+    .profile { background: var(--panel-alt); }
+    .profile-name { font-size: clamp(1.3rem, 3vw, 1.8rem); overflow-wrap: anywhere; }
+    .profile-meta { margin-top: 7px; overflow-wrap: anywhere; }
+    .badge { display: inline-block; border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; font-size: .8rem; color: var(--text); }
+    .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 12px; margin: 18px 0; }
+    .facts div { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow-wrap: anywhere; }
+    .facts dt { color: var(--muted); font-size: .78rem; }
+    .facts dd { margin: 4px 0 0; font-weight: 650; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; }
+    .wide { grid-column: 1 / -1; }
+    .item-list li { padding: 12px 0; overflow-wrap: anywhere; }
+    .item-list p { margin: 5px 0; white-space: pre-wrap; }
+    .item-list button { margin: 8px 8px 0 0; }
+    details summary { cursor: pointer; font-weight: 700; }
+    details > .stack { margin-top: 14px; }
     [hidden] { display: none !important; }
+    @media (max-width: 850px) {
+      .workspace { grid-template-columns: minmax(0, 1fr); }
+      .directory { position: static; }
+      .directory-list { max-height: 320px; }
+    }
+    @media (max-width: 500px) { .shell { width: calc(100% - 24px); } .panel { padding: 16px; } .hero { padding-top: 24px; } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
   </style>
 </head>
 <body>
-  <header>
-    <a href="/">← Back to WiselyBet</a>
-    <h1>Administration</h1>
-    <p>Access is restricted and actions are audited. Parlay changes require the user’s approval.</p>
+  <header class="shell">
+    <div class="topbar"><a class="brand" href="/">WISELY<span>BET</span> / ADMIN</a><a href="/">Back to app</a></div>
+    <div class="hero"><div><div class="eyebrow">Customer operations</div><h1>Administration</h1><p>Find customers, understand their account, and provide support in one place.</p></div><div class="secure">Restricted access · Actions audited</div></div>
     <p id="status" role="status" aria-live="polite"></p>
   </header>
-  <main>
-    <section class="wide">
-      <h2>Find an account</h2>
-      <form id="lookup-form" class="row">
-        <label>Email or Firebase UID<input id="query" required maxlength="254" autocomplete="off"></label>
-        <button type="submit">Find account</button>
-      </form>
-      <div id="account" hidden>
-        <p id="account-details"></p>
-        <div class="row"><button id="account-toggle" class="secondary" type="button"></button><button id="load-parlays" class="secondary" type="button">Load saved parlays</button></div>
+  <main class="shell">
+    <fieldset id="workspace-controls"><legend class="visually-hidden">Administration workspace</legend>
+      <div class="workspace">
+        <aside class="panel directory" aria-labelledby="customers-heading">
+          <div class="panel-heading"><div><div class="eyebrow">Directory</div><h2 id="customers-heading">Customers</h2><p id="directory-count" class="small">Loading customers…</p></div><button id="refresh-users" class="secondary" type="button">Refresh</button></div>
+          <div class="stack">
+            <label>Filter loaded customers<input id="filter-users" type="search" autocomplete="off" placeholder="Email or account ID"></label>
+            <p class="small">Filter searches loaded customers. Use exact lookup to find any account.</p>
+            <form id="lookup-form" class="stack">
+              <label>Exact email or Firebase UID<input id="query" required maxlength="254" autocomplete="off"></label>
+              <button type="submit" class="secondary">Find account</button>
+            </form>
+            <ul id="user-list" class="directory-list" aria-label="Loaded customers"></ul>
+            <p id="directory-empty" class="small" hidden></p>
+            <button id="load-more-users" class="secondary" type="button" hidden>Load more customers</button>
+          </div>
+        </aside>
+        <div class="content">
+          <section id="empty-account" class="panel empty"><div class="eyebrow">Customer workspace</div><h2>Select a customer</h2><p>Open a customer from the directory or find one by exact email or Firebase UID to view their account and support history.</p></section>
+          <fieldset id="account-workspace" hidden disabled><legend class="visually-hidden">Selected customer</legend>
+            <div class="content">
+              <section class="panel profile" aria-labelledby="account-name">
+                <div class="panel-heading"><div><div class="eyebrow">Selected customer</div><h2 id="account-name" class="profile-name" tabindex="-1"></h2><p id="account-uid" class="profile-meta small"></p></div><span id="account-status" class="badge"></span></div>
+                <dl class="facts"><div><dt>Created</dt><dd id="account-created"></dd></div><div><dt>Last sign-in</dt><dd id="account-signin"></dd></div><div><dt>Subscription status</dt><dd id="account-subscription-status"></dd></div><div><dt>Plan</dt><dd id="account-plan"></dd></div><div><dt>Plan access until</dt><dd id="account-plan-until"></dd></div></dl>
+                <button id="account-toggle" class="secondary" type="button"></button>
+              </section>
+              <div class="cards">
+                <section class="panel" aria-labelledby="parlays-heading">
+                  <div class="panel-heading"><div><div class="eyebrow">Saved activity</div><h2 id="parlays-heading">Parlays &amp; picks</h2></div><button id="load-parlays" class="secondary" type="button">Refresh</button></div>
+                  <p id="parlays-state" class="small" aria-live="polite"></p><ul id="parlay-list" class="item-list"></ul>
+                  <details><summary>Propose a parlay change</summary><div class="stack"><p class="small">Changes are sent for the customer’s approval; they are not applied automatically.</p>
+                    <form id="proposal-form" class="stack">
+                      <label>Parlay<select id="parlay-select" required><option value="">Choose a parlay</option></select></label>
+                      <label>Proposed change<select id="proposal-action"><option value="rename">Rename parlay</option><option value="remove-pick">Remove a pick</option><option value="delete">Delete parlay, keeping picks separately</option></select></label>
+                      <label id="proposal-name-label">New name<input id="proposal-name" maxlength="40"></label>
+                      <label id="proposal-pick-label" hidden>Pick<select id="proposal-pick"></select></label>
+                      <button type="submit">Send proposal for approval</button>
+                    </form>
+                  </div></details>
+                </section>
+                <section class="panel" aria-labelledby="subscription-heading">
+                  <div class="panel-heading"><div><div class="eyebrow">Access</div><h2 id="subscription-heading">Subscription</h2></div></div>
+                  <p id="subscription-details" class="small"></p>
+                  <details><summary>Update subscription access</summary><div class="stack"><p class="small">Changes app access only. No payment is taken or refunded.</p>
+                    <form id="subscription-form" class="stack">
+                      <label>Status<select id="subscription-mode"><option value="trial">Trial</option><option value="active">Active plan</option><option value="expired">Expired</option></select></label>
+                      <label>Plan<select id="subscription-plan"><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></label>
+                      <label>End date and time<input id="subscription-until" type="datetime-local"></label>
+                      <button type="submit">Update subscription</button>
+                    </form>
+                  </div></details>
+                </section>
+                <section class="panel" aria-labelledby="requests-heading">
+                  <div class="panel-heading"><div><div class="eyebrow">Customer care</div><h2 id="requests-heading">Support requests</h2><p class="small">Latest 50 requests saved since this feature was enabled.</p></div><button id="load-support" class="secondary" type="button">Refresh</button></div>
+                  <p id="support-state" class="small" aria-live="polite"></p><ul id="support-list" class="item-list"></ul>
+                </section>
+                <section class="panel" aria-labelledby="messages-heading">
+                  <div class="panel-heading"><div><div class="eyebrow">Customer care</div><h2 id="messages-heading">Messages &amp; proposals</h2><p class="small">In-app only; not email or push.</p></div><button id="load-notices" class="secondary" type="button">Refresh</button></div>
+                  <form id="notice-form" class="stack"><label>Message to selected customer<textarea id="notice-text" maxlength="1000" required></textarea></label><button type="submit">Send in-app message</button></form>
+                  <p id="notices-state" class="small" aria-live="polite"></p><ul id="sent-notices" class="item-list"></ul>
+                </section>
+              </div>
+            </div>
+          </fieldset>
+          <div class="cards">
+            <section class="panel"><details><summary>All recent support requests</summary><div class="stack"><p class="small">Latest 50 requests across customers, saved since this feature was enabled.</p><button id="load-all-support" class="secondary" type="button">Refresh requests</button><ul id="all-support-list" class="item-list"></ul></div></details></section>
+            <section class="panel"><details><summary>Audit log</summary><div class="stack"><p class="small">Latest 50 administrator actions. Message contents are not included.</p><button id="load-audit" class="secondary" type="button">Refresh audit log</button><ul id="audit-list" class="item-list"></ul></div></details></section>
+          </div>
+        </div>
       </div>
-    </section>
-    <section>
-      <h2>Subscription</h2>
-      <p class="small">This adjusts app access only; no payment is taken or refunded.</p>
-      <form id="subscription-form">
-        <label>Status<select id="subscription-mode"><option value="trial">Trial</option><option value="active">Active plan</option><option value="expired">Expired</option></select></label>
-        <label>Plan<select id="subscription-plan"><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></label>
-        <label>End date and time<input id="subscription-until" type="datetime-local"></label>
-        <button type="submit">Update subscription</button>
-      </form>
-    </section>
-    <section>
-      <h2>Message selected user</h2>
-      <p class="small">Shown inside the app; this does not send an email or phone push.</p>
-      <form id="notice-form">
-        <label>Message<textarea id="notice-text" maxlength="1000" required></textarea></label>
-        <button type="submit">Send in-app message</button>
-      </form>
-      <button id="load-notices" class="secondary" type="button">Show sent messages</button>
-      <ul id="sent-notices"></ul>
-    </section>
-    <section class="wide">
-      <h2>Parlay support</h2>
-      <p class="small">Load an account’s parlays first. Changes are proposed, not applied until the user accepts them.</p>
-      <form id="proposal-form">
-        <label>Parlay<select id="parlay-select" required><option value="">Load an account’s parlays</option></select></label>
-        <label>Proposed change<select id="proposal-action"><option value="rename">Rename parlay</option><option value="remove-pick">Remove a pick</option><option value="delete">Delete parlay, keeping picks separately</option></select></label>
-        <label id="proposal-name-label">New name<input id="proposal-name" maxlength="40"></label>
-        <label id="proposal-pick-label" hidden>Pick<select id="proposal-pick"></select></label>
-        <button type="submit">Send proposal for approval</button>
-      </form>
-    </section>
-    <section>
-      <h2>Support requests</h2>
-      <p class="small">Shows the latest 50 requests submitted after this feature was enabled. Select an account to reply with an in-app message.</p>
-      <button id="load-support" class="secondary" type="button">Refresh requests</button>
-      <ul id="support-list"></ul>
-    </section>
-    <section>
-      <h2>Audit log</h2>
-      <p class="small">Latest 50 administrator actions. Message contents are not included.</p>
-      <button id="load-audit" class="secondary" type="button">Refresh audit log</button>
-      <ul id="audit-list"></ul>
-    </section>
+    </fieldset>
   </main>
   <script>
     (() => {
       const $ = id => document.getElementById(id);
-      let account = null, parlays = [];
+      let account = null, parlays = [], users = [], nextPageToken = null, busy = false, focusAccount = false;
       const status = (message, error = false) => { $("status").textContent = message; $("status").setAttribute("role", error ? "alert" : "status"); };
+      const date = value => value && !Number.isNaN(new Date(value).getTime()) ? new Date(value).toLocaleString() : "Not available";
       async function api(path, body) {
         const response = await fetch(path, body === undefined ? {} : {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
@@ -116,113 +176,208 @@
         return value;
       }
       function current() {
-        if (!account) throw new Error("Find an account first.");
+        if (!account) throw new Error("Select an account first.");
         return account;
       }
       async function run(task) {
+        if (busy) return;
+        busy = true; $("workspace-controls").disabled = true; $("workspace-controls").setAttribute("aria-busy", "true");
         try { status("Working…"); await task(); } catch (error) { status(error.message || "The request failed.", true); }
+        finally {
+          busy = false; $("workspace-controls").disabled = false; $("workspace-controls").removeAttribute("aria-busy");
+          if (focusAccount && account) $("account-name").focus();
+          focusAccount = false;
+        }
       }
-      async function lookup(query) {
-        account = null; parlays = []; $("account").hidden = true; renderParlays();
+      async function refreshAfterWrite(task, message) {
+        let complete;
+        try { complete = await task(); }
+        catch (error) { throw new Error(`${message} Refresh failed: ${error.message}`); }
+        if (complete === false) status(`${message} Some account details could not be refreshed.`, true);
+        else status(message);
+      }
+      function renderUsers() {
+        const list = $("user-list"), filter = $("filter-users").value.trim().toLowerCase();
+        const shown = users.filter(user => `${user.email} ${user.uid}`.toLowerCase().includes(filter));
+        list.replaceChildren();
+        for (const user of shown) {
+          const li = document.createElement("li"), button = document.createElement("button"), name = document.createElement("strong"), meta = document.createElement("span");
+          button.type = "button"; button.className = "customer"; button.setAttribute("aria-current", String(account?.uid === user.uid));
+          name.textContent = user.email || "No email"; meta.textContent = `${user.uid} · ${user.disabled ? "Sign-in disabled" : "Sign-in enabled"}`;
+          button.append(name, meta); button.addEventListener("click", () => void run(() => lookup(user.uid, true)));
+          li.append(button); list.append(li);
+        }
+        $("directory-count").textContent = `${users.length} customer${users.length === 1 ? "" : "s"} loaded${nextPageToken ? " · more available" : ""}`;
+        $("directory-empty").hidden = shown.length > 0;
+        $("directory-empty").textContent = users.length ? "No loaded customers match this filter." : "No customers found.";
+        $("load-more-users").hidden = !nextPageToken;
+      }
+      async function loadUsers(reset = false) {
+        let result;
+        try { result = await api(`/api/admin/users${!reset && nextPageToken ? `?pageToken=${encodeURIComponent(nextPageToken)}` : ""}`); }
+        catch (error) {
+          $("directory-count").textContent = users.length ? `${users.length} customers loaded · refresh failed` : "Could not load customers. Use Refresh to try again.";
+          throw error;
+        }
+        if (reset) users = [];
+        const seen = new Set(users.map(user => user.uid));
+        for (const user of result.users) if (!seen.has(user.uid)) { users.push(user); seen.add(user.uid); }
+        nextPageToken = result.nextPageToken;
+        renderUsers(); status("Customer directory loaded.");
+      }
+      function showAccount(user) {
+        $("account-name").textContent = user.email || "No email";
+        $("account-uid").textContent = `Firebase UID: ${user.uid}`;
+        $("account-status").textContent = user.disabled ? "Sign-in disabled" : "Sign-in enabled";
+        $("account-created").textContent = date(user.createdAt); $("account-signin").textContent = date(user.lastSignInAt);
+        $("account-subscription-status").textContent = ({ active: "Active plan", trial: "Trial", expired: "Expired", "not-started": "Not started" })[user.subscription.status] || "Not available";
+        $("account-plan").textContent = user.subscription.plan || "No paid plan";
+        $("account-plan-until").textContent = date(user.subscription.planUntil);
+        const override = user.subscription.trialEndsAtOverride;
+        $("subscription-details").textContent = `Trial started: ${date(user.subscription.trialStartedAt)} · Trial ends: ${override === 1 ? "Expired" : date(user.subscription.trialEndsAt)}`;
+        $("account-toggle").textContent = user.disabled ? "Re-enable sign-in" : "Disable sign-in";
+        $("empty-account").hidden = true; $("account-workspace").hidden = false; $("account-workspace").disabled = false;
+        renderUsers();
+      }
+      async function lookup(query, focus = false) {
+        account = null; parlays = []; $("account-workspace").hidden = true; $("account-workspace").disabled = true;
+        $("empty-account").hidden = false;
+        $("notice-form").reset(); $("proposal-form").reset(); $("subscription-form").reset();
+        $("parlay-list").replaceChildren(); $("support-list").replaceChildren(); $("sent-notices").replaceChildren(); renderParlays(); renderUsers();
         account = await api("/api/admin/user", { query });
-        $("account-details").textContent = `${account.email || "No email"} · UID ${account.uid} · ${account.disabled ? "Sign-in disabled" : "Sign-in enabled"} · Plan ${account.subscription.plan || "none"}${account.subscription.planUntil ? ` until ${new Date(account.subscription.planUntil).toLocaleString()}` : ""}`;
-        $("account-toggle").textContent = account.disabled ? "Re-enable sign-in" : "Disable sign-in";
-        $("account").hidden = false;
-        status("Account loaded.");
+        showAccount(account);
+        focusAccount = focus;
+        const results = await Promise.allSettled([loadParlays(), loadNotices(), loadSupport()]);
+        const failures = results.filter(result => result.status === "rejected");
+        if (failures.length) status("Account loaded, but some details could not be loaded. Use the affected section’s Refresh button.", true);
+        else status("Customer account and details loaded.");
+        return failures.length === 0;
       }
       function renderParlays() {
-        const select = $("parlay-select");
-        select.replaceChildren(new Option(parlays.length ? "Choose a parlay" : "No parlays loaded", ""));
-        parlays.forEach((entry, index) => select.add(new Option(entry.parlay.name || "Unnamed parlay", String(index))));
+        const select = $("parlay-select"), list = $("parlay-list");
+        select.replaceChildren(new Option(parlays.length ? "Choose a parlay" : "No parlays available", "")); list.replaceChildren();
+        parlays.forEach((entry, index) => {
+          select.add(new Option(entry.parlay.name || "Unnamed parlay", String(index)));
+          const li = document.createElement("li"), title = document.createElement("strong"), picks = document.createElement("p");
+          title.textContent = entry.parlay.name || "Unnamed parlay";
+          picks.textContent = entry.picks.length ? entry.picks.map(item => `${item.name || "Player"} · ${item.stat || "Stat"} · target ${item.target ?? "—"}`).join("\n") : "No saved picks in this parlay.";
+          li.append(title, picks); list.append(li);
+        });
         renderProposal();
       }
       function renderProposal() {
         const action = $("proposal-action").value;
-        $("proposal-name-label").hidden = action !== "rename";
-        $("proposal-pick-label").hidden = action !== "remove-pick";
-        const entry = parlays[Number($("parlay-select").value)];
-        const pick = $("proposal-pick");
+        $("proposal-name-label").hidden = action !== "rename"; $("proposal-pick-label").hidden = action !== "remove-pick";
+        const entry = parlays[Number($("parlay-select").value)], pick = $("proposal-pick");
         pick.replaceChildren(new Option("Choose a pick", ""));
         if ($("parlay-select").value && entry) entry.picks.forEach((item, index) =>
-          pick.add(new Option(`${item.name || "Player"} · ${item.stat || ""} · target ${item.target || ""}`, String(index))));
+          pick.add(new Option(`${item.name || "Player"} · ${item.stat || ""} · target ${item.target ?? ""}`, String(index))));
       }
-      $("lookup-form").addEventListener("submit", event => { event.preventDefault(); void run(() => lookup($("query").value.trim())); });
+      async function loadParlays() {
+        const state = $("parlays-state"); state.className = "small"; state.textContent = "Loading parlays…";
+        parlays = []; renderParlays();
+        try {
+          const result = await api(`/api/admin/parlays?uid=${encodeURIComponent(current().uid)}`);
+          parlays = result.parlays; renderParlays(); state.textContent = parlays.length ? `${parlays.length} saved parlay${parlays.length === 1 ? "" : "s"}.` : "No saved parlays.";
+        } catch (error) { state.className = "small error"; state.textContent = `Could not load parlays: ${error.message}`; throw error; }
+      }
+      async function loadNotices() {
+        const state = $("notices-state"), list = $("sent-notices"), user = current();
+        state.className = "small"; state.textContent = "Loading messages…"; list.replaceChildren();
+        try {
+          const result = await api(`/api/admin/notifications?uid=${encodeURIComponent(user.uid)}`);
+          for (const item of result.notifications) {
+            const li = document.createElement("li"), title = document.createElement("strong"), body = document.createElement("p");
+            title.textContent = `${item.kind === "parlay-proposal" ? "Parlay proposal" : "Message"} · ${date(item.createdAt)}`;
+            body.textContent = item.text; li.append(title, body);
+            const retract = document.createElement("button"); retract.type = "button"; retract.className = "secondary";
+            retract.textContent = item.acceptedAt ? "Already approved" : "Retract"; retract.disabled = Boolean(item.acceptedAt);
+            retract.addEventListener("click", () => void run(async () => {
+              if (!confirm("Retract this message or proposal?")) { status("No change made."); return; }
+              await api("/api/admin/retract", { uid: user.uid, id: item.id });
+              await refreshAfterWrite(loadNotices, "Message retracted.");
+            }));
+            li.append(retract); list.append(li);
+          }
+          state.textContent = result.notifications.length ? `${result.notifications.length} active message${result.notifications.length === 1 ? "" : "s"} or proposal${result.notifications.length === 1 ? "" : "s"}.` : "No active messages or proposals.";
+        } catch (error) { state.className = "small error"; state.textContent = `Could not load messages: ${error.message}`; throw error; }
+      }
+      function renderRequests(list, requests, all) {
+        list.replaceChildren();
+        for (const item of requests) {
+          const li = document.createElement("li"), heading = document.createElement("strong"), body = document.createElement("p");
+          heading.textContent = `${item.topic} · ${item.status} · ${date(item.createdAt)}`; body.textContent = item.message; li.append(heading, body);
+          if (all) {
+            const open = document.createElement("button"); open.type = "button"; open.className = "secondary"; open.textContent = "Open customer";
+            open.addEventListener("click", () => void run(() => lookup(item.uid, true))); li.append(open);
+          }
+          const toggle = document.createElement("button"); toggle.type = "button"; toggle.className = "secondary"; toggle.textContent = item.status === "open" ? "Close request" : "Reopen request";
+          toggle.addEventListener("click", () => void run(async () => {
+            await api("/api/admin/support-status", { id: item.id, status: item.status === "open" ? "closed" : "open" });
+            await refreshAfterWrite(all ? loadAllSupport : loadSupport, "Support request updated.");
+          }));
+          li.append(toggle); list.append(li);
+        }
+      }
+      async function loadSupport() {
+        const state = $("support-state"), list = $("support-list");
+        state.className = "small"; state.textContent = "Loading requests…"; list.replaceChildren();
+        try {
+          const result = await api(`/api/admin/support?uid=${encodeURIComponent(current().uid)}`);
+          renderRequests(list, result.requests, false);
+          state.textContent = result.requests.length ? `${result.requests.length} recent request${result.requests.length === 1 ? "" : "s"}.` : "No saved support requests.";
+        } catch (error) { state.className = "small error"; state.textContent = `Could not load requests: ${error.message}`; throw error; }
+      }
+      async function loadAllSupport() {
+        const result = await api("/api/admin/support"); renderRequests($("all-support-list"), result.requests, true);
+        status(`Loaded ${result.requests.length} recent support requests.`);
+      }
+      $("filter-users").addEventListener("input", renderUsers);
+      $("refresh-users").addEventListener("click", () => void run(() => loadUsers(true)));
+      $("load-more-users").addEventListener("click", () => void run(() => loadUsers()));
+      $("lookup-form").addEventListener("submit", event => { event.preventDefault(); void run(() => lookup($("query").value.trim(), true)); });
       $("account-toggle").addEventListener("click", () => void run(async () => {
         const user = current(), disabled = !user.disabled;
         if (!confirm(`${disabled ? "Disable" : "Re-enable"} sign-in for ${user.email || user.uid}?`)) { status("No change made."); return; }
         await api("/api/admin/account-status", { uid: user.uid, disabled });
-        await lookup(user.uid); status("Account status updated.");
+        const listed = users.find(item => item.uid === user.uid); if (listed) listed.disabled = disabled;
+        await refreshAfterWrite(() => lookup(user.uid), "Account status updated.");
       }));
       $("subscription-form").addEventListener("submit", event => { event.preventDefault(); void run(async () => {
         const user = current(), mode = $("subscription-mode").value;
         const until = mode === "expired" ? 0 : new Date($("subscription-until").value).getTime();
         if (!confirm(`Update subscription access for ${user.email || user.uid}?`)) { status("No change made."); return; }
         await api("/api/admin/subscription", { uid: user.uid, mode, plan: $("subscription-plan").value, until });
-        await lookup(user.uid); status("Subscription updated; no payment was processed.");
+        await refreshAfterWrite(() => lookup(user.uid), "Subscription updated; no payment was processed.");
       }); });
       $("notice-form").addEventListener("submit", event => { event.preventDefault(); void run(async () => {
         const user = current();
         await api("/api/admin/notification", { uid: user.uid, message: $("notice-text").value });
-        $("notice-text").value = ""; status("In-app message sent to the selected account.");
+        $("notice-text").value = "";
+        await refreshAfterWrite(loadNotices, "In-app message sent to the selected account.");
       }); });
-      $("load-notices").addEventListener("click", () => void run(async () => {
-        const user = current(), result = await api(`/api/admin/notifications?uid=${encodeURIComponent(user.uid)}`);
-        const list = $("sent-notices"); list.replaceChildren();
-        for (const item of result.notifications) {
-          const li = document.createElement("li"), body = document.createElement("p");
-          body.textContent = item.text; li.append(body);
-          const retract = document.createElement("button"); retract.type = "button"; retract.className = "secondary";
-          retract.textContent = item.acceptedAt ? "Already approved" : "Retract";
-          retract.disabled = Boolean(item.acceptedAt);
-          retract.addEventListener("click", () => void run(async () => {
-            if (!confirm("Retract this message?")) { status("No change made."); return; }
-            await api("/api/admin/retract", { uid: user.uid, id: item.id }); li.remove(); status("Message retracted.");
-          }));
-          li.append(retract); list.append(li);
-        }
-        status(`Loaded ${result.notifications.length} active messages.`);
-      }));
-      $("load-parlays").addEventListener("click", () => void run(async () => {
-        const user = current(); const result = await api(`/api/admin/parlays?uid=${encodeURIComponent(user.uid)}`);
-        parlays = result.parlays; renderParlays(); status(`Loaded ${parlays.length} parlays.`);
-      }));
-      $("parlay-select").addEventListener("change", renderProposal);
-      $("proposal-action").addEventListener("change", renderProposal);
+      $("load-notices").addEventListener("click", () => void run(async () => { await loadNotices(); status("Messages loaded."); }));
+      $("load-parlays").addEventListener("click", () => void run(async () => { await loadParlays(); status("Parlays loaded."); }));
+      $("load-support").addEventListener("click", () => void run(async () => { await loadSupport(); status("Support requests loaded."); }));
+      $("load-all-support").addEventListener("click", () => void run(loadAllSupport));
+      $("parlay-select").addEventListener("change", renderProposal); $("proposal-action").addEventListener("change", renderProposal);
       $("proposal-form").addEventListener("submit", event => { event.preventDefault(); void run(async () => {
         const user = current(), index = $("parlay-select").value;
         if (!index || !parlays[Number(index)]) throw new Error("Choose a parlay.");
-        const entry = parlays[Number(index)], action = $("proposal-action").value;
-        const pickIndex = $("proposal-pick").value;
+        const entry = parlays[Number(index)], action = $("proposal-action").value, pickIndex = $("proposal-pick").value;
         if (action === "remove-pick" && (!pickIndex || !entry.picks[Number(pickIndex)])) throw new Error("Choose a pick.");
         await api("/api/admin/parlay-proposal", { uid: user.uid, parlayId: entry.parlay.id, action,
           name: $("proposal-name").value, pickKey: action === "remove-pick" ? entry.picks[Number(pickIndex)].key : "" });
-        status("Proposal sent. The parlay will change only if the user approves it.");
+        await refreshAfterWrite(loadNotices, "Proposal sent. The parlay will change only if the user approves it.");
       }); });
-      $("load-support").addEventListener("click", () => void run(async () => {
-        const result = await api("/api/admin/support"); const list = $("support-list"); list.replaceChildren();
-        for (const item of result.requests) {
-          const li = document.createElement("li"), heading = document.createElement("strong"), body = document.createElement("p");
-          heading.textContent = `${item.topic} · ${item.status} · ${new Date(item.createdAt).toLocaleString()}`;
-          body.textContent = item.message; li.append(heading, body);
-          const row = document.createElement("div"); row.className = "row";
-          const open = document.createElement("button"); open.type = "button"; open.className = "secondary"; open.textContent = "Select account";
-          open.addEventListener("click", () => void run(async () => { $("query").value = item.uid; await lookup(item.uid); }));
-          const toggle = document.createElement("button"); toggle.type = "button"; toggle.className = "secondary"; toggle.textContent = item.status === "open" ? "Close request" : "Reopen request";
-          toggle.addEventListener("click", () => void run(async () => {
-            await api("/api/admin/support-status", { id: item.id, status: item.status === "open" ? "closed" : "open" });
-            $("load-support").click();
-          }));
-          row.append(open, toggle); li.append(row); list.append(li);
-        }
-        status(`Loaded ${result.requests.length} support requests.`);
-      }));
       $("load-audit").addEventListener("click", () => void run(async () => {
-        const result = await api("/api/admin/audit"); const list = $("audit-list"); list.replaceChildren();
+        const result = await api("/api/admin/audit"), list = $("audit-list"); list.replaceChildren();
         for (const entry of result.entries) {
-          const li = document.createElement("li"); li.textContent = `${new Date(entry.at).toLocaleString()} · ${entry.action} · actor ${entry.actor}${entry.target ? ` · account ${entry.target}` : ""}`; list.append(li);
+          const li = document.createElement("li"); li.textContent = `${date(entry.at)} · ${entry.action} · actor ${entry.actor}${entry.target ? ` · account ${entry.target}` : ""}`; list.append(li);
         }
         status(`Loaded ${result.entries.length} audit entries.`);
       }));
+      void run(() => loadUsers(true));
     })();
   </script>
 </body>
