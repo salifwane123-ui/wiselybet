@@ -2949,6 +2949,11 @@
     }
     @keyframes bird-flap { from { transform: scaleY(.55); } to { transform: scaleY(1.2); } }
     @media (prefers-reduced-motion: reduce) { .background-bird { display: none; } }
+    #peek-face { position: fixed; z-index: 19; bottom: 0; left: calc(12px + env(safe-area-inset-left)); width: 76px; pointer-events: none; transform: translateY(110%); transition: transform .6s cubic-bezier(.2,.8,.2,1); }
+    #peek-face.is-visible { transform: translateY(16%); }
+    #peek-face svg { display: block; width: 100%; height: auto; }
+    @media (max-width: 560px) { #peek-face { bottom: calc(64px + env(safe-area-inset-bottom)); } }
+    @media (prefers-reduced-motion: reduce), print { #peek-face { display: none; } }
   </style>
 </head>
 <body>
@@ -3353,6 +3358,14 @@
     </div>
   </div>
 
+  <div id="peek-face" aria-hidden="true">
+    <svg viewBox="0 0 100 100" focusable="false">
+      <circle cx="50" cy="50" r="44" fill="#c9ef5b" stroke="#283b1c" stroke-width="4"/>
+      <ellipse cx="35" cy="43" rx="4" ry="6" fill="#283b1c"/>
+      <ellipse cx="65" cy="43" rx="4" ry="6" fill="#283b1c"/>
+      <path d="M32 62 Q50 80 68 62" fill="none" stroke="#283b1c" stroke-width="4" stroke-linecap="round"/>
+    </svg>
+  </div>
   <button id="to-top" type="button" aria-label="Back to top">↑</button>
   <aside id="development-notice" aria-label="Development update" aria-live="polite" hidden>
     <p>WiselyBet is still in development. We apologize for any inconvenience and appreciate your patience as we continue to improve your experience.</p>
@@ -14082,6 +14095,26 @@
   refresh();
   setInterval(refresh, 5 * 60_000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { if (feed) render(); refresh(); } });
+})();
+</script>
+<script id="peek-face-script">
+(() => {
+  const face = document.getElementById("peek-face");
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  if (!face || document.documentElement.classList.contains("embed")) return;
+  let timer;
+  function schedule() {
+    clearTimeout(timer);
+    face.classList.remove("is-visible");
+    if (document.hidden || motion.matches) return;
+    timer = setTimeout(() => {
+      face.classList.add("is-visible");
+      timer = setTimeout(schedule, 4000);
+    }, 30000 + Math.random() * 60000);
+  }
+  document.addEventListener("visibilitychange", schedule);
+  motion.addEventListener("change", schedule);
+  schedule();
 })();
 </script>
 </body>

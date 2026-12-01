@@ -24,6 +24,52 @@ test("the checker finds the site's pages and scripts", () => {
   assert.ok(inlineScripts(readFileSync(join(__dirname, "index.html"), "utf8")).length >= 5, "index.html's inline scripts were not found");
 });
 
+test("the decorative face appears briefly and pauses for hidden pages or reduced motion", () => {
+  const html = readFileSync(join(__dirname, "index.html"), "utf8");
+  const script = /<script id="peek-face-script">([\s\S]*?)<\/script>/.exec(html);
+  assert.ok(script);
+  const classes = new Set(), timers = new Map(), listeners = {};
+  let nextTimer = 0;
+  const motion = { matches: false, addEventListener: (event, fn) => { listeners.motion = fn; } };
+  const document = {
+    hidden: false,
+    documentElement: { classList: { contains: () => false } },
+    getElementById: () => ({ classList: { add: name => classes.add(name), remove: name => classes.delete(name) } }),
+    addEventListener: (event, fn) => { listeners[event] = fn; }
+  };
+  const math = Object.create(Math);
+  math.random = () => 0.5;
+  runInNewContext(script[1], {
+    document, window: { matchMedia: () => motion }, Math: math,
+    setTimeout: (fn, delay) => { const id = ++nextTimer; timers.set(id, { fn, delay }); return id; },
+    clearTimeout: id => timers.delete(id)
+  });
+  const runTimer = expected => {
+    assert.equal(timers.size, 1);
+    const [id, timer] = timers.entries().next().value;
+    assert.equal(timer.delay, expected);
+    timers.delete(id);
+    timer.fn();
+  };
+  runTimer(60000);
+  assert.ok(classes.has("is-visible"));
+  runTimer(4000);
+  assert.equal(classes.has("is-visible"), false);
+  document.hidden = true;
+  listeners.visibilitychange();
+  assert.equal(timers.size, 0);
+  document.hidden = false;
+  listeners.visibilitychange();
+  runTimer(60000);
+  motion.matches = true;
+  listeners.motion();
+  assert.equal(classes.has("is-visible"), false);
+  assert.equal(timers.size, 0);
+  motion.matches = false;
+  listeners.motion();
+  assert.equal(timers.size, 1);
+});
+
 test("background bird flies occasionally and stops for reduced motion or hidden pages", () => {
   const html = readFileSync(join(__dirname, "index.html"), "utf8");
   const code = inlineScripts(html).find(script => script.code.includes('document.getElementById("background-bird")')).code;
