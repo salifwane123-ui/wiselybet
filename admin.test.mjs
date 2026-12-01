@@ -214,11 +214,16 @@ test("customer workspace loads more accounts and isolates selected account detai
   const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
   const elements = Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => [id, new Element(id)]));
   elements["proposal-action"].value = "rename";
-  for (const id of ["filter-access", "filter-plan", "filter-activity"]) elements[id].value = "all";
+  for (const id of ["filter-access", "filter-plan", "filter-activity", "filter-support"]) elements[id].value = "all";
+  elements["sort-users"].value = "loaded";
   const calls = [];
-  let failSecondMessages = true;
+  let failSecondMessages = true, failSupportRefresh = false;
+  const allRequests = [
+    { id: "r1", uid: "u1", topic: "Help", status: "open", createdAt: 1, message: "First request" },
+    { id: "r2", uid: "u2", topic: "Billing", status: "closed", createdAt: 2, message: "Second request" }
+  ];
   const responses = {
-    "/api/admin/users": { users: [{ uid: "u1", email: "one@example.test", disabled: false, activity: { status: "recent", checkedAt: 1_000_000 }, subscriptionStatus: "active" }], nextPageToken: "page2" },
+    "/api/admin/users": { users: [{ uid: "u1", email: "one@example.test", disabled: false, activity: { status: "recent", checkedAt: 1_000_000, lastActiveAt: new Date(900_000).toISOString() }, subscriptionStatus: "active" }], nextPageToken: "page2" },
     "/api/admin/users?pageToken=page2": { users: [{ uid: "u2", email: "two@example.test", disabled: true, activity: { status: "unknown", checkedAt: 1_000_000 }, subscriptionStatus: "expired" }], nextPageToken: null }
   };
   const fetch = async (path, options = {}) => {
@@ -227,11 +232,19 @@ test("customer workspace loads more accounts and isolates selected account detai
       failSecondMessages = false;
       return { ok: false, status: 503, json: async () => ({ error: "Temporarily unavailable" }) };
     }
+    if (path === "/api/admin/support" && failSupportRefresh) {
+      return { ok: false, status: 503, json: async () => ({ error: "Support unavailable" }) };
+    }
     let data = responses[path];
+    if (path === "/api/admin/support") data = { requests: allRequests };
+    if (path === "/api/admin/support-status") {
+      allRequests.find(item => item.id === body.id).status = body.status;
+      data = { ok: true };
+    }
     if (path === "/api/admin/user") data = { uid: body.query, email: `${body.query}@example.test`, disabled: false,
       subscription: { status: "trial" }, activity: { status: "not-recent", checkedAt: 1_000_000, lastActiveAt: new Date(700_000).toISOString() } };
     if (path.startsWith("/api/admin/parlays?")) data = { parlays: [{ parlay: { id: "p1", name: "Ticket" }, picks: [{ name: path.includes("u1") ? "First pick" : "Second pick" }] }] };
-    if (path.startsWith("/api/admin/support?")) data = { requests: [{ id: "r1", uid: path.includes("u1") ? "u1" : "u2", topic: "Help", status: "open", createdAt: 1, message: path.includes("u1") ? "First request" : "Second request" }] };
+    if (path.startsWith("/api/admin/support?")) data = { requests: allRequests.filter(item => path.endsWith(item.uid)) };
     if (path.startsWith("/api/admin/notifications?")) data = { notifications: [] };
     assert.ok(data, `Unexpected request ${path}`);
     return { ok: true, json: async () => data };
@@ -250,6 +263,22 @@ test("customer workspace loads more accounts and isolates selected account detai
   elements["load-more-users"].fire("click"); await settle();
   assert.equal(elements["user-list"].children.length, 2);
   assert.equal(elements["load-more-users"].hidden, true);
+  assert.equal(elements["overview-total"].textContent, "2");
+  assert.equal(elements["overview-recent"].textContent, "1");
+  assert.equal(elements["overview-active"].textContent, "1");
+  assert.equal(elements["overview-disabled"].textContent, "1");
+  elements["sort-users"].value = "name-desc"; elements["sort-users"].fire("change");
+  assert.equal(elements["user-list"].children[0].children[1].textContent, "Disabled");
+  elements["sort-users"].value = "activity-asc"; elements["sort-users"].fire("change");
+  assert.equal(elements["user-list"].children[0].children[1].textContent, "Enabled");
+  elements["sort-users"].value = "loaded"; elements["sort-users"].fire("change");
+  elements["quick-active"].fire("click");
+  assert.equal(elements["user-list"].children.length, 1);
+  elements["quick-recent"].fire("click");
+  assert.equal(elements["filter-plan"].value, "all");
+  assert.equal(elements["filter-activity"].value, "recent");
+  elements["clear-filters"].fire("click");
+  assert.equal(elements["user-list"].children.length, 2);
   elements["filter-access"].value = "disabled"; elements["filter-access"].fire("change");
   assert.equal(elements["user-list"].children.length, 1);
   assert.equal(elements["user-list"].children[0].children[1].textContent, "Disabled");
@@ -264,6 +293,7 @@ test("customer workspace loads more accounts and isolates selected account detai
   assert.equal(elements["account-name"].textContent, "u1@example.test");
   assert.match(elements["account-activity"].textContent, /No recent activity/);
   assert.equal(elements["account-subscription-status"].textContent, "Trial");
+  assert.equal(elements["overview-active"].textContent, "0");
   assert.equal(elements["user-list"].children[0].children[2].textContent, "Trial");
   assert.equal(elements["user-list"].children[0].children[3].children[0].textContent, "No recent activity");
   assert.equal(elements["account-name"].focused, true);
@@ -282,6 +312,17 @@ test("customer workspace loads more accounts and isolates selected account detai
   assert.equal(elements.status.role, "alert");
   elements["load-notices"].fire("click"); await settle();
   assert.equal(elements["notices-state"].textContent, "No active messages or proposals.");
+  elements["load-all-support"].fire("click"); await settle();
+  assert.match(elements["all-support-state"].textContent, /2 loaded · 1 open · 1 closed/);
+  elements["filter-support"].value = "open"; elements["filter-support"].fire("change");
+  assert.equal(elements["all-support-list"].children.length, 1);
+  assert.match(elements["all-support-list"].children[0].children[2].textContent, /u1/);
+  elements["all-support-list"].children[0].children[4].fire("click"); await settle();
+  assert.match(elements["all-support-state"].textContent, /0 shown · 2 loaded · 0 open · 2 closed/);
+  failSupportRefresh = true;
+  elements["load-all-support"].fire("click"); await settle();
+  assert.match(elements["all-support-state"].textContent, /Refresh failed; data may be outdated/);
+  assert.equal(elements.status.role, "alert");
 });
 
 test("deleting accounts reject new administrative writes and support requests", async () => {

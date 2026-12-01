@@ -40,6 +40,7 @@
     fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
     .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
     .panel { min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
+    .panel, .overview-card { box-shadow: 0 8px 24px rgba(0, 0, 0, .08); }
     .admin-nav { position: sticky; top: 16px; display: grid; gap: 6px; padding: 12px; }
     .admin-nav a { display: block; padding: 10px 12px; border-radius: 9px; color: var(--text); text-decoration: none; font-weight: 650; }
     .admin-nav a:hover, .admin-nav a:first-of-type { background: var(--panel-alt); }
@@ -54,6 +55,15 @@
     .directory-tools label { flex: 1 1 150px; }
     .directory-tools .search { flex: 2 1 260px; }
     .directory-tools button { flex: 0 0 auto; }
+    .overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 12px; }
+    .overview-card { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-alt); }
+    .overview-card span { display: block; color: var(--muted); font-size: .82rem; }
+    .overview-card strong { display: block; margin-top: 4px; font-size: 1.7rem; line-height: 1.2; }
+    .quick-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .quick-filters button { min-height: 40px; }
+    .section-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+    .section-nav a { padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); text-decoration: none; }
+    .section-nav a:hover { background: var(--panel); }
     .table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
     .customer-table { width: 100%; min-width: 760px; border-collapse: collapse; text-align: left; }
     .customer-table th { background: var(--panel-alt); color: var(--muted); font-size: .78rem; font-weight: 700; }
@@ -83,6 +93,7 @@
     .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; }
     .wide { grid-column: 1 / -1; }
     .item-list li { padding: 12px 0; overflow-wrap: anywhere; }
+    .item-list li > strong { line-height: 1.4; }
     .item-list p { margin: 5px 0; white-space: pre-wrap; }
     .item-list button { margin: 8px 8px 0 0; }
     details summary { cursor: pointer; font-weight: 700; }
@@ -93,7 +104,7 @@
       .admin-nav { position: static; display: flex; overflow-x: auto; }
       .admin-nav a { white-space: nowrap; }
     }
-    @media (max-width: 500px) { .shell { width: calc(100% - 24px); } .panel { padding: 16px; } .hero { padding-top: 24px; } }
+    @media (max-width: 500px) { .shell { width: calc(100% - 24px); } .panel { padding: 16px; } .hero { padding-top: 24px; } .overview { grid-template-columns: repeat(2, minmax(0, 1fr)); } .directory-tools label { flex-basis: 100%; } }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
   </style>
 </head>
@@ -113,11 +124,24 @@
           <section id="directory" class="panel" aria-labelledby="customers-heading">
             <div class="panel-heading"><div><div class="eyebrow">Directory</div><h2 id="customers-heading">Customer management</h2><p id="directory-count" class="small">Loading customers…</p></div></div>
             <div class="stack">
+              <div class="overview" aria-label="Loaded customer overview">
+                <div class="overview-card"><span>Customers loaded</span><strong id="overview-total">—</strong></div>
+                <div class="overview-card"><span>Recent activity</span><strong id="overview-recent">—</strong></div>
+                <div class="overview-card"><span>Active plans</span><strong id="overview-active">—</strong></div>
+                <div class="overview-card"><span>Sign-in disabled</span><strong id="overview-disabled">—</strong></div>
+              </div>
+              <p class="small">Overview counts cover loaded customers, not all accounts. Activity is a snapshot of each customer’s last check.</p>
+              <div class="quick-filters" aria-label="Quick customer filters"><span class="small">Quick filters:</span>
+                <button id="quick-recent" class="secondary" type="button">Recent activity</button>
+                <button id="quick-active" class="secondary" type="button">Active plans</button>
+                <button id="clear-filters" class="secondary" type="button">Clear filters</button>
+              </div>
               <div class="directory-tools">
                 <label class="search">Search loaded customers<input id="filter-users" type="search" autocomplete="off" placeholder="Email or account ID"></label>
                 <label>Sign-in<select id="filter-access"><option value="all">All accounts</option><option value="enabled">Enabled</option><option value="disabled">Disabled</option></select></label>
                 <label>Subscription<select id="filter-plan"><option value="all">All plans</option><option value="active">Active plan</option><option value="trial">Trial</option><option value="expired">Expired</option><option value="not-started">Not started</option></select></label>
                 <label>Activity<select id="filter-activity"><option value="all">All activity</option><option value="recent">Recent activity</option><option value="not-recent">No recent activity</option><option value="unknown">Activity unknown</option></select></label>
+                <label>Sort by<select id="sort-users"><option value="loaded">Loaded order</option><option value="name-asc">Customer A–Z</option><option value="name-desc">Customer Z–A</option><option value="activity-desc">Last request: newest</option><option value="activity-asc">Last request: oldest</option></select></label>
                 <button id="refresh-users" class="secondary" type="button">Refresh</button>
               </div>
               <p class="small">Search and filters apply to loaded customers only. Recent activity reflects app requests, including background requests, within five minutes of the displayed check time; it does not confirm the customer is online.</p>
@@ -138,6 +162,7 @@
               <section class="panel profile" aria-labelledby="account-name">
                 <div class="panel-heading"><div><div class="eyebrow">Selected customer</div><h2 id="account-name" class="profile-name" tabindex="-1"></h2><p id="account-uid" class="profile-meta small"></p></div><span id="account-status" class="badge"></span></div>
                 <dl class="facts"><div><dt>Created</dt><dd id="account-created"></dd></div><div><dt>Last sign-in</dt><dd id="account-signin"></dd></div><div><dt>App activity</dt><dd id="account-activity"></dd></div><div><dt>Last app request</dt><dd id="account-last-active"></dd></div><div><dt>Subscription status</dt><dd id="account-subscription-status"></dd></div><div><dt>Plan</dt><dd id="account-plan"></dd></div><div><dt>Plan access until</dt><dd id="account-plan-until"></dd></div></dl>
+                <nav class="section-nav" aria-label="Selected customer sections"><a href="#parlays-heading">Parlays &amp; picks</a><a href="#subscription-heading">Subscription</a><a href="#requests-heading">Support requests</a><a href="#messages-heading">Messages</a></nav>
                 <div class="inline"><button id="account-toggle" class="secondary" type="button"></button><button id="refresh-account" class="secondary" type="button">Refresh account status</button></div>
               </section>
               <div class="cards">
@@ -180,7 +205,14 @@
           </fieldset>
           </div>
           <div class="cards">
-            <section id="support-overview" class="panel"><details><summary>All recent support requests</summary><div class="stack"><p class="small">Latest 50 requests across customers, saved since this feature was enabled.</p><button id="load-all-support" class="secondary" type="button">Refresh requests</button><ul id="all-support-list" class="item-list"></ul></div></details></section>
+            <section id="support-overview" class="panel" aria-labelledby="support-overview-heading">
+              <div class="panel-heading"><div><div class="eyebrow">Customer care</div><h2 id="support-overview-heading">Support dashboard</h2><p class="small">Latest 50 requests across customers, saved since this feature was enabled.</p></div></div>
+              <div class="stack">
+                <p id="all-support-state" class="small" aria-live="polite">Load requests to view the dashboard.</p>
+                <div class="inline"><label>Request status<select id="filter-support"><option value="all">All requests</option><option value="open">Open</option><option value="closed">Closed</option></select></label><button id="load-all-support" class="secondary" type="button">Load / refresh requests</button></div>
+                <ul id="all-support-list" class="item-list"></ul>
+              </div>
+            </section>
             <section id="audit-overview" class="panel"><details><summary>Audit log</summary><div class="stack"><p class="small">Latest 50 administrator actions. Message contents are not included.</p><button id="load-audit" class="secondary" type="button">Refresh audit log</button><ul id="audit-list" class="item-list"></ul></div></details></section>
           </div>
         </div>
@@ -191,6 +223,7 @@
     (() => {
       const $ = id => document.getElementById(id);
       let account = null, parlays = [], users = [], nextPageToken = null, busy = false, focusAccount = false;
+      let directoryLoaded = false, supportRequests = null, supportRefreshFailed = false;
       const status = (message, error = false) => { $("status").textContent = message; $("status").setAttribute("role", error ? "alert" : "status"); };
       const date = value => value && !Number.isNaN(new Date(value).getTime()) ? new Date(value).toLocaleString() : "Not available";
       const subscriptionLabel = value => ({ active: "Active plan", trial: "Trial", expired: "Expired", "not-started": "Not started" })[value] || "Not available";
@@ -235,6 +268,23 @@
           (access === "all" || (access === "disabled" ? user.disabled : !user.disabled)) &&
           (plan === "all" || user.subscriptionStatus === plan) &&
           (activity === "all" || user.activity.status === activity));
+        const sort = $("sort-users").value;
+        if (sort === "name-asc" || sort === "name-desc") {
+          const direction = sort === "name-asc" ? 1 : -1;
+          shown.sort((a, b) => direction * (a.email || a.uid).localeCompare(b.email || b.uid) || a.uid.localeCompare(b.uid));
+        } else if (sort === "activity-asc" || sort === "activity-desc") {
+          const direction = sort === "activity-asc" ? 1 : -1;
+          shown.sort((a, b) => {
+            const left = Date.parse(a.activity.lastActiveAt), right = Date.parse(b.activity.lastActiveAt);
+            if (!Number.isFinite(left)) return Number.isFinite(right) ? 1 : a.uid.localeCompare(b.uid);
+            if (!Number.isFinite(right)) return -1;
+            return direction * (left - right) || a.uid.localeCompare(b.uid);
+          });
+        }
+        $("overview-total").textContent = directoryLoaded ? String(users.length) : "—";
+        $("overview-recent").textContent = directoryLoaded ? String(users.filter(user => user.activity.status === "recent").length) : "—";
+        $("overview-active").textContent = directoryLoaded ? String(users.filter(user => user.subscriptionStatus === "active").length) : "—";
+        $("overview-disabled").textContent = directoryLoaded ? String(users.filter(user => user.disabled).length) : "—";
         list.replaceChildren();
         for (const user of shown) {
           const row = document.createElement("tr"), identity = document.createElement("td"), person = document.createElement("div");
@@ -274,6 +324,7 @@
         const seen = new Set(users.map(user => user.uid));
         for (const user of result.users) if (!seen.has(user.uid)) { users.push(user); seen.add(user.uid); }
         nextPageToken = result.nextPageToken;
+        directoryLoaded = true;
         renderUsers(); status("Customer directory loaded.");
       }
       function showAccount(user) {
@@ -363,13 +414,21 @@
           const li = document.createElement("li"), heading = document.createElement("strong"), body = document.createElement("p");
           heading.textContent = `${item.topic} · ${item.status} · ${date(item.createdAt)}`; body.textContent = item.message; li.append(heading, body);
           if (all) {
+            const owner = document.createElement("div"); owner.className = "customer-id"; owner.textContent = `Account: ${item.uid}`; li.append(owner);
             const open = document.createElement("button"); open.type = "button"; open.className = "secondary"; open.textContent = "Open customer";
             open.addEventListener("click", () => void run(() => lookup(item.uid, true))); li.append(open);
           }
           const toggle = document.createElement("button"); toggle.type = "button"; toggle.className = "secondary"; toggle.textContent = item.status === "open" ? "Close request" : "Reopen request";
           toggle.addEventListener("click", () => void run(async () => {
             await api("/api/admin/support-status", { id: item.id, status: item.status === "open" ? "closed" : "open" });
-            await refreshAfterWrite(all ? loadAllSupport : loadSupport, "Support request updated.");
+            await refreshAfterWrite(async () => {
+              const refreshes = [];
+              if (supportRequests !== null) refreshes.push(loadAllSupport());
+              if (account?.uid === item.uid) refreshes.push(loadSupport());
+              const results = await Promise.allSettled(refreshes);
+              const failed = results.find(result => result.status === "rejected");
+              if (failed) throw failed.reason;
+            }, "Support request updated.");
           }));
           li.append(toggle); list.append(li);
         }
@@ -383,12 +442,42 @@
           state.textContent = result.requests.length ? `${result.requests.length} recent request${result.requests.length === 1 ? "" : "s"}.` : "No saved support requests.";
         } catch (error) { state.className = "small error"; state.textContent = `Could not load requests: ${error.message}`; throw error; }
       }
+      function renderAllSupport() {
+        const state = $("all-support-state");
+        if (supportRequests === null) return;
+        const selected = $("filter-support").value;
+        const shown = supportRequests.filter(item => selected === "all" || item.status === selected);
+        const open = supportRequests.filter(item => item.status === "open").length;
+        const closed = supportRequests.filter(item => item.status === "closed").length;
+        renderRequests($("all-support-list"), shown, true);
+        state.className = supportRefreshFailed ? "small error" : "small";
+        state.textContent = `${shown.length} shown · ${supportRequests.length} loaded · ${open} open · ${closed} closed${shown.length ? "" : " · No requests match."}${supportRefreshFailed ? " · Refresh failed; data may be outdated." : ""}`;
+      }
       async function loadAllSupport() {
-        const result = await api("/api/admin/support"); renderRequests($("all-support-list"), result.requests, true);
-        status(`Loaded ${result.requests.length} recent support requests.`);
+        $("all-support-state").textContent = "Loading requests…";
+        try {
+          const result = await api("/api/admin/support");
+          supportRequests = result.requests; supportRefreshFailed = false; renderAllSupport();
+          status(`Loaded ${result.requests.length} recent support requests.`);
+        } catch (error) {
+          supportRefreshFailed = true;
+          if (supportRequests === null) {
+            $("all-support-state").className = "small error";
+            $("all-support-state").textContent = `Could not load requests: ${error.message}`;
+          } else renderAllSupport();
+          throw error;
+        }
       }
       $("filter-users").addEventListener("input", renderUsers);
-      for (const id of ["filter-access", "filter-plan", "filter-activity"]) $(id).addEventListener("change", renderUsers);
+      for (const id of ["filter-access", "filter-plan", "filter-activity", "sort-users"]) $(id).addEventListener("change", renderUsers);
+      function clearFilters() {
+        $("filter-users").value = "";
+        for (const id of ["filter-access", "filter-plan", "filter-activity"]) $(id).value = "all";
+      }
+      $("clear-filters").addEventListener("click", () => { clearFilters(); renderUsers(); });
+      $("quick-recent").addEventListener("click", () => { clearFilters(); $("filter-activity").value = "recent"; renderUsers(); });
+      $("quick-active").addEventListener("click", () => { clearFilters(); $("filter-plan").value = "active"; renderUsers(); });
+      $("filter-support").addEventListener("change", renderAllSupport);
       $("refresh-users").addEventListener("click", () => void run(() => loadUsers(true)));
       $("load-more-users").addEventListener("click", () => void run(() => loadUsers()));
       $("lookup-form").addEventListener("submit", event => { event.preventDefault(); void run(() => lookup($("query").value.trim(), true)); });
