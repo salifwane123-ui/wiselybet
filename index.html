@@ -14319,6 +14319,7 @@
   const face = document.getElementById("peek-face");
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   if (!face || document.documentElement.classList.contains("embed")) return;
+  const reactionDelayMs = 3000;
   let timer, current = null, phase = "idle";
   const pending = [];
   function stop() {
@@ -14328,7 +14329,6 @@
     face.classList.remove("is-entering", "is-counting", "is-bowing", "is-leaving");
   }
   function show(kind) {
-    current = kind;
     phase = "entering";
     face.classList.add("is-entering");
     timer = setTimeout(() => {
@@ -14346,8 +14346,14 @@
   function schedule() {
     if (phase !== "idle") return;
     clearTimeout(timer);
-    if (document.hidden || motion.matches) return;
-    if (pending.length) show(pending.shift());
+    if (document.hidden || motion.matches || !pending.length) return;
+    current = pending.shift();
+    const delay = Math.max(0, current.readyAt - Date.now());
+    if (!delay) show(current.kind);
+    else {
+      phase = "waiting";
+      timer = setTimeout(() => show(current.kind), delay);
+    }
   }
   function suspend() {
     if (current && phase !== "leaving") pending.unshift(current);
@@ -14358,8 +14364,9 @@
   window.wiselyCharacter = {
     celebrate(kind) {
       if (motion.matches || (kind !== "pick" && kind !== "parlay")) return;
-      if (kind === "parlay") pending.unshift(kind);
-      else pending.push(kind);
+      const reaction = { kind, readyAt: Date.now() + reactionDelayMs };
+      if (kind === "parlay") pending.unshift(reaction);
+      else pending.push(reaction);
       schedule();
     }
   };
