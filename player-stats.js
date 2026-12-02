@@ -1,7 +1,7 @@
 // Player Stats Expansion Module
 // Displays player statistics in an expandable panel when clicking on player names
 
-const PlayerStats = (() => {
+window.PlayerStats = (() => {
   const STATS_TEMPLATE = {
     PPG: { label: 'Points/Game', unit: '' },
     Assists: { label: 'Assists', unit: '/game' },
@@ -88,8 +88,8 @@ const PlayerStats = (() => {
 
   function togglePlayerStats(playerNameElement) {
     // Check if stats panel already exists for this player
-    const legContainer = playerNameElement.closest('[role="group"]') || playerNameElement.closest('div');
-    const existing = legContainer?.querySelector('.player-stats-panel');
+    const propPlayer = playerNameElement.closest('.prop-player');
+    const existing = propPlayer?.querySelector('.player-stats-panel');
     
     if (existing) {
       removeStatsPanel(existing);
@@ -101,11 +101,11 @@ const PlayerStats = (() => {
     
     const panel = createStatsPanel(playerName, stats);
     
-    // Find the leg container (the best parlay leg group)
-    const leg = playerNameElement.closest('[role="group"]');
-    if (leg) {
-      // Insert the panel after the leg
-      leg.after(panel);
+    // Find the prop-player container
+    const propPlayerContainer = playerNameElement.closest('.prop-player');
+    if (propPlayerContainer) {
+      // Insert the panel after the heading
+      playerNameElement.closest('.prop-player-heading').after(panel);
       
       // Trigger animation
       requestAnimationFrame(() => {
@@ -122,11 +122,11 @@ const PlayerStats = (() => {
   }
 
   function attachPlayerNameListeners() {
-    // Find all player names in the best parlay section and make them clickable
-    // Look for .bp-player class used in best parlay legs
-    const playerNames = document.querySelectorAll('.bp-player');
+    // Find all player names in player props and make them clickable
+    // Look for h3 tags inside .prop-player-heading divs
+    const playerNameElements = document.querySelectorAll('.prop-player-heading h3');
     
-    playerNames.forEach(element => {
+    playerNameElements.forEach(element => {
       if (!element.hasAttribute('data-stats-listener')) {
         element.setAttribute('data-stats-listener', 'true');
         element.style.cursor = 'pointer';
