@@ -4228,7 +4228,7 @@
         button.type = "button";
         button.dataset.sport = sport.key;
         button.setAttribute("aria-current", String(sport.key === sportSelect.value));
-        button.append(element("span", "sport-nav-icon", tennisSupport.isTennis(sport.key) ? "🎾" : sportIcons[sport.key] || "•"));
+        button.append(element("span", "sport-nav-icon", sport.key === "tennis_unavailable" || tennisSupport.isTennis(sport.key) ? "🎾" : sportIcons[sport.key] || "•"));
         button.append(element("span", "sport-name", sport.title));
         button.addEventListener("click", () => chooseSport(sport));
         sportNavigationElement.append(button);
@@ -4664,7 +4664,7 @@
 
     async function loadLiveScores() {
       const sport = sportSelect.value;
-      if (!sport || document.hidden) return;
+      if (!sport || sport === "tennis_unavailable" || document.hidden) return;
       const requestId = ++liveScoreRequest;
       try {
         const date = localDateKey(new Date());
@@ -13526,6 +13526,15 @@
       if (!sport) return;
 
       const requestId = ++oddsRequestId;
+      if (sport === "tennis_unavailable") {
+        clearOddsView();
+        updatePlayerPropsControls([]);
+        statusElement.className = "muted";
+        statusElement.textContent = "No tennis tournaments are currently available from the odds provider.";
+        matchesElement.append(element("div", "empty-state", "Check back later and reload the page for available ATP and WTA tournaments."));
+        refreshButton.disabled = false;
+        return;
+      }
       refreshButton.disabled = true;
       statusElement.className = "muted";
       statusElement.textContent = "Loading games…";
@@ -13752,19 +13761,22 @@
         const available = supportedSports
           .map(key => sports.find(sport => sport.key === key && sport.active))
           .filter(Boolean);
+        if (!available.length) throw new Error("No active sports are available from the provider.");
+        if (!available.some(sport => tennisSupport.isTennis(sport.key))) {
+          available.push({ key: "tennis_unavailable", title: "Tennis" });
+          playerPropSports.tennis_unavailable = { title: "Tennis", markets: [],
+            unavailable: "No tennis tournaments are currently available from the odds provider. Check back later." };
+        }
         sportSelect.replaceChildren();
 
         for (const sport of available) {
           const option = document.createElement("option");
           option.value = sport.key;
-          option.textContent = sport.title;
+          option.textContent = tennisSupport.isTennis(sport.key) ? `Tennis · ${sport.title}` : sport.title;
           sportSelect.append(option);
         }
-        renderSportNavigation(available);
-
-        if (!available.length) {
-          throw new Error("No active sports are available from the provider.");
-        }
+        renderSportNavigation(available.map(sport => tennisSupport.isTennis(sport.key)
+          ? { ...sport, title: `Tennis · ${sport.title}` } : sport));
 
         sportSelect.disabled = false;
         refreshButton.disabled = false;
