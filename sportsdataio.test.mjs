@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createSportsDataIO, describeSportsDataIOKey, normalizeSportsDataIOMarkets, parseSportsDataIOKeys, sportsDataIOApiKey } from "./sportsdataio.mjs";
+import { loadSportsDataIOContext } from "./sportsdataio-context.mjs";
 
 const now = Date.parse("2026-03-08T12:00:00Z");
 const event = {
@@ -34,6 +35,104 @@ function mockProvider(handler = () => []) {
   };
   return { calls, fetchImpl };
 }
+
+test("mock SportsDataIO box scores use each sport's documented route and a separate key", async () => {
+  const { calls, fetchImpl } = mockProvider(url => {
+    if (url.pathname.endsWith("/Competitions")) return competitions;
+    return url.pathname.includes("/nfl/")
+      ? { Score: { ScoreID: 101 }, PlayerGames: [] }
+      : { Game: { GameID: 101 }, PlayerGames: [] };
+  });
+  const client = createSportsDataIO({ apiKey: "test-key", fetchImpl, now: () => now, logger: null });
+  const routes = [
+    ["basketball_nba", "/v3/nba/stats/json/BoxScore/101"],
+    ["basketball_wnba", "/v3/wnba/scores/json/BoxScore/101"],
+    ["americanfootball_nfl", "/v3/nfl/stats/json/BoxScoreByScoreIDV3/101"],
+    ["americanfootball_ncaaf", "/v3/cfb/stats/json/BoxScore/101"],
+    ["icehockey_nhl", "/v3/nhl/stats/json/BoxScore/101"],
+    ["baseball_mlb", "/v3/mlb/stats/json/BoxScore/101"],
+    ["soccer_epl", "/v4/soccer/stats/json/BoxScore/99/101"],
+    ["soccer_spain_la_liga", "/v4/soccer/stats/json/BoxScore/100/101"],
+    ["soccer_italy_serie_a", "/v4/soccer/stats/json/BoxScore/101/101"],
+    ["soccer_germany_bundesliga", "/v4/soccer/stats/json/BoxScore/102/101"],
+    ["soccer_france_ligue_one", "/v4/soccer/stats/json/BoxScore/103/101"],
+    ["soccer_usa_mls", "/v4/soccer/stats/json/BoxScore/104/101"],
+    ["soccer_uefa_champs_league", "/v4/soccer/stats/json/BoxScore/105/101"]
+  ];
+  for (const [sport, path] of routes) {
+    assert.equal((await client.boxScore(sport, "101")).fetchedAt, now);
+    const call = calls.find(item => item.url.pathname === path);
+    assert.ok(call, sport);
+    assert.equal(call.options.headers["Ocp-Apim-Subscription-Key"], "test-key");
+    assert.equal(call.url.search, "");
+  }
+  await assert.rejects(() => client.boxScore("basketball_nba", "../101"), /valid SportsDataIO game ID/);
+  const invalid = createSportsDataIO({ apiKey: "test-key", fetchImpl: mockProvider(() => ({ Game: { GameID: 999 }, PlayerGames: [] })).fetchImpl, logger: null });
+  await assert.rejects(() => invalid.boxScore("basketball_nba", "101"), /mismatched box score/);
+});
+
+test("mock player context requires an unambiguous live game and player and retains missing stats as missing", async () => {
+  const leg = { live: true, home: "Home", away: "Away", player: "Example Player", start: new Date(now).toISOString() };
+  const game = { id: "101", home_team: "Home", away_team: "Away", commence_time: leg.start };
+  const player = { PlayerID: 123, Name: "Example Player", Points: 8, Rebounds: null, Assists: 0 };
+  let games = [game];
+  let players = [player];
+  const client = {
+    async request() { return games; },
+    async boxScore() { return { data: { PlayerGames: players }, fetchedAt: now }; }
+  };
+  assert.deepEqual(await loadSportsDataIOContext({ sport: "basketball_nba", leg, client }), {
+    source: "SportsDataIO", fetchedAt: new Date(now).toISOString(),
+    stats: [{ label: "Points", value: 8 }, { label: "Assists", value: 0 }]
+  });
+  games = [game, { ...game, id: "102" }];
+  await assert.rejects(() => loadSportsDataIOContext({ sport: "basketball_nba", leg, client }), /matched uniquely/);
+  games = [game];
+  players = [player, { ...player, PlayerID: 456 }];
+  await assert.rejects(() => loadSportsDataIOContext({ sport: "basketball_nba", leg, client }), /matched uniquely/);
+  await assert.rejects(() => loadSportsDataIOContext({ sport: "basketball_nba", leg: { ...leg, live: false }, client }), /live player pick/);
+});
+
+test("mock display context maps documented game statistics across sports without changing the pick", async () => {
+  const cases = [
+    ["basketball_nba", "Points", "Points"],
+    ["basketball_wnba", "Points", "Points"],
+    ["americanfootball_nfl", "PassingYards", "Passing yards"],
+    ["americanfootball_ncaaf", "PassingYards", "Passing yards"],
+    ["icehockey_nhl", "ShotsOnGoal", "Shots on goal"],
+    ["baseball_mlb", "PitchingStrikeouts", "Pitching strikeouts"],
+    ...["soccer_epl", "soccer_spain_la_liga", "soccer_italy_serie_a", "soccer_germany_bundesliga",
+      "soccer_france_ligue_one", "soccer_usa_mls", "soccer_uefa_champs_league"]
+      .map(sport => [sport, "ShotsOnGoal", "Shots on goal"])
+  ];
+  for (const [sport, field, label] of cases) {
+    const leg = { live: true, home: "Home", away: "Away", player: "Example", start: new Date(now).toISOString(), price: 2 };
+    const original = { ...leg };
+    const client = {
+      async request() { return [{ id: "1", home_team: leg.home, away_team: leg.away, commence_time: leg.start }]; },
+      async boxScore() { return { data: { PlayerGames: [{ PlayerID: 1, Name: "Example", [field]: 3 }] }, fetchedAt: now }; }
+    };
+    const context = await loadSportsDataIOContext({ sport, leg, client });
+    assert.deepEqual(context.stats, [{ label, value: 3 }], sport);
+    assert.deepEqual(leg, original, sport);
+  }
+});
+
+test("mock provider resolves an odds-game matchup through to its player box score", async () => {
+  const { calls, fetchImpl } = mockProvider(url => {
+    if (/BettingEventsByDate/.test(url.pathname)) return [event];
+    if (url.pathname.endsWith("/BoxScore/202")) {
+      return { Game: { GameID: 202 }, PlayerGames: [{ PlayerID: 10, Name: "Example", Points: 8 }] };
+    }
+    return [];
+  });
+  const client = createSportsDataIO({ apiKey: "test-key", fetchImpl, now: () => now, logger: null });
+  const leg = { live: true, home: "Home", away: "Away", player: "Example", start: "2026-03-08T19:00:00Z", price: 2 };
+  const context = await loadSportsDataIOContext({ sport: "basketball_nba", leg, client });
+  assert.deepEqual(context.stats, [{ label: "Points", value: 8 }]);
+  assert.ok(calls.some(call => call.url.pathname === "/v3/nba/stats/json/BoxScore/202"));
+  assert.equal(leg.price, 2);
+});
 
 test("SportsDataIO schedule routes cover every configured league and collapse soccer competition lookups", async () => {
   const { calls, fetchImpl } = mockProvider(url => {

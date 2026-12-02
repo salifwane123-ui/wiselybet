@@ -691,5 +691,26 @@ export function createSportsDataIO({ apiKey = "", fetchImpl = globalThis.fetch, 
     return { ...result, oddsFetchedAt: new Date(now()).toISOString() };
   }
 
-  return { request: requestProvider };
+  async function boxScore(sport, id) {
+    const config = sports[sport];
+    if (!config || !/^\d+$/.test(String(id))) {
+      const error = new Error("A supported sport and valid SportsDataIO game ID are required.");
+      error.status = 400;
+      throw error;
+    }
+    const path = config.competition
+      ? `/v4/soccer/stats/json/BoxScore/${encodeURIComponent(await competitionId(sport))}/${id}`
+      : `/v3/${config.league}/${config.league === "wnba" ? "scores" : "stats"}/json/${config.league === "nfl" ? "BoxScoreByScoreIDV3" : "BoxScore"}/${id}`;
+    const result = await request(path);
+    const game = config.league === "nfl" ? result?.Score : result?.Game;
+    const returnedId = config.league === "nfl" ? game?.ScoreID : game?.GameID;
+    if (!game || String(returnedId) !== String(id) || !Array.isArray(result.PlayerGames)) {
+      const error = new Error("SportsDataIO returned an invalid or mismatched box score.");
+      error.status = 502;
+      throw error;
+    }
+    return { data: result, fetchedAt: now() };
+  }
+
+  return { request: requestProvider, boxScore };
 }
