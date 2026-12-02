@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import "./workload-competition.test.mjs";
+import tennisSupport from "./tennis.js";
 import {
   bestParlayMarkets, buildBestParlay, combineBestParlays, injuredPlayers, liveClock, liveRead, normalizePlayerName, parlayBooks,
-  propsTtlMs, selectSlate, smartTicket, nbaRotationEvents, nflGameContext, reviewParlayLeg, reviewRules, competitionEvidenceKey
+  propsTtlMs, selectSlate, smartTicket, nbaRotationEvents, nflGameContext, reviewParlayLeg, reviewRules, competitionEvidenceKey, competitionFor
 } from "./best-parlay.mjs";
 
 const now = Date.parse("2025-01-15T20:00:00Z");
@@ -43,6 +44,84 @@ function game(id, start, live = false) {
   return { id, home_team: `${id} Home`, away_team: `${id} Away`, commence_time: iso(start), live };
 }
 const nba = bestParlayMarkets.basketball_nba;
+
+test("tennis quotes keep each player's win price and require both sides", () => {
+  const event = { home_team: "Player A", away_team: "Player B", bookmakers: [{ key: "book", markets: [
+    { key: "h2h", outcomes: [{ name: "Player A", price: 1.8 }, { name: "Player B", price: 2.1 }] }
+  ] }] };
+  const outcomes = tennisSupport.winnerOdds(event).bookmakers[0].markets[0].outcomes;
+  assert.deepEqual(outcomes.map(item => [item.description, item.name, item.point, item.price]), [
+    ["Player A", "Over", 0.5, 1.8], ["Player A", "Under", 0.5, 2.1],
+    ["Player B", "Over", 0.5, 2.1], ["Player B", "Under", 0.5, 1.8]
+  ]);
+  event.bookmakers[0].markets[0].outcomes.pop();
+  assert.deepEqual(tennisSupport.winnerOdds(event).bookmakers[0].markets[0].outcomes, []);
+});
+
+test("tennis pregame suggestions only offer actual winner sides and half-game totals", () => {
+  const event = { id: "tennis", home_team: "Player A", away_team: "Player B", commence_time: iso(now + hour) };
+  const book = key => ({ key, last_update: iso(now), markets: [
+    { key: "h2h", last_update: iso(now), outcomes: [{ name: "Player A", price: 1.5 }, { name: "Player B", price: 2.8 }] },
+    { key: "totals", last_update: iso(now), outcomes: [
+      { name: "Over", point: 20, price: 1.7 }, { name: "Under", point: 20, price: 2.2 },
+      { name: "Over", point: 20.5, price: 1.7 }, { name: "Under", point: 20.5, price: 2.2 }
+    ] }
+  ] });
+  const data = tennisSupport.odds({ ...event, bookmakers: [book("draftkings"), book("fanduel")] });
+  assert.ok(data.bookmakers[0].markets[1].outcomes.every(item => item.point === 20.5));
+  const run = (sideFilter, eventOverride = event) => buildBestParlay({ events: [eventOverride],
+    oddsByEvent: new Map([[event.id, { data, fetchedAt: now }]]), book: "draftkings",
+    sport: "tennis_atp_open", markets: ["match_winner", "totals"], now, sideFilter, rankBy: "pregame-probability" });
+  const winner = run("all").legs.find(leg => leg.market === "match_winner");
+  assert.equal(winner?.player, "Player A");
+  assert.equal(winner.side, "over");
+  assert.ok(run("under").legs.every(leg => leg.market !== "match_winner"));
+  assert.equal(run("all", { ...event, live: true }).legs.length, 0);
+});
+
+test("tennis parlay reviews never settle live totals or model match-winner lines", () => {
+  const sport = "tennis_atp_open";
+  bestParlayMarkets[sport] = ["match_winner", "totals"];
+  try {
+    const review = (market, game) => reviewParlayLeg({ sport, market, player: "Player A", side: "over",
+      line: market === "totals" ? 20.5 : 0.5, book: "draftkings", now, game });
+    const live = { state: "in", teams: [{ score: 12 }, { score: 11 }], tennis: { complete: false, review: false } };
+    for (const market of ["match_winner", "totals"]) {
+      const result = review(market, live);
+      assert.equal(result.status, "kept");
+      assert.equal(result.estimate, null);
+      assert.match(result.notes[0].text, /verified final/);
+      const interrupted = review(market, { ...live, state: "post", tennis: { complete: false, review: true } });
+      assert.equal(interrupted.status, "unavailable");
+      assert.match(interrupted.notes[0].text, /check your sportsbook/i);
+      assert.equal(review(market, { ...live, state: "post", tennis: { complete: true, review: false } }).status, "final");
+    }
+  } finally {
+    delete bestParlayMarkets[sport];
+  }
+});
+
+test("tennis scoreboard matches both players and does not settle retirements or ambiguous scores", () => {
+  const a = { id: "1", athlete: { displayName: "José Player" }, winner: true, linescores: [{ value: 6 }, { value: 7 }] };
+  const b = { id: "2", athlete: { displayName: "Other Player" }, winner: false, linescores: [{ value: 4 }, { value: 6 }] };
+  const match = { id: "m", status: { type: { state: "post", description: "Final" } }, competitors: [a, b] };
+  const feed = { events: [{ groupings: [{ competitions: [match] }] }] };
+  const result = () => tennisSupport.matchGame(feed, "tennis_atp_open", "Other Player", "Jose Player");
+  assert.equal(result().tennis.complete, true);
+  assert.equal(result().teams[0].score, 10);
+  assert.equal(result().teams[1].score, 13);
+  match.status.type.description = "Retired";
+  assert.equal(result().tennis.review, true);
+  assert.equal(result().tennis.complete, false);
+  match.status.type.description = "Final";
+  a.linescores[1].value = 5;
+  assert.equal(result().tennis.complete, false, "an unfinished set cannot settle even if the feed says Final");
+  a.linescores[1].value = 10;
+  assert.equal(result().tennis.scoresKnown, false);
+  feed.events[0].groupings[0].competitions.push(match);
+  assert.equal(result(), null);
+});
+
 function build(events, odds, options = {}) {
   const oddsByEvent = new Map(Object.entries(odds).map(([id, data]) => [id, { data, fetchedAt: now }]));
   return buildBestParlay({ events, oddsByEvent, book: "draftkings", markets: nba, now, ...options });
@@ -179,6 +258,50 @@ test("legs use the chosen book's main line and the consensus for their Over or U
   assert.ok(!("score" in leg));
 });
 
+test("suggestions compare only fresh exact-line quotes, surface reports and use price as a strength tie-breaker", () => {
+  const event = game("g1", now + hour);
+  const fresh = eventOdds({
+    draftkings: { player_points: [["Alpha", 20.5, 1.6, 2.4], ["Bravo", 20.5, 1.8, 2.4]] },
+    fanduel: { player_points: [["Alpha", 20.5, 1.8, 2.4], ["Bravo", 20.5, 1.7, 2.4]] },
+    betmgm: { player_points: [["Alpha", 21.5, 5, 2], ["Bravo", 21.5, 5, 2]] }
+  });
+  const stale = eventOdds({ old: { player_points: [["Alpha", 20.5, 10, 2.4]] } }, now - 30 * minute);
+  fresh.bookmakers.push(...stale.bookmakers);
+  const report = { injuries: [
+    { name: "Teammate", team: "g1 Home", status: "Out" },
+    { name: "Opponent", team: "g1 Away", status: "Questionable" },
+    { name: "Other", team: "Another Team", status: "Out" }
+  ] };
+  const result = build([event], { g1: fresh }, { rankBy: "pregame-probability", sideFilter: "over", injuryReport: report });
+  assert.deepEqual(result.legs.map(leg => leg.player), ["Bravo", "Alpha"]);
+  const alpha = result.legs.find(leg => leg.player === "Alpha");
+  assert.equal(alpha.marketCheck.books, 2);
+  assert.equal(alpha.marketCheck.bestBook, "fanduel");
+  assert.equal(alpha.marketCheck.bestPrice, 1.8);
+  assert.ok(Math.abs(alpha.marketCheck.medianPrice - 1.7) < 1e-9);
+  assert.equal(alpha.marketCheck.medianLine, 20.5);
+  assert.equal(alpha.marketCheck.lineBooks, 3);
+  assert.equal(alpha.marketCheck.probabilityBooks, 2);
+  assert.deepEqual(alpha.availability.map(item => item.name), ["Teammate", "Opponent"]);
+});
+
+test("missing comparisons and push-prone lines do not invent a fair probability or reject an otherwise eligible pick", () => {
+  const event = game("g1", now + hour);
+  const single = eventOdds({ draftkings: { player_points: [["Example", 20.5, 1.7, 2.8]] } });
+  const [leg] = build([event], { g1: single }, { rankBy: "pregame-probability", sideFilter: "over" }).legs;
+  assert.ok(leg);
+  assert.equal(leg.marketCheck, null);
+  assert.equal(leg.availability, undefined);
+  const integer = eventOdds({
+    draftkings: { player_points: [["Example", 20, 1.7, 2.8]] },
+    fanduel: { player_points: [["Example", 20, 1.8, 2.6]] }
+  });
+  const [integerLeg] = build([event], { g1: integer }, { rankBy: "pregame-probability", sideFilter: "over" }).legs;
+  assert.ok(integerLeg);
+  assert.equal(integerLeg.marketCheck.books, 2);
+  assert.equal(integerLeg.marketCheck.marketProbability, undefined);
+});
+
 test("long shots, heavy favourites and prices far below fair are left out", () => {
   const [fav, favUnder] = prices(0.8);
   const [dog, dogUnder] = prices(0.27);
@@ -305,22 +428,58 @@ test("side filters return only Over or only Under legs", () => {
   assert.deepEqual(unders.legs.map(leg => [leg.player, leg.side]), [["Under Lean", "under"]]);
 });
 
-test("alternate sportsbook ladders supply the lower rebound line despite short odds", () => {
+test("alternate sportsbook ladders supply an eligible lower rebound line", () => {
   const result = build([game("g1", now + hour)], {
     g1: eventOdds({
       draftkings: {
         player_rebounds: [["Ace Bailey", 5.5, ...prices(0.55)]],
-        player_rebounds_alternate: [["Ace Bailey", 3.5, 1.14, 6.0]]
+        player_rebounds_alternate: [["Ace Bailey", 3.5, 1.2, 6.0]]
       },
       fanduel: {
         player_rebounds: [["Ace Bailey", 5.5, ...prices(0.55)]],
-        player_rebounds_alternate: [["Ace Bailey", 3.5, 1.14, 6.0]]
+        player_rebounds_alternate: [["Ace Bailey", 3.5, 1.2, 6.0]]
       }
     })
   }, { markets: ["player_rebounds"], rankBy: "lowest-line", sideFilter: "over" });
 
-  assert.deepEqual(result.legs.map(leg => [leg.player, leg.line, leg.side, leg.price]), [["Ace Bailey", 3.5, "over", 1.14]]);
+  assert.deepEqual(result.legs.map(leg => [leg.player, leg.line, leg.side, leg.price]), [["Ace Bailey", 3.5, "over", 1.2]]);
   assert.equal(result.legs[0].books, 2);
+});
+
+test("suggestions admit -500 or better but exclude shorter prices on either side", () => {
+  for (const side of ["over", "under"]) {
+    for (const [price, allowed] of [[1.1999, false], [1.2, true], [1.25, true], [2, true]]) {
+      const row = side === "over" ? ["Example", 20.5, price, 6] : ["Example", 20.5, 6, price];
+      const odds = eventOdds({ draftkings: { player_points: [row] }, fanduel: { player_points: [row] } });
+      const result = build([game("g1", now + hour)], { g1: odds }, { rankBy: "pregame-probability", sideFilter: side });
+      assert.equal(result.legs.length, allowed ? 1 : 0, `${side} at ${price}`);
+      if (allowed) assert.equal(result.legs[0].price, price);
+    }
+  }
+});
+
+test("live NBA context applies the same price boundary before choosing a line", () => {
+  const event = game("live", now - hour, true);
+  for (const [price, allowed] of [[1.1999, false], [1.2, true], [1.25, true], [2, true]]) {
+    const odds = eventOdds({ draftkings: { player_points: [["Role Player", 25.5, price, 12]] } });
+    const result = build([event], { live: odds }, { sport: "basketball_nba", rankBy: "live-performance", sideFilter: "over",
+      liveGames: new Map([["live", contextGame()]]) });
+    assert.equal(result.legs.length, allowed ? 1 : 0, `NBA at ${price}`);
+    if (allowed) assert.equal(result.legs[0].price, price);
+  }
+});
+
+test("live market-based suggestions apply the same price boundary", () => {
+  const event = game("live", now - hour, true);
+  const box = hoopsGame(2, "0.0", [side("HOME", 50, [hooper("Example", { MIN: 20, PTS: 18 })]),
+    side("AWAY", 48, [])], "Halftime");
+  for (const [price, allowed] of [[1.1999, false], [1.2, true], [1.25, true], [2, true]]) {
+    const odds = eventOdds({ draftkings: { player_points: [["Example", 25.5, price, 6]] } });
+    const result = build([event], { live: odds }, { sport: "basketball_wnba", rankBy: "live-performance", sideFilter: "over",
+      liveGames: new Map([["live", box]]) });
+    assert.equal(result.legs.length, allowed ? 1 : 0, `WNBA at ${price}`);
+    if (allowed) assert.equal(result.legs[0].price, price);
+  }
 });
 
 test("pre-game probability ranks the book's lines across games by the Player Props percentage", () => {
@@ -403,6 +562,8 @@ test("pre-game probability takes the book's alternate lines at another book's tw
   assert.equal(result.legs[0].probability, rounded(chance(2.1, 5.8)));
   assert.equal(result.legs[0].books, 1);
   assert.equal(result.legs[1].probability, rounded(chance(1.4, 2.9)));
+  assert.equal(result.legs[0].probabilitySupportLine, 10.5);
+  assert.equal(result.legs[1].probabilitySupportLine, 229.5);
 });
 
 test("suggested picks and replacements clear 55% at any odds before rounding without hiding eligible alternate lines", () => {
@@ -564,7 +725,7 @@ test("NBA full substitution history adjusts confirmed quarter entries and extend
 
   test("the same NBA offer can switch from Over to Under as minutes, fouls and workload change", () => {
     const event = game("live", now - hour, true);
-    const offered = eventOdds({ draftkings: { player_points: [["Role Player", 25.5, 1.05, 12]] } });
+    const offered = eventOdds({ draftkings: { player_points: [["Role Player", 25.5, 1.2, 12]] } });
     const run = box => build([event], { live: offered }, { sport: "basketball_nba", rankBy: "live-performance", liveGames: new Map([["live", box]]) });
     assert.equal(run(contextGame()).legs[0].side, "over");
     assert.equal(run(contextGame(2, "0:00", { MIN: 14, PF: 3, PTS: 7, FG: "3-7", "3PT": "1-3", FT: "0-0" })).legs[0].side, "under");
@@ -691,7 +852,7 @@ test("NBA live-game adapter retains ejections, report times and substitutions ol
   const from = source.indexOf("async function fetchLiveGame("), to = source.indexOf("\nconst apiCache", from);
   assert.ok(from >= 0 && to > from);
   const context = {
-    URL, Date, nbaRotationEvents, espnScoreboardSports: { basketball_nba: "basketball/nba" },
+    URL, Date, tennisSupport, nbaRotationEvents, espnScoreboardSports: { basketball_nba: "basketball/nba" },
     soccerSupport: { isSoccer: () => false }, normalizeTeamName: name => name,
     teamsMatch: (team, name) => team.displayName === name,
     fetchEspnJson: async url => url.pathname.endsWith("scoreboard")
@@ -899,7 +1060,7 @@ test("NFL live-game adapter preserves full drive signals, possession and current
   const source = readFileSync(new URL("./server.mjs", import.meta.url), "utf8");
   const from = source.indexOf("async function fetchLiveGame("), to = source.indexOf("\nconst apiCache", from);
   assert.ok(from >= 0 && to > from);
-  const context = { URL, Date, nflGameContext, espnScoreboardSports: { americanfootball_nfl: "football/nfl" },
+  const context = { URL, Date, tennisSupport, nflGameContext, espnScoreboardSports: { americanfootball_nfl: "football/nfl" },
     soccerSupport: { isSoccer: () => false }, normalizeTeamName: name => name,
     teamsMatch: (team, name) => team.displayName === name,
     fetchEspnJson: async url => url.pathname.endsWith("scoreboard")
@@ -982,8 +1143,8 @@ test("NBA picks and replacements survive inverted prices and one-sided, single-b
     [hooper(id, { MIN: 22, PTS: 18, PF: 0, FG: "7-11" })]), side("AWAY", 48, [])], "Halftime")]));
   const run = (smart, flip, oneSided = false, stamp = now, at = now) => {
     const odds = Object.fromEntries(events.map(({ id }, index) => {
-      const over = (index === 0) !== flip ? 1.01 : 35;
-      const under = over === 35 ? 1.01 : 35;
+      const over = (index === 0) !== flip ? 1.21 : 35;
+      const under = over === 35 ? 1.21 : 35;
       const lines = [[id, 25.5, over, under], [id, 29.5, under, over]];
       const market = { player_points_alternate: flip ? lines.reverse() : lines };
       const data = eventOdds(oneSided ? { draftkings: market } : { draftkings: market, fanduel: market }, stamp);
@@ -1053,7 +1214,7 @@ test("NBA live-performance ranks court context even at long odds", () => {
   }
 });
 
-test("an extreme favorite can qualify within a 100% estimate while a weak longshot cannot", () => {
+test("an extreme favorite below -500 and a weak longshot are excluded", () => {
   const players = ["Short Price", "Long Price"];
   const quotes = eventOdds({ draftkings: { player_points_alternate: [
     [players[0], 25.5, 1.01, 250], [players[1], 25.5, 500, 1.01]
@@ -1061,8 +1222,7 @@ test("an extreme favorite can qualify within a 100% estimate while a weak longsh
   const box = hoopsGame(2, "0.0", [side("HOME", 50, players.map(name => hooper(name, { MIN: 20, PTS: 18 }))), side("AWAY", 48, [])], "Halftime");
   const result = build([game("live", now - hour, true)], { live: quotes }, { sport: "basketball_wnba", rankBy: "live-performance",
     sideFilter: "over", liveGames: new Map([["live", box]]), maxLegs: 1 });
-  assert.deepEqual(result.legs.map(leg => [leg.player, leg.price]), [["Short Price", 1.01]]);
-  assert.ok(result.legs[0].estimatedHitProbability >= 0.55 && result.legs[0].estimatedHitProbability <= 1);
+  assert.deepEqual(result.legs, []);
   assert.deepEqual(result.alternates, []);
 });
 
@@ -1390,6 +1550,7 @@ test("expert review takes the best-paying line likely to hit, and keeps a leg th
   assert.deepEqual([moved.status, moved.line, moved.target, moved.price, moved.link], ["updated", 23.5, 24, 1.7, "https://book.example/slip/Role%20Player/23.5"]);
   assert.ok(moved.estimate >= reviewRules.safeChance && moved.from.estimate < moved.estimate, JSON.stringify(moved));
   assert.deepEqual([moved.from.line, moved.current], [25.5, 18]);
+  assert.deepEqual(moved.basis, { source: "live-blend", books: 1 });
   // 23.5 is the highest price that still rates safe; the safer 21.5 and 22.5 pay less.
   assert.ok(review(reviewBox(), { line: 24.5 }).from.estimate < reviewRules.safeChance);
   assert.match(moved.notes[0].text, /^Moved to Over 23\.5: about 77% to hit, up from 60% at 25\.5$/);
@@ -1447,6 +1608,7 @@ test("expert review settles legs already decided and leaves alone what it can't 
     fanduel: { player_points: [["Role Player", 25.5, ...prices(.52)]] }
   }), fetchedAt: now } });
   assert.deepEqual([pregame.status, pregame.line, pregame.current], ["updated", 21.5, null]);
+  assert.deepEqual(pregame.basis, { source: "pregame-market", books: 2 });
   assert.ok(pregame.price >= reviewRules.minPrice);
   assert.equal(pregame.notes[1].text, "Before the game: 2 sportsbooks' prices put him near 26.3 PTS");
   // Without a safer line at the book, the pick stays.
@@ -1480,6 +1642,22 @@ function competitionFixture(event, { sport = "basketball_nba", player = "Role Pl
 const competitionMap = (event, data, sport = "basketball_nba", player = "Role Player") =>
   new Map([[competitionEvidenceKey(sport, event.id, player), data]]);
 
+test("workload comparisons distinguish partial evidence from an unassessed or flagged pick", () => {
+  const event = game("g1", now - hour);
+  const data = competitionFixture(event, { athleteWorkloads: [30, 30, 30, 29, 29, 29] });
+  const check = (source = competitionMap(event, data), overrides = {}) => competitionFor({
+    source, event, sport: "basketball_nba", player: "Role Player", market: "player_points", now, ...overrides
+  });
+  assert.equal(check().status, "limited");
+  assert.match(check().text, /30 to 29.*other teammates may be unassessed/i);
+  assert.equal(check(competitionMap(event, competitionFixture(event))).status, "risk");
+  data.games[5].teams[0].players[1].stats.pop();
+  assert.equal(check().status, "unavailable", "incomplete comparisons cannot establish even a partial result");
+  assert.match(check(new Map(), { injured: new Set([normalizePlayerName("Role Player")]) }).text, /injury report/);
+  assert.match(check(new Map()).text, /live roster.*box scores/);
+  assert.match(check(new Map(), { market: "player_assists" }).text, /not have a supported workload comparison/);
+});
+
 test("only verified recent competition removes Over suggestions, not Under picks or other events", () => {
   const event = game("g1", now + hour), other = game("g2", now + hour);
   const odds = eventOdds({ draftkings: { player_points: [["Role Player", 25.5, ...prices(.7)]] },
@@ -1494,6 +1672,12 @@ test("only verified recent competition removes Over suggestions, not Under picks
     fanduel: { player_points: [["Role Player", 25.5, ...prices(.3)]] } });
   assert.deepEqual(build([event], { g1: underOdds }, { ...options, sideFilter: "under" }).legs.map(leg => leg.side), ["under"]);
   assert.equal(build([event], { g1: odds }, { ...options, rankBy: "pregame-probability" }).legs.length, 0);
+  const historical = structuredClone(data);
+  historical.currentGame.phase = "pre";
+  assert.equal(competitionFor({ source: competitionMap(event, historical), sport: "basketball_nba", event,
+    player: "Role Player", market: "player_points", now }).status, "limited");
+  assert.equal(build([event], { g1: odds }, { ...options, competitionByPlayer: competitionMap(event, historical),
+    rankBy: "pregame-probability" }).legs.length, 1, "historical-only evidence must not filter suggestions");
 });
 
 test("risk labels alone, missing identities, stale availability and incomplete samples never exclude", () => {

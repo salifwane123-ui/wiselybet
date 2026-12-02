@@ -25,9 +25,11 @@
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <title>WiselyBet | Market Board</title>
   <script src="/soccer.js"></script>
+  <script src="/tennis.js"></script>
   <script src="/football.js"></script>
   <script src="/player-search.js"></script>
   <script src="/parlay-alerts.js"></script>
+  <script src="/parlay-screenshots.js"></script>
   <style>
     :root {
       color-scheme: dark;
@@ -1421,8 +1423,16 @@
     .tracker-empty { margin: 6px; color: var(--muted); font-size: .72rem; text-align: center; }
     .tracker-card { position: relative; margin-bottom: 6px; padding: 8px 10px; overflow: hidden; border: 1px solid #2d3e50; border-radius: 8px; background: rgba(24,37,51,.95); transition: border-color .4s, background .4s, box-shadow .4s; }
     .tracker-card:last-child { margin-bottom: 0; }
+    .pick-visual { position: relative; display: inline-grid; flex: 0 0 38px; width: 38px; height: 38px; place-items: center; overflow: hidden; border: 1px solid rgba(201,239,91,.25); border-radius: 50%; background: #24352e; color: #e8f4dc; }
+    .pick-visual svg { width: 30px; height: 30px; }
+    .pick-visual img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #d7e3d3; }
+    .pick-visual.is-team img { padding: 3px; object-fit: contain; background: #edf2e8; }
+    .pick-visual-fallback { font-size: .62rem; font-weight: 800; }
+    html[data-theme="light"] .pick-visual { border-color: #9ab57d; background: #dbe8d5; color: #294631; }
     .tracker-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
     .tracker-top h3 { min-width: 0; margin: 0; overflow: hidden; font-size: .76rem; text-overflow: ellipsis; white-space: nowrap; }
+    .tracker-identity { position: relative; flex: 0 0 38px; width: 38px; height: 38px; }
+    .tracker-jersey-badge { position: absolute; right: -3px; bottom: -2px; display: grid; min-width: 17px; height: 16px; padding: 0 3px; place-items: center; border: 1px solid #d5e8bc; border-radius: 8px; background: #243c2b; color: #fff; font-size: .55rem; font-weight: 800; line-height: 1; }
     .tracker-court-dot { width: 8px; height: 8px; border-radius: 50%; background: #ff3b3b; box-shadow: 0 0 6px #ff3b3b; animation: court-dot-pulse 1.6s ease-in-out infinite; }
     .tracker-top > .tracker-court-dot { flex: 0 0 8px; }
     .tracker-top > h3 { flex: 1; }
@@ -2299,7 +2309,9 @@
     .bp-evidence > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; }
     .bp-evidence dt, .bp-baseline { color: var(--muted); }
     .bp-evidence dd { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 4px; margin: 0; }
-    .bp-num { display: grid; grid-area: num; width: 24px; height: 24px; place-items: center; border-radius: 50%; background: rgba(201,239,91,.14); color: #d9f58a; font-size: .7rem; font-weight: 850; font-variant-numeric: tabular-nums; }
+    .bp-evidence > .bp-evidence-reason { flex-basis: 100%; color: var(--muted); }
+    .bp-identity { position: relative; grid-area: num; width: 38px; height: 38px; }
+    .bp-num { position: absolute; right: -3px; bottom: -3px; display: grid; width: 16px; height: 16px; place-items: center; border-radius: 50%; background: #34451e; color: #e5f7c0; font-size: .55rem; font-weight: 850; font-variant-numeric: tabular-nums; }
     .bp-leg-main { grid-area: main; min-width: 0; }
     .bp-leg-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 7px; min-width: 0; line-height: 1.3; }
     .bp-player, .bp-pick { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2367,12 +2379,18 @@
     /* "Removed …" with Undo sits under the slides, so it never covers them or their controls; it folds away when done */
     .bp-notice { display: grid; grid-area: notice; justify-items: start; min-width: 0; }
     .bp-previous-note { margin: 0 12px 10px; color: var(--muted); font-size: .74rem; }
-    .bp-review { display: flex; position: relative; flex-wrap: wrap; align-items: center; gap: 4px 7px; margin: 0 12px 10px; padding: 6px 10px; overflow: hidden; border: 1px solid rgba(201,239,91,.3); border-radius: 8px; background: rgba(201,239,91,.07); color: #e7eedf; font-size: .72rem; }
+    .bp-review { display: flex; position: relative; flex-wrap: wrap; align-items: center; gap: 4px 7px; margin: 0 12px 10px; padding: 6px 10px 6px 10px; overflow: hidden; border: 1px solid rgba(201,239,91,.3); border-radius: 8px; background: rgba(201,239,91,.07); color: #e7eedf; font-size: .72rem; }
     .bp-review[hidden] { display: none; }
     .bp-review strong { color: #c9ef5b; font-weight: 850; }
     .bp-review-step { color: #dfe6d6; }
     .bp-review.is-running::before { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(201,239,91,.12) 50%, transparent 70%); transform: translateX(-100%); animation: review-shimmer 1.8s ease-in-out infinite; pointer-events: none; }
     .bp-review.is-done { color: #c9ef5b; font-weight: 750; }
+    .bp-review-close { position: absolute; top: 6px; right: 6px; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 1px solid rgba(201,239,91,.4); border-radius: 4px; background: rgba(201,239,91,.12); color: #c9ef5b; font-size: 0.75rem; font-weight: bold; cursor: pointer; transition: all 0.2s ease; z-index: 10; }
+    .bp-review-close:hover { border-color: rgba(201,239,91,.7); background: rgba(201,239,91,.25); }
+    .bp-review .bp-review-details { flex-basis: 100%; margin: 4px 0 0; padding-left: 18px; font-weight: 400; }
+    .bp-review-details > li { margin: 4px 0; }
+    .bp-review-details ul { margin: 2px 0 0; padding-left: 16px; color: var(--muted); }
+    .bp-review .bp-review-limit { flex-basis: 100%; color: var(--muted); font-weight: 400; }
     .best-parlay:not(.has-legs) .bp-notice { display: none; }
     .bp-notice .toast { gap: 10px; margin: 0 12px 10px; padding: 4px 4px 4px 14px; border-color: rgba(201,239,91,.24); border-radius: 8px; background: rgba(201,239,91,.06); box-shadow: none; color: #e7eedf; font-size: .74rem; animation: bp-notice-in .28s ease-out; }
     .bp-notice .toast.leaving { animation: bp-notice-out .3s ease-in forwards; }
@@ -2509,6 +2527,8 @@
     html[data-theme="light"] .bp-review { border-color: rgba(77,122,11,.35); background: rgba(120,170,30,.08); color: #1b2418; }
     html[data-theme="light"] .bp-review strong, html[data-theme="light"] .bp-review.is-done { color: #3d6208; }
     html[data-theme="light"] .bp-review-step { color: #2f4d08; }
+    html[data-theme="light"] .bp-review-close { border-color: rgba(77,122,11,.4); background: rgba(120,170,30,.12); color: #3d6208; }
+    html[data-theme="light"] .bp-review-close:hover { border-color: rgba(77,122,11,.7); background: rgba(120,170,30,.25); }
     html[data-theme="light"] .bp-review.is-running::before { background: linear-gradient(100deg, transparent 30%, rgba(120,170,30,.16) 50%, transparent 70%); }
     html[data-theme="light"] .bp-review .review-spinner { border-color: rgba(61,98,8,.2); border-top-color: #3d6208; }
     html[data-theme="light"] .bp-retry, html[data-theme="light"] .bp-tool, html[data-theme="light"] .bp-leg-link { border-color: rgba(77,122,11,.4); color: #2f4d08; }
@@ -2950,339 +2970,84 @@
     }
     @keyframes bird-flap { from { transform: scaleY(.55); } to { transform: scaleY(1.2); } }
     @media (prefers-reduced-motion: reduce) { .background-bird { display: none; } }
-    #peek-face { position: fixed; z-index: 19; bottom: 0; left: calc(12px + env(safe-area-inset-left)); width: 110px; height: 140px; overflow: hidden; pointer-events: none; }
-    #peek-face svg { display: block; width: 100%; height: auto; transform: translateY(110%); transition: transform .6s cubic-bezier(.2,.8,.2,1); }
-    #peek-face.is-visible svg { transform: translateY(8%); }
-    #peek-face.is-visible .peek-counting { animation: peek-count-money .65s ease-in-out infinite alternate; }
-    @keyframes peek-count-money { from { transform: translate(0, 0); } to { transform: translate(4px, -6px); } }
-    @media (max-width: 560px) { #peek-face { bottom: calc(120px + env(safe-area-inset-bottom)); } }
+    #peek-face { position: fixed; z-index: 19; bottom: 0; left: calc(12px + env(safe-area-inset-left)); width: 144px; height: 208px; overflow: hidden; pointer-events: none; transform: translateX(calc(-100% - 12px - env(safe-area-inset-left))); }
+    #peek-face svg { display: block; width: 100%; height: auto; }
+    #peek-face.is-entering, #peek-face.is-counting, #peek-face.is-bowing, #peek-face.is-leaving { transition: transform 2s linear; }
+    #peek-face.is-entering, #peek-face.is-counting, #peek-face.is-bowing { transform: translateX(0); }
+    body:has(.parlay-win) #peek-face { z-index: 10001; bottom: calc(12px + env(safe-area-inset-bottom)); }
+    #peek-face .peek-standing, #peek-face .peek-walker, #peek-face .peek-bowing { opacity: 0; transition: opacity .18s ease; }
+    #peek-face.is-counting .peek-standing, #peek-face.is-bowing .peek-bowing, #peek-face.is-entering .peek-walker, #peek-face.is-leaving .peek-walker { opacity: 1; }
+    #peek-face .peek-walk-direction { transform-box: view-box; transform-origin: center; }
+    #peek-face.is-leaving .peek-walk-direction { transform: scaleX(-1); }
+    #peek-face .peek-thigh, #peek-face .peek-shin, #peek-face .peek-arm { transform-box: view-box; }
+    #peek-face .peek-thigh { transform-origin: 87px 166px; }
+    #peek-face .peek-shin { transform-origin: 87px 201px; }
+    #peek-face .peek-arm { transform-origin: 88px 99px; }
+    #peek-face.is-entering .peek-stride, #peek-face.is-leaving .peek-stride { animation: peek-stride-bob .35s ease-in-out infinite alternate; }
+    #peek-face.is-entering .peek-thigh, #peek-face.is-leaving .peek-thigh { animation: peek-thigh .7s ease-in-out infinite; }
+    #peek-face.is-entering .peek-shin, #peek-face.is-leaving .peek-shin { animation: peek-knee .7s ease-in-out infinite; }
+    #peek-face.is-entering .peek-arm, #peek-face.is-leaving .peek-arm { animation: peek-arm .7s ease-in-out infinite; }
+    #peek-face.is-entering .peek-far, #peek-face.is-leaving .peek-far { animation-delay: -.35s; }
+    #peek-face .peek-head, #peek-face .peek-eyes, #peek-face .peek-counting, #peek-face .peek-sparkle { transform-box: fill-box; transform-origin: center; }
+    #peek-face.is-counting .peek-head { animation: peek-look 2.4s ease-in-out infinite; }
+    #peek-face .peek-bow-upper, #peek-face .peek-bow-salute { transform-box: view-box; }
+    #peek-face .peek-bow-upper { transform-origin: 125px 168px; }
+    #peek-face .peek-bow-salute { transform-origin: 117px 98px; }
+    #peek-face.is-bowing .peek-bow-upper { animation: peek-bow-body 4s ease-in-out both; }
+    #peek-face.is-bowing .peek-bow-salute { animation: peek-bow-salute 4s ease-in-out both; }
+    #peek-face.is-counting .peek-eyes { animation: peek-blink 3.2s ease-in-out infinite; }
+    #peek-face.is-counting .peek-counting { animation: peek-count-money .7s ease-in-out infinite; }
+    #peek-face.is-counting .peek-sparkle { animation: peek-glint 1.4s ease-in-out infinite; }
+    @keyframes peek-stride-bob { from { transform: translateY(0); } to { transform: translateY(-2px); } }
+    @keyframes peek-thigh { 0%, 100% { transform: rotate(-24deg); } 50% { transform: rotate(24deg); } }
+    @keyframes peek-knee { 0%, 35%, 100% { transform: rotate(0); } 65% { transform: rotate(28deg); } }
+    @keyframes peek-arm { 0%, 100% { transform: rotate(20deg); } 50% { transform: rotate(-20deg); } }
+    @keyframes peek-look { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(3deg) translateY(2px); } }
+    @keyframes peek-bow-body { 0%, 12%, 100% { transform: rotate(0); } 40%, 60% { transform: rotate(-49deg); } }
+    @keyframes peek-bow-salute { 0%, 12%, 100% { transform: rotate(0); } 40%, 60% { transform: rotate(18deg); } }
+    @keyframes peek-blink { 0%, 43%, 48%, 100% { transform: scaleY(1); } 45% { transform: scaleY(.1); } }
+    @keyframes peek-count-money { 0%, 100% { transform: translate(0, 0) rotate(0); } 45% { transform: translate(3px, -5px) rotate(-7deg); } }
+    @keyframes peek-glint { 0%, 35%, 100% { opacity: 0; transform: scale(.4); } 55% { opacity: .8; transform: scale(1); } }
+    @media (max-width: 560px) { #peek-face { bottom: calc(120px + env(safe-area-inset-bottom)); width: 126px; height: 182px; } }
     @media (prefers-reduced-motion: reduce), print { #peek-face { display: none; } }
-
-    /* Parlay Screenshot Modal Styles */
-    .screenshot-modal {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      background: rgba(0, 0, 0, 0.7);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 1000;
-      animation: fadeIn 0.3s ease-in-out;
-    }
-
-    @keyframes fadeIn {
-      from { opacity: 0; }
-      to { opacity: 1; }
-    }
-
-    .screenshot-modal-content {
-      background: #121b27;
-      border-radius: 8px;
-      max-width: 500px;
-      width: 90%;
-      max-height: 90vh;
-      overflow-y: auto;
-      border: 1px solid #29394a;
-      display: flex;
-      flex-direction: column;
-      animation: slideUp 0.3s ease-out;
-    }
-
-    @keyframes slideUp {
-      from { transform: translateY(20px); opacity: 0; }
-      to { transform: translateY(0); opacity: 1; }
-    }
-
-    .screenshot-modal-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 16px 20px;
-      border-bottom: 1px solid #29394a;
-      position: sticky;
-      top: 0;
-      background: #121b27;
-      z-index: 1001;
-    }
-
-    .screenshot-modal-header h2 {
-      margin: 0;
-      font-size: 18px;
-      font-weight: 600;
-      color: #edf2f8;
-    }
-
-    .screenshot-modal-close {
-      background: none;
-      border: none;
-      color: #91a1b3;
-      font-size: 24px;
-      cursor: pointer;
-      padding: 0;
-      width: 32px;
-      height: 32px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border-radius: 4px;
-      transition: all 0.2s ease;
-    }
-
-    .screenshot-modal-close:hover {
-      background: rgba(118, 224, 189, 0.1);
-      color: #76e0bd;
-    }
-
-    .screenshot-tab-container {
-      display: flex;
-      border-bottom: 1px solid #29394a;
-      background: #0b1019;
-      padding: 0;
-      gap: 0;
-    }
-
-    .screenshot-tab-btn {
-      flex: 1;
-      background: none;
-      border: none;
-      color: #91a1b3;
-      padding: 12px 16px;
-      cursor: pointer;
-      font-size: 14px;
-      font-weight: 500;
-      transition: all 0.2s ease;
-      border-bottom: 2px solid transparent;
-    }
-
-    .screenshot-tab-btn:hover {
-      color: #edf2f8;
-      background: rgba(118, 224, 189, 0.05);
-    }
-
-    .screenshot-tab-btn.active {
-      color: #76e0bd;
-      border-bottom-color: #76e0bd;
-      background: rgba(118, 224, 189, 0.05);
-    }
-
-    .screenshot-form-content {
-      display: none;
-      padding: 20px;
-    }
-
-    .screenshot-form-content.active {
-      display: block;
-    }
-
-    #upload-tab-content {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 16px;
-    }
-
-    .file-upload-label {
-      border: 2px dashed #29394a;
-      border-radius: 8px;
-      padding: 32px 24px;
-      text-align: center;
-      color: #76e0bd;
-      cursor: pointer;
-      font-size: 14px;
-      font-weight: 500;
-      transition: all 0.2s ease;
-      width: 100%;
-    }
-
-    .file-upload-label:hover {
-      border-color: #76e0bd;
-      background: rgba(118, 224, 189, 0.05);
-    }
-
-    #parlay-file-input {
-      display: none;
-    }
-
-    .screenshot-form-label {
-      display: block;
-      margin-top: 12px;
-      margin-bottom: 6px;
-      color: #edf2f8;
-      font-size: 14px;
-      font-weight: 500;
-    }
-
-    .screenshot-form-input {
-      width: 100%;
-      padding: 10px 12px;
-      background: #0b1019;
-      border: 1px solid #29394a;
-      border-radius: 4px;
-      color: #edf2f8;
-      font-size: 14px;
-      font-family: inherit;
-      transition: border-color 0.2s ease;
-    }
-
-    .screenshot-form-input:focus {
-      outline: none;
-      border-color: #76e0bd;
-      background: rgba(118, 224, 189, 0.03);
-    }
-
-    .screenshot-form-input::placeholder {
-      color: #91a1b3;
-    }
-
-    .screenshot-modal-footer {
-      padding: 16px 20px;
-      border-top: 1px solid #29394a;
-      position: sticky;
-      bottom: 0;
-      background: #121b27;
-    }
-
-    .screenshot-submit-btn {
-      width: 100%;
-      padding: 10px 16px;
-      background: #76e0bd;
-      border: none;
-      border-radius: 4px;
-      color: #0b1019;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s ease;
-    }
-
-    .screenshot-submit-btn:hover {
-      background: #5dcda9;
-      transform: translateY(-1px);
-    }
-
-    .screenshot-submit-btn:active {
-      transform: translateY(0);
-    }
-
-    /* Light theme support */
-    html[data-theme="light"] .screenshot-modal-content {
-      background: #f6f8f1;
-      border-color: #d4dcc8;
-    }
-
-    html[data-theme="light"] .screenshot-modal-header {
-      border-bottom-color: #d4dcc8;
-      background: #f6f8f1;
-    }
-
-    html[data-theme="light"] .screenshot-modal-header h2 {
-      color: #0b1019;
-    }
-
-    html[data-theme="light"] .screenshot-modal-close {
-      color: #5a6a7a;
-    }
-
-    html[data-theme="light"] .screenshot-modal-close:hover {
-      background: rgba(118, 224, 189, 0.15);
-      color: #0b8d6a;
-    }
-
-    html[data-theme="light"] .screenshot-tab-container {
-      border-bottom-color: #d4dcc8;
-      background: #f0f2eb;
-    }
-
-    html[data-theme="light"] .screenshot-tab-btn {
-      color: #5a6a7a;
-      border-bottom-color: transparent;
-    }
-
-    html[data-theme="light"] .screenshot-tab-btn:hover {
-      color: #0b1019;
-      background: rgba(118, 224, 189, 0.1);
-    }
-
-    html[data-theme="light"] .screenshot-tab-btn.active {
-      color: #0b8d6a;
-      border-bottom-color: #0b8d6a;
-      background: rgba(118, 224, 189, 0.1);
-    }
-
-    html[data-theme="light"] .file-upload-label {
-      border-color: #d4dcc8;
-      color: #0b8d6a;
-    }
-
-    html[data-theme="light"] .file-upload-label:hover {
-      border-color: #0b8d6a;
-      background: rgba(118, 224, 189, 0.1);
-    }
-
-    html[data-theme="light"] .screenshot-form-input {
-      background: #f0f2eb;
-      border-color: #d4dcc8;
-      color: #0b1019;
-    }
-
-    html[data-theme="light"] .screenshot-form-input:focus {
-      border-color: #0b8d6a;
-      background: rgba(118, 224, 189, 0.05);
-    }
-
-    html[data-theme="light"] .screenshot-form-input::placeholder {
-      color: #5a6a7a;
-    }
-
-    html[data-theme="light"] .screenshot-modal-footer {
-      border-top-color: #d4dcc8;
-      background: #f6f8f1;
-    }
-
-    html[data-theme="light"] .screenshot-submit-btn {
-      background: #0b8d6a;
-      color: #f6f8f1;
-    }
-
-    html[data-theme="light"] .screenshot-submit-btn:hover {
-      background: #096a53;
-    }
-
-    #submit-parlay-screenshot-btn {
-      display: flex;
-      align-items: center;
-      justify-content: flex-start;
-      gap: 8px;
-      padding: 10px 12px;
-      background: none;
-      border: none;
-      color: #76e0bd;
-      border-radius: 4px;
-      font-size: 14px;
-      font-weight: 500;
-      cursor: pointer;
-      transition: all 0.2s ease;
-      text-align: left;
-      width: 100%;
-    }
-
-    #submit-parlay-screenshot-btn:hover {
-      background: rgba(118, 224, 189, 0.1);
-      color: #76e0bd;
-    }
-
-    html[data-theme="light"] #submit-parlay-screenshot-btn {
-      color: #0b8d6a;
-    }
-
-    html[data-theme="light"] #submit-parlay-screenshot-btn:hover {
-      background: rgba(118, 224, 189, 0.1);
-      color: #0b8d6a;
-    }
+    
+    /* Parlay Screenshot Feature Styles */
+    #submit-parlay-screenshot-btn { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 7px 12px; margin-bottom: 6px; border: 1px solid rgba(118, 224, 189, 0.35); border-radius: 10px; background: #12202b; color: #f0eff7; font-size: 0.76rem; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); cursor: pointer; transition: all 0.3s ease; }
+    #submit-parlay-screenshot-btn:hover { border-color: rgba(118, 224, 189, 0.6); background: #1a2d3f; box-shadow: 0 8px 24px rgba(118, 224, 189, 0.2); }
+    .pending-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: auto; border-radius: 999px; background: #ff6b6b; color: #fff; font-size: 0.65rem; font-weight: 800; }
+    .screenshot-modal { position: fixed; inset: 0; z-index: 1000; display: none; align-items: flex-end; justify-content: center; }
+    .screenshot-modal-overlay { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.7); backdrop-filter: blur(4px); }
+    .screenshot-modal-content { position: relative; z-index: 2; width: 90%; max-width: 600px; max-height: 85vh; margin-bottom: 20px; border-radius: 16px; background: #0f1a24; border: 1px solid #2d3e50; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8); }
+    .screenshot-modal-header { display: flex; align-items: center; justify-content: space-between; padding: 16px; border-bottom: 1px solid #2d3e50; }
+    .screenshot-modal-header h2 { margin: 0; font-size: 1.1rem; color: #f0eff7; }
+    .screenshot-close-btn { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border: none; background: rgba(255, 255, 255, 0.05); border-radius: 8px; color: #f0eff7; font-size: 1.2rem; cursor: pointer; }
+    .screenshot-tabs { display: flex; gap: 0; border-bottom: 1px solid #2d3e50; background: rgba(0, 0, 0, 0.3); }
+    .screenshot-tab-btn { flex: 1; padding: 12px 16px; border: none; background: transparent; color: rgba(240, 239, 247, 0.6); font-size: 0.85rem; font-weight: 600; cursor: pointer; border-bottom: 2px solid transparent; }
+    .screenshot-tab-btn.active { color: #76e0bd; border-bottom-color: #76e0bd; }
+    .screenshot-tab-content { display: none; padding: 20px; overflow-y: auto; flex: 1; }
+    .screenshot-tab-content.active { display: block; }
+    .screenshot-drop-zone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 40px 20px; border: 2px dashed rgba(118, 224, 189, 0.4); border-radius: 12px; background: rgba(118, 224, 189, 0.05); cursor: pointer; text-align: center; }
+    .screenshot-drop-zone:hover { border-color: rgba(118, 224, 189, 0.8); background: rgba(118, 224, 189, 0.15); }
+    .screenshot-drop-icon { font-size: 3rem; }
+    .screenshot-drop-text { margin: 0; color: #f0eff7; font-weight: 600; font-size: 0.95rem; }
+    .screenshot-preview { margin-bottom: 16px; text-align: center; }
+    .screenshot-preview img { max-width: 100%; max-height: 300px; border-radius: 8px; margin-bottom: 12px; }
+    .screenshot-form { display: flex; flex-direction: column; gap: 16px; }
+    .form-group { display: flex; flex-direction: column; gap: 6px; }
+    .form-group label { font-size: 0.85rem; font-weight: 600; color: #f0eff7; }
+    .form-group input, .form-group select, .form-group textarea { padding: 10px 12px; border: 1px solid #2d3e50; border-radius: 6px; background: rgba(0, 0, 0, 0.3); color: #f0eff7; font-size: 0.85rem; font-family: inherit; }
+    .form-group input:focus, .form-group select:focus, .form-group textarea:focus { outline: none; border-color: #76e0bd; box-shadow: 0 0 0 2px rgba(118, 224, 189, 0.2); }
+    .form-group textarea { resize: vertical; min-height: 80px; }
+    .screenshot-submit-btn.primary { padding: 12px 20px; margin-top: 12px; border: none; border-radius: 8px; background: linear-gradient(135deg, #76e0bd, #5fc9a1); color: #0f1a24; font-weight: 700; font-size: 0.9rem; cursor: pointer; }
+    .submissions-list { display: flex; flex-direction: column; gap: 12px; }
+    .submissions-empty { text-align: center; color: rgba(240, 239, 247, 0.5); padding: 20px; font-size: 0.9rem; }
+    .submission-card { padding: 16px; border: 1px solid #2d3e50; border-radius: 8px; background: rgba(0, 0, 0, 0.3); }
+    .submission-status { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; }
+    html[data-theme="light"] #submit-parlay-screenshot-btn { border-color: rgba(77, 122, 11, 0.18); background: #f5f5f5; color: #1a1a1a; }
+    #submit-parlay-screenshot-link { position: relative; }
+    #submit-parlay-screenshot-link .pending-badge { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); margin: 0; }
+    html[data-theme="light"] #submit-parlay-screenshot-link .pending-badge { background: #ff6b6b; }
+    html[data-theme="light"] .screenshot-modal-content { background: #f5f5f5; border-color: #e0e0e0; }
   </style>
 </head>
 <body>
@@ -3390,8 +3155,9 @@
             </div>
           </div>
           <div class="bp-notice">
+            <p class="bp-previous-note">Each leg must be -500 or better. Odds and estimates do not prove a pick is likely to win or a good deal.</p>
             <p id="bp-previous-note" class="bp-previous-note" aria-live="polite" hidden></p>
-            <p id="bp-review" class="bp-review" role="status" hidden></p>
+            <div id="bp-review" class="bp-review" role="status" hidden></div>
             <div id="bp-notice" aria-live="polite"></div>
           </div>
           <dl id="bp-stats" class="bp-stats"></dl>
@@ -3457,8 +3223,8 @@
                   <label class="settings-row"><span>Fouls</span><input type="checkbox" id="set-alert-foul"></label>
                   <label class="settings-row"><span>Injury reports</span><input type="checkbox" id="set-alert-injury"></label>
                   <label class="settings-row"><span>Goal reached</span><input type="checkbox" id="set-alert-score"></label>
-                  <label class="settings-row"><span>New parlay suggestions</span><input type="checkbox" id="set-alert-suggestion"></label>
-                  <p class="settings-note">Alerts follow your selected sports, sportsbook and parlay filters. Enable Push to this phone for alerts when the app is closed.</p>
+                  <label class="settings-row"><span>New parlay suggestions (paused)</span><input type="checkbox" id="set-alert-suggestion"></label>
+                  <p class="settings-note">Suggestion alerts are paused; this preference is saved. Enable Push to this phone for other alerts when the app is closed.</p>
                 </section>
                 <section>
                   <h3>Display</h3>
@@ -3688,32 +3454,146 @@
   </div>
 
   <div id="peek-face" aria-hidden="true">
-    <svg viewBox="0 0 110 140" focusable="false">
-      <path d="M12 140l5-61c1-15 10-24 28-28h20c18 4 27 13 28 28l5 61z" fill="#5a7549"/>
-      <path d="M45 45v10c2 6 18 6 20 0V45" fill="#b87953"/>
-      <g transform="translate(27 2) scale(.56)">
-        <path d="M19 48V35C19 14 31 5 50 5s31 9 31 30v13" fill="#30251f"/>
-        <ellipse cx="21" cy="49" rx="6" ry="10" fill="#c98c65"/>
-        <ellipse cx="79" cy="49" rx="6" ry="10" fill="#c98c65"/>
-        <path d="M22 35C22 17 34 10 50 10s28 7 28 25v15c0 20-13 34-28 34S22 70 22 50z" fill="#dca37c"/>
-        <path d="M21 39C20 15 31 5 50 5c20 0 31 11 29 34l-5-9c-10 0-19-4-24-9-6 7-14 10-24 10z" fill="#30251f"/>
-        <path d="M32 41q5-4 11-1M57 40q6-3 11 1" fill="none" stroke="#654130" stroke-width="2.5" stroke-linecap="round"/>
-        <ellipse cx="38" cy="47" rx="5" ry="3.5" fill="#fff"/>
-        <ellipse cx="62" cy="47" rx="5" ry="3.5" fill="#fff"/>
-        <circle cx="38" cy="47" r="2.4" fill="#342721"/>
-        <circle cx="62" cy="47" r="2.4" fill="#342721"/>
-        <path d="M50 47l-2 10q2 2 5 0" fill="none" stroke="#ae7356" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M40 65q10 8 20 0" fill="none" stroke="#793e36" stroke-width="2.5" stroke-linecap="round"/>
+    <svg viewBox="0 0 180 260" focusable="false">
+      <defs>
+        <linearGradient id="peek-skin" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#f0c39f"/><stop offset=".55" stop-color="#c88c69"/><stop offset="1" stop-color="#a86649"/></linearGradient>
+        <linearGradient id="peek-jacket" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#617a68"/><stop offset=".48" stop-color="#374d45"/><stop offset="1" stop-color="#1b2b2c"/></linearGradient>
+        <linearGradient id="peek-trousers" x1="0" x2="1"><stop stop-color="#26343d"/><stop offset=".5" stop-color="#40515a"/><stop offset="1" stop-color="#202d35"/></linearGradient>
+        <linearGradient id="peek-hair" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#62473b"/><stop offset=".5" stop-color="#322820"/><stop offset="1" stop-color="#1f1b1a"/></linearGradient>
+        <linearGradient id="peek-paper" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#eff4d3"/><stop offset="1" stop-color="#9ab780"/></linearGradient>
+      </defs>
+      <g class="peek-standing">
+      <ellipse cx="92" cy="251" rx="48" ry="5" fill="#101914" opacity=".28"/>
+      <g class="peek-leg">
+        <path d="M62 164l27 2-4 68-22 1-3-50z" fill="url(#peek-trousers)" stroke="#26353b" stroke-width="1.5"/>
+        <path d="M65 177l2 42M84 178l-3 40" fill="none" stroke="#718086" stroke-opacity=".35" stroke-width="1.5"/>
+        <path d="M62 228l23 1 1 12c-1 5-6 7-14 7H54c-5 0-7-3-5-7l10-6z" fill="#252d30"/>
+        <path d="M51 242q16 4 34 0" fill="none" stroke="#c3c4b8" stroke-width="2.5" stroke-linecap="round"/>
       </g>
-      <path d="M24 72l-7 27c-2 9 4 15 12 13l20-8-4-12-14 4 4-20M86 72l7 27c2 9-4 15-12 13l-18-8 4-12 12 4-4-20" fill="#455f37"/>
-      <path d="M35 90l35-6 3 19-35 6z" fill="#e1edc3" stroke="#557448" stroke-width="1.5"/>
-      <path d="M37 87l35-6 3 19-35 6z" fill="#bfd69c" stroke="#557448" stroke-width="1.5"/>
-      <ellipse cx="55" cy="94" rx="6" ry="5" fill="none" stroke="#668554" stroke-width="1.5" transform="rotate(-10 55 94)"/>
-      <path d="M34 99c-5-3-8-2-9 2-1 5 4 10 9 10l11-3-2-10-4-2c-2-1-3 1-2 3z" fill="#dca37c" stroke="#ae7356" stroke-width="1"/>
+      <g class="peek-leg peek-leg-right">
+        <path d="M91 166l26-2 3 21-4 50-22-1z" fill="url(#peek-trousers)" stroke="#26353b" stroke-width="1.5"/>
+        <path d="M112 180l-1 38M95 179l3 40" fill="none" stroke="#9aa5a0" stroke-opacity=".25" stroke-width="1.5"/>
+        <path d="M94 229l23-1 3 8 10 5c3 2 2 7-4 7h-20c-8 0-12-2-12-7z" fill="#30393a"/>
+        <path d="M95 242q17 4 34 0" fill="none" stroke="#c3c4b8" stroke-width="2.5" stroke-linecap="round"/>
+      </g>
+      <g class="peek-upper">
+      <path d="M62 88q-18 3-24 20l-8 33q-2 9 6 12l18 1 3 22q33 7 66 0l3-24 16-2q8-2 6-11l-9-32q-6-16-24-19l-15-5H77z" fill="url(#peek-jacket)" stroke="#243832" stroke-width="2"/>
+      <path d="M76 84l14 7 15-7 8 11-10 45H78L68 95z" fill="#eee9dc"/>
+      <path d="M76 81v9q3 7 14 7t14-7v-9" fill="url(#peek-skin)"/>
+      <path d="M67 89l21 17-11 13-13-24M113 89l-21 17 11 13 13-24" fill="#536c5c" stroke="#263c35" stroke-width="1.5"/>
+      <path d="M89 106v65M55 150l3 18M125 150l-3 18" fill="none" stroke="#b6c1a8" stroke-opacity=".3" stroke-width="1.2"/>
+      <circle cx="93" cy="138" r="1.5" fill="#d5c79e"/><circle cx="93" cy="155" r="1.5" fill="#d5c79e"/>
+      <g class="peek-head">
+        <path d="M64 49q-7-20 1-31 8-12 26-12 19 0 27 13 6 10 1 30l-5 10H69z" fill="url(#peek-hair)"/>
+        <ellipse cx="65" cy="50" rx="5" ry="9" fill="#b87858"/>
+        <ellipse cx="115" cy="50" rx="5" ry="9" fill="#b87858"/>
+        <path d="M67 34q1-21 23-22 23 1 24 22v18q-1 16-12 26-6 5-12 5t-12-5Q67 68 67 52z" fill="url(#peek-skin)" stroke="#9a624b" stroke-width="1"/>
+        <path d="M67 39q-4-20 9-27 13-8 29-1 12 6 10 26l-4-7q-14 2-27-6-5 8-16 9z" fill="url(#peek-hair)"/>
+        <path d="M74 20q10-11 25-8M71 26q6-8 13-9" fill="none" stroke="#a57e65" stroke-opacity=".45" stroke-width="1.5" stroke-linecap="round"/>
+        <path d="M74 43q6-4 12-1M95 42q6-3 12 1" fill="none" stroke="#5d4031" stroke-width="2" stroke-linecap="round"/>
+        <g class="peek-eyes">
+          <path d="M75 48q5-4 10 0-5 4-10 0M96 48q5-4 10 0-5 4-10 0" fill="#fff9ee"/>
+          <circle cx="80" cy="48" r="2.1" fill="#3b342c"/><circle cx="101" cy="48" r="2.1" fill="#3b342c"/>
+          <circle cx="80.7" cy="47.4" r=".6" fill="#fff"/><circle cx="101.7" cy="47.4" r=".6" fill="#fff"/>
+        </g>
+        <path d="M90 47l-2 10q1 2 5 1M81 67q9 6 18-1" fill="none" stroke="#8e5948" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M81 71q9 4 17 0" fill="none" stroke="#e9b18f" stroke-opacity=".7" stroke-width="1"/>
+      </g>
+      <path d="M42 110l-6 28q-2 10 7 13l26-5-3-14-17 2 5-20M138 110l6 28q2 10-7 13l-26-5 3-14 17 2-5-20" fill="url(#peek-jacket)" stroke="#263b33" stroke-width="2" stroke-linejoin="round"/>
+      <g transform="rotate(-9 91 137)">
+        <rect x="65" y="126" width="50" height="27" rx="2" fill="#829e74" stroke="#506b50" stroke-width="1"/>
+        <rect x="64" y="123" width="50" height="27" rx="2" fill="url(#peek-paper)" stroke="#688562" stroke-width="1"/>
+        <rect x="68" y="127" width="42" height="19" rx="1" fill="none" stroke="#87a180" stroke-width=".8"/>
+        <ellipse cx="89" cy="136.5" rx="6" ry="7" fill="#b7cba4" stroke="#78936d" stroke-width=".8"/>
+        <path d="M70 130h8m23 13h7" stroke="#78936d" stroke-width="1"/>
+      </g>
+      <path d="M61 132q-6-3-9 1-3 4 0 9l8 6q4 2 8-2l5-6q1-3-2-4l-5 3 2-5q0-3-3-3z" fill="url(#peek-skin)" stroke="#a96c51" stroke-width="1"/>
       <g class="peek-counting">
-        <path d="M43 83l30-9 5 16-30 9z" fill="#d9e8b8" stroke="#557448" stroke-width="1.5"/>
-        <path d="M48 85l21-6M51 94l21-6" fill="none" stroke="#8da975" stroke-width="1"/>
-        <path d="M70 87c1-4 4-6 7-4l6 7-3 9-9-2-4-4c-2-2-1-4 1-4l3 2z" fill="#dca37c" stroke="#ae7356" stroke-width="1"/>
+        <path d="M67 121l45-12 7 22-46 12z" fill="url(#peek-paper)" stroke="#66845e" stroke-width="1"/>
+        <path d="M72 123l34-9m-29 24l34-9" fill="none" stroke="#8ca984" stroke-width="1"/>
+        <ellipse cx="93" cy="126" rx="5" ry="6" fill="#b9cda6" stroke="#78936d" stroke-width=".8" transform="rotate(-15 93 126)"/>
+        <path d="M114 126q4-3 7-1l6 7q2 4-1 8l-8 5q-4 2-7-1l-5-5q-2-3 1-4l5 2-2-6q0-3 4-5z" fill="url(#peek-skin)" stroke="#a96c51" stroke-width="1"/>
+        <path d="M116 132l4 4M113 135l4 4" fill="none" stroke="#a96c51" stroke-width=".8" stroke-linecap="round"/>
+      </g>
+      <path class="peek-sparkle" d="M128 103l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#f3d37b" opacity="0"/>
+      </g>
+      </g>
+      <g class="peek-bowing" transform="translate(24 29) scale(.88)">
+        <ellipse cx="124" cy="251" rx="39" ry="5" fill="#101914" opacity=".28"/>
+        <path d="M119 164l18 1 4 38-3 33-14 1-3-34z" fill="#26353c" stroke="#1b292e" stroke-width="1.5"/>
+        <path d="M124 230h14l2 10 5 4q2 4-3 4h-21q-5 0-5-4z" fill="#20292b"/>
+        <path d="M112 164l18 1 2 38-5 34h-15l-1-34z" fill="url(#peek-trousers)" stroke="#26353b" stroke-width="1.5"/>
+        <path d="M116 174l1 24-2 29" fill="none" stroke="#87948f" stroke-opacity=".35" stroke-width="1.2"/>
+        <path d="M112 230h15l1 10-6 5q-3 3-9 3H95q-5-1-2-5l11-5z" fill="#30393a"/>
+        <path d="M94 244h31" fill="none" stroke="#c3c4b8" stroke-width="2" stroke-linecap="round"/>
+        <g class="peek-bow-upper">
+          <path d="M133 100q10 3 12 13l4 24 7 9-5 6-11-8-8-23z" fill="#2c4039" stroke="#23372f" stroke-width="1.5"/>
+          <path d="M149 144q4-1 7 2l2 6q-1 4-5 3l-5-6z" fill="url(#peek-skin)" stroke="#a96c51" stroke-width="1"/>
+          <path d="M114 87q-14 3-15 19l3 34-3 29q18 8 43 2l-3-30 4-29q1-20-15-25z" fill="url(#peek-jacket)" stroke="#243832" stroke-width="2"/>
+          <path d="M110 90l10 14-7 11-8-19z" fill="#eee9dc"/>
+          <path d="M126 78v13q-6 5-13-1V77" fill="url(#peek-skin)"/>
+          <path d="M139 40q4-20-8-28-15-10-28 1-9 8-6 25l4 18h33z" fill="url(#peek-hair)"/>
+          <path d="M133 34q-2-19-18-20-16 0-17 20v9l-6 8 6 3q1 13 9 21 6 7 14 6 12-2 15-16l2-16z" fill="url(#peek-skin)" stroke="#9a624b" stroke-width="1"/>
+          <path d="M137 42q3-19-8-27-13-9-26-1-7 4-7 17 11 0 21-7 6 8 19 10z" fill="url(#peek-hair)"/>
+          <path d="M131 20q-9-9-20-7" fill="none" stroke="#a57e65" stroke-opacity=".45" stroke-width="1.5" stroke-linecap="round"/>
+          <ellipse cx="133" cy="50" rx="4" ry="7" fill="#bd7d5e" stroke="#a96c51" stroke-width="1"/>
+          <path d="M109 42q-5-2-9 1" fill="none" stroke="#5d4031" stroke-width="2" stroke-linecap="round"/>
+          <path d="M108 48q-4-3-8 0 4 3 8 0" fill="#fff9ee"/><circle cx="103" cy="48" r="1.8" fill="#3b342c"/>
+          <path d="M103 64q-4 2-7-1" fill="none" stroke="#8e5948" stroke-width="1.5" stroke-linecap="round"/>
+          <g class="peek-bow-salute">
+            <path d="M116 96q-8-3-12 5l-10 19-16-16-8 8 20 24q6 5 12-1l19-24q5-10-5-15z" fill="url(#peek-jacket)" stroke="#263b33" stroke-width="1.5" stroke-linejoin="round"/>
+            <path d="M75 103l7-5 6 8-7 6z" fill="#eee9dc"/>
+            <path d="M76 99q-5-1-7 3l1 6q3 4 7 2l5-4-2-6z" fill="url(#peek-skin)" stroke="#a96c51" stroke-width="1"/>
+            <path d="M45 95q2-13 9-17 10-5 18 2l5 15z" fill="#263633" stroke="#182521" stroke-width="1.5"/>
+            <path d="M45 90q14 4 30 1l2 4q-16 4-32-1z" fill="#a38d5e"/>
+            <path d="M38 95q18 6 43 0 3 1 0 4-22 8-43-1-3-2 0-3z" fill="#24332f" stroke="#182521" stroke-width="1"/>
+          </g>
+        </g>
+      </g>
+      <g class="peek-walker">
+        <g class="peek-walk-direction">
+          <g class="peek-stride">
+            <g class="peek-thigh peek-far">
+              <path d="M77 164q9-4 19 0l-2 37H79z" fill="#26353c" stroke="#1b292e" stroke-width="1.5"/>
+              <g class="peek-shin peek-far">
+                <path d="M79 198h15l-1 35H81z" fill="#26353c" stroke="#1b292e" stroke-width="1.5"/>
+                <path d="M80 229h13l2 10 11 4q3 4-2 5H79q-4 0-4-4z" fill="#20292b"/>
+                <path d="M77 244h27" stroke="#b6baae" stroke-width="2" stroke-linecap="round"/>
+              </g>
+            </g>
+            <g class="peek-arm peek-far">
+              <path d="M81 96q-8 0-10 10l-2 30 9 10 8-5-5-9 5-25z" fill="#2c4039" stroke="#23372f" stroke-width="1.5"/>
+              <path d="M70 136q-2 4 1 8l5 4q4 1 6-3l-2-7z" fill="url(#peek-skin)"/>
+            </g>
+            <g class="peek-thigh">
+              <path d="M78 164q9-4 19 0l-2 37H80z" fill="url(#peek-trousers)" stroke="#26353b" stroke-width="1.5"/>
+              <path d="M82 170l1 25" stroke="#87948f" stroke-opacity=".3" stroke-width="1.2"/>
+              <g class="peek-shin">
+                <path d="M80 198h15l-1 35H82z" fill="url(#peek-trousers)" stroke="#26353b" stroke-width="1.5"/>
+                <path d="M81 229h13l2 10 12 4q3 4-2 5H80q-4 0-4-4z" fill="#30393a"/>
+                <path d="M78 244h28" stroke="#c3c4b8" stroke-width="2" stroke-linecap="round"/>
+              </g>
+            </g>
+            <path d="M78 87q-13 3-14 17l3 36-2 28q18 8 42 2l-1-30 4-30q1-18-15-23z" fill="url(#peek-jacket)" stroke="#243832" stroke-width="2"/>
+            <path d="M92 85l11 9-5 21-7-10-8-12z" fill="#eee9dc"/>
+            <path d="M85 78v13q6 5 13-1V77" fill="url(#peek-skin)"/>
+            <path d="M72 40q-4-20 8-28 15-10 28 1 9 8 6 25l-4 18H77z" fill="url(#peek-hair)"/>
+            <path d="M78 34q2-19 18-20 16 0 17 20v9l6 8-6 3q-1 13-9 21-6 7-14 6-12-2-15-16l-2-16z" fill="url(#peek-skin)" stroke="#9a624b" stroke-width="1"/>
+            <path d="M74 42q-3-19 8-27 13-9 26-1 7 4 7 17-11 0-21-7-6 8-19 10z" fill="url(#peek-hair)"/>
+            <path d="M80 20q9-9 20-7" fill="none" stroke="#a57e65" stroke-opacity=".45" stroke-width="1.5" stroke-linecap="round"/>
+            <ellipse cx="78" cy="50" rx="4" ry="7" fill="#bd7d5e" stroke="#a96c51" stroke-width="1"/>
+            <path d="M102 42q5-2 9 1" fill="none" stroke="#5d4031" stroke-width="2" stroke-linecap="round"/>
+            <path d="M103 48q4-3 8 0-4 3-8 0" fill="#fff9ee"/><circle cx="108" cy="48" r="1.8" fill="#3b342c"/>
+            <path d="M108 64q4 2 7-1" fill="none" stroke="#8e5948" stroke-width="1.5" stroke-linecap="round"/>
+            <g class="peek-arm">
+              <path d="M82 96q-9 1-10 11l1 27 9 13 9-5-6-11 4-25q0-9-7-10z" fill="url(#peek-jacket)" stroke="#263b33" stroke-width="1.5"/>
+              <path d="M78 137l11-3 4 10-10 4z" fill="#eee9dc"/>
+              <path d="M81 145q-1 6 4 9l7 1q4-2 2-7l-4-5z" fill="url(#peek-skin)" stroke="#a96c51" stroke-width="1"/>
+              <path d="M88 146l16-4 4 13-17 4z" fill="url(#peek-paper)" stroke="#66845e" stroke-width="1"/>
+              <path d="M92 150l12-3m-10 8l12-3" stroke="#8ca984" stroke-width="1"/>
+            </g>
+          </g>
+        </g>
       </g>
     </svg>
   </div>
@@ -4391,7 +4271,7 @@
         button.type = "button";
         button.dataset.sport = sport.key;
         button.setAttribute("aria-current", String(sport.key === sportSelect.value));
-        button.append(element("span", "sport-nav-icon", isSoccer(sport.key) ? "⚽" : sportIcons[sport.key] || "•"));
+        button.append(element("span", "sport-nav-icon", sport.key === "tennis_unavailable" || tennisSupport.isTennis(sport.key) ? "🎾" : sportIcons[sport.key] || "•"));
         button.append(element("span", "sport-name", sport.title));
         button.addEventListener("click", () => chooseSport(sport));
         sportNavigationElement.append(button);
@@ -4548,6 +4428,110 @@
       const firstWords = String(first || "").trim().toLocaleLowerCase().split(/\s+/);
       const secondWords = String(second || "").trim().toLocaleLowerCase().split(/\s+/);
       return firstWords[firstWords.length - 1] === secondWords[secondWords.length - 1];
+    }
+
+    const pickVisualRequests = new Map();
+    function pickVisualRequest(key, load) {
+      const cached = pickVisualRequests.get(key);
+      if (cached && cached.expires > Date.now()) return cached.promise;
+      const promise = Promise.resolve().then(load).catch(error => {
+        console.warn("Could not load pick images:", error);
+        return null;
+      });
+      if (!cached && pickVisualRequests.size >= 200) pickVisualRequests.delete(pickVisualRequests.keys().next().value);
+      pickVisualRequests.set(key, { promise, expires: Date.now() + 5 * 60_000 });
+      return promise;
+    }
+
+    function playerVisualMatchesGame(player, sport, home, away) {
+      const names = [player.team, ...(player.teamNames || [])].filter(Boolean);
+      const games = [home, away].filter(Boolean);
+      if (games.some(game => names.some(name => normalizeTeamName(name) === normalizeTeamName(game)))) return true;
+      if (isSoccer(sport) && games.some(game => {
+        const team = soccerSupport.teamName(game);
+        return team && names.some(name => soccerSupport.teamName(name) === team);
+      })) return true;
+      const nickname = normalizeTeamName(player.nickname);
+      return Boolean(nickname) && games.some(game => normalizeTeamName(game).endsWith(nickname));
+    }
+
+    function pickVisualImage(visual, fallback, url, onLoad = null) {
+      if (typeof url !== "string" || !/^https:\/\//i.test(url)) return;
+      const image = element("img", "");
+      image.alt = "";
+      image.loading = "lazy";
+      image.referrerPolicy = "no-referrer";
+      image.style.visibility = "hidden";
+      image.addEventListener("load", () => { fallback.style.display = "none"; image.style.visibility = "visible"; onLoad?.(); });
+      image.addEventListener("error", () => image.remove());
+      image.src = url;
+      visual.append(image);
+    }
+
+    function createPickVisual({ name, sport, home, away, date, kind = "player", demo = false, onJersey = null, onPhotoJersey = null }) {
+      const visual = element("span", `pick-visual${kind === "team" ? " is-team" : ""}`);
+      visual.setAttribute("aria-hidden", "true");
+      if (tennisSupport.isTennis(sport)) {
+        visual.append(element("span", "pick-visual-fallback", "🎾"));
+        return visual;
+      }
+      if (kind === "player") {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 40 40");
+        const shirt = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        shirt.setAttribute("d", "M12 5 5 8 2 17l7 3 2-4v18h18V16l2 4 7-3-3-9-7-3-4 3h-8z");
+        shirt.setAttribute("fill", "#597a65");
+        shirt.setAttribute("stroke", "#dce9d5");
+        shirt.setAttribute("stroke-width", "1.5");
+        const number = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        number.setAttribute("x", "20"); number.setAttribute("y", "25");
+        number.setAttribute("text-anchor", "middle"); number.setAttribute("font-size", "12");
+        number.setAttribute("font-weight", "800"); number.setAttribute("fill", "#fff");
+        number.setAttribute("stroke", "#17241c"); number.setAttribute("stroke-width", "1.5");
+        number.setAttribute("paint-order", "stroke");
+        number.textContent = "?";
+        svg.append(shirt, number);
+        visual.append(svg);
+        visual.title = "Jersey number unavailable";
+        if (!demo && name && sport) {
+          const query = playerSearch.normalize(name);
+          const key = JSON.stringify(["player", sport, query]);
+          pickVisualRequest(key, () => getJson(`/api/players?${new URLSearchParams({ sport, q: name })}`)).then(reply => {
+            const matches = (reply?.results || []).filter(player => playerSearch.normalize(player.name) === query &&
+              playerVisualMatchesGame(player, sport, home, away));
+            if (matches.length !== 1) return;
+            const player = matches[0];
+            if (/^[0-9]{1,3}$/.test(player.jersey)) {
+              number.textContent = player.jersey;
+              visual.title = `Jersey #${player.jersey}`;
+              onJersey?.(player.jersey);
+            }
+            if (/^[0-9a-f]{6}$/i.test(player.teamColor)) shirt.setAttribute("fill", `#${player.teamColor}`);
+            pickVisualImage(visual, svg, player.headshot, () => {
+              if (/^[0-9]{1,3}$/.test(player.jersey)) onPhotoJersey?.(player.jersey);
+            });
+          });
+        }
+      } else {
+        const initials = kind === "game" ? "VS" : String(name || "Team").split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+        const fallback = element("span", "pick-visual-fallback", initials || "T");
+        visual.append(fallback);
+        if (!demo && kind === "team" && sport && home && away && date) {
+          const entry = { sport, home, away, date };
+          const key = JSON.stringify(["game", sport, home, away, localDateKey(date)]);
+          pickVisualRequest(key, () => fetchLiveGame(entry)).then(game => {
+            const teams = game?.teams || [];
+            let matches = teams.filter(team => normalizeTeamName(team.name) === normalizeTeamName(name));
+            if (!matches.length && isSoccer(sport)) {
+              const teamName = soccerSupport.teamName(name);
+              if (teamName) matches = teams.filter(team => soccerSupport.teamName(team.name) === teamName);
+            }
+            if (!matches.length) matches = teams.filter(team => teamNamesMatch(team.name, name));
+            if (matches.length === 1) pickVisualImage(visual, fallback, matches[0].logo);
+          });
+        }
+      }
+      return visual;
     }
 
     function createTeamIdentity(team, fallbackName) {
@@ -4723,7 +4707,7 @@
 
     async function loadLiveScores() {
       const sport = sportSelect.value;
-      if (!sport || document.hidden) return;
+      if (!sport || sport === "tennis_unavailable" || document.hidden) return;
       const requestId = ++liveScoreRequest;
       try {
         const date = localDateKey(new Date());
@@ -4913,21 +4897,27 @@
     };
     const twoWordNicknames = ["Red Sox", "White Sox", "Blue Jays", "Red Wings", "Golden Knights", "Maple Leafs", "Trail Blazers", "Blue Jackets"];
     function bestParlaySport() {
-      const sports = bestParlaySports();
-      return sports.length === availableParlaySports().length ? "all" : sports.sort().join(",");
+      const selected = bestParlaySports();
+      const available = supportedSports.filter(sport => !isSoccer(sport) || soccerSupport.leagues[sport].props);
+      const sports = available.filter(sport => selected.includes(tennisSupport.isTennis(sport) ? "tennis" : sport));
+      if (!sports.length) return "";
+      return sports.length === available.length ? "all" : sports.sort().join(",");
     }
     function availableParlaySports() {
-      return supportedSports.filter(sport => !isSoccer(sport) || soccerSupport.leagues[sport].props);
+      return [...supportedSports.filter(sport => !tennisSupport.isTennis(sport) && (!isSoccer(sport) || soccerSupport.leagues[sport].props)), "tennis"];
     }
     function bestParlaySports() {
       const available = availableParlaySports();
-      if (Array.isArray(settings.parlaySports)) return available.filter(sport => settings.parlaySports.includes(sport));
+      if (Array.isArray(settings.parlaySports)) return available.filter(sport => settings.parlaySports.includes(sport) ||
+        sport === "tennis" && settings.parlaySports.some(tennisSupport.isTennis));
+      if (tennisSupport.isTennis(settings.parlaySport)) return ["tennis"];
       return available.includes(settings.parlaySport) ? [settings.parlaySport] : available;
     }
     function parlaySportTitle(sport) {
       if (!sport) return "No sports selected";
       if (sport.includes(",")) return "Selected sports";
       if (sport === "all") return "All sports";
+      if (sport === "tennis") return "Tennis";
       if (isSoccer(sport)) return soccerSupport.leagues[sport].title;
       return (playerPropSports[sport]?.title || sport).replace(/ player prop odds$/i, "");
     }
@@ -4949,7 +4939,7 @@
     }
     function teamNickname(name, sport) {
       const full = String(name || "").trim();
-      if (sport === "americanfootball_ncaaf" || /hockey club$/i.test(full)) return full;
+      if (sport === "americanfootball_ncaaf" || tennisSupport.isTennis(sport) || /hockey club$/i.test(full)) return full;
       return twoWordNicknames.find(nickname => full.endsWith(` ${nickname}`)) || full.split(/\s+/).pop() || full;
     }
     function propMarketPhrase(sport, market) {
@@ -5072,6 +5062,7 @@
       return parlayAlerts.selectLegs(data, target, isBestParlayRemoved);
     }
     function bestParlayOutcomeText(leg, sport) {
+      if (leg.market === "match_winner") return "To win match";
       const side = leg.side === "under" ? "Under" : "Over";
       const market = propMarketPhrase(leg.sport || sport, leg.market);
       const line = Number(leg.line);
@@ -5165,7 +5156,7 @@
       const options = bpSportSelect.querySelector(".bp-sport-options");
       const available = availableParlaySports();
       if (!options.children.length) {
-        for (const [sport, title] of [["all", "All sports"], ...supportedSports.map(sport => [sport, parlaySportTitle(sport)])]) {
+        for (const [sport, title] of [["all", "All sports"], ...supportedSports.filter(sport => !tennisSupport.isTennis(sport)).map(sport => [sport, parlaySportTitle(sport)]), ["tennis", "Tennis"]]) {
           const label = element("label", "bp-sport-option");
           const checkbox = document.createElement("input");
           checkbox.type = "checkbox";
@@ -5219,6 +5210,7 @@
       catch (error) { console.warn("Previous parlay could not be saved:", error); }
     }
     function previousBestParlay() {
+      if (parlayAlerts.suggestionHistoryPaused) return null;
       try {
         const saved = JSON.parse(localStorage.getItem(bestParlayPreviousKey) || "null");
         if (saved) {
@@ -5236,6 +5228,7 @@
     const bestParlayAlertStorageKey = "courtside.bpAlertSeen.v1";
     let bestParlayAlertState = null;
     async function announceBestParlaySuggestions(data) {
+      if (parlayAlerts.suggestionAlertsPaused) return;
       const announce = () => {
         if (data !== bestParlayState.data || document.hidden || embedMode) return;
         if (settings.alerts.suggestion === false) {
@@ -5331,10 +5324,39 @@
     function parlayBettors(leg) {
       return Number.isSafeInteger(leg.bettorCount) && leg.bettorCount >= 0 ? leg.bettorCount.toLocaleString("en-US") : "Not reported";
     }
+    function parlayChanceReason(leg, read, previous = false) {
+      if (leg.selectionBasis === "live-context") return "Selected from live game context, not a calculated hit probability.";
+      const market = parlayPercentLabel(Math.round(leg.probability * 100));
+      let reason;
+      if (Number.isFinite(leg.probabilitySupportLine)) {
+        const side = leg.side === "under" ? "Under" : "Over";
+        reason = `${market} comes from the best available Over and Under prices at ${side} ${leg.probabilitySupportLine}, with the margin removed.`;
+        if (leg.probabilitySupportLine !== Number(leg.line)) reason += " That reference line is at least as difficult as this pick.";
+        reason += " No separate player-performance or matchup model was used.";
+      } else {
+        reason = `${market} comes from sportsbook odds with the margin removed.`;
+        if (!Number.isFinite(leg.estimatedHitProbability)) reason += " No separate player-performance model was used.";
+      }
+      if (Number.isFinite(leg.estimatedHitProbability)) {
+        const change = (leg.estimatedHitProbability - leg.probability) * 100;
+        const amount = Math.abs(change).toFixed(1);
+        reason += ` A live heuristic ${change >= 0 ? "adds" : "subtracts"} ${amount} percentage points using game and performance signals.`;
+        const notes = Array.isArray(read?.notes) ? read.notes.filter(note => typeof note?.text === "string" && note.text.trim()).slice(0, 2) : [];
+        if (notes.length) reason += ` ${notes.map(note => note.text).join(" ")}`;
+        reason += " This adjustment is not a validated prediction.";
+      }
+      if (previous) reason += " These are saved, not current, inputs.";
+      return reason;
+    }
+    function parlayFitConcern(leg, ticket, sport) {
+      return leg.eventId && ticket.some(other => other !== leg && other.eventId === leg.eventId &&
+        (other.sport || sport) === (leg.sport || sport))
+        ? "Same-game legs can be correlated; the sportsbook must quote the combination." : "";
+    }
     function createParlayEvidence(leg, read, book, previous = false) {
       const evidence = element("dl", "bp-evidence");
       const field = (label, ...values) => {
-        const group = element("div");
+        const group = element("div", ["Why", "Price check", "Availability", "Live concern", "Parlay fit"].includes(label) ? "bp-evidence-reason" : "");
         const detail = element("dd");
         detail.append(...values);
         group.append(element("dt", "", `${label}:`), detail);
@@ -5352,6 +5374,27 @@
       const bettors = element("span", "", parlayBettors(leg));
       bettors.title = `Unique bettors on this side and line at ${sportsbookTitle(book)}. Odds, tickets and public picks are not counts of people.`;
       field("Bettors", bettors);
+      field("Why", parlayChanceReason(leg, read, previous));
+      const check = leg.marketCheck;
+      if (!previous && check && Number.isFinite(check.bestPrice) && Number.isFinite(check.medianPrice) &&
+          Number.isInteger(check.books) && check.books >= 2 && Number.isFinite(leg.price) && leg.price > 1) {
+        const relative = leg.price > check.medianPrice + 1e-9 ? "above" : leg.price < check.medianPrice - 1e-9 ? "below" : "at";
+        let text = `${sportsbookTitle(book)} is ${relative} the median price ${formatAmericanOdds(check.medianPrice)} for this exact line and side (${check.books} books). Best: ${formatAmericanOdds(check.bestPrice)} at ${check.bestBookTitle || sportsbookTitle(check.bestBook)}. Break-even at your book: ${parlayPercentLabel(Math.round(100 / leg.price))}.`;
+        if (Number.isFinite(check.medianLine) && Number.isInteger(check.lineBooks)) {
+          text += ` Median main line: ${check.medianLine} (${check.lineBooks} books).`;
+        }
+        if (Number.isFinite(check.marketProbability) && Number.isInteger(check.probabilityBooks)) {
+          text += ` No-vig market reference: ${parlayPercentLabel(Math.round(check.marketProbability * 100))} (${check.probabilityBooks} books). This is not an independent probability or proof of value.`;
+        } else text += " Price comparisons do not establish true probability or value.";
+        field("Price check", text);
+      }
+      if (!previous && Array.isArray(leg.availability) && leg.availability.length) {
+        const reports = leg.availability.filter(item => item && typeof item.name === "string" &&
+          typeof item.team === "string" && typeof item.status === "string").slice(0, 6);
+        if (reports.length) field("Availability", `ESPN report (up to six): ${reports.map(item => `${item.name} (${item.team}): ${item.status}`).join("; ")}. Roles and final availability are not confirmed.`);
+      }
+      const concern = Array.isArray(read?.notes) ? read.notes.find(note => note?.tone === "warn" && typeof note.text === "string" && note.text.trim()) : null;
+      if (!previous && concern) field("Live concern", concern.text);
       return evidence;
     }
     function createParlayChanceChip(leg) {
@@ -5374,13 +5417,18 @@
       chance.append(flame, value);
       return chance;
     }
-    function createBestParlayLeg(leg, number, sport, book, detailed = false, previous = false) {
+    function createBestParlayLeg(leg, number, sport, book, detailed = false, previous = false, ticket = []) {
       const row = element("div", "bp-leg");
+      const legSport = leg.sport || sport;
+      const identity = element("span", "bp-identity");
       const badge = element("span", "bp-num", String(number));
       badge.setAttribute("aria-hidden", "true");
+      identity.append(createPickVisual({
+        name: leg.player, sport: legSport, home: leg.home, away: leg.away, date: leg.start,
+        kind: leg.market === "team_totals" ? "team" : leg.market === "totals" ? "game" : "player"
+      }), badge);
       const main = element("div", "bp-leg-main");
       const title = element("div", "bp-leg-title");
-      const legSport = leg.sport || sport;
       title.append(
         element("strong", "bp-player", leg.player),
         element("span", "bp-league", legSport === "all" ? "" : legSport.split("_").pop().toUpperCase()),
@@ -5415,7 +5463,14 @@
         else meta.append(element("span", "", `${formatSlateTime(leg.start)} · ${matchup}`));
         main.append(title, meta);
       }
-      row.append(badge, main, odds, createParlayEvidence(leg, read, book, previous));
+      const evidence = createParlayEvidence(leg, read, book, previous);
+      const fitConcern = previous ? "" : parlayFitConcern(leg, ticket, sport);
+      if (fitConcern) {
+        const fit = element("div", "bp-evidence-reason");
+        fit.append(element("dt", "", "Parlay fit:"), element("dd", "", fitConcern));
+        evidence.append(fit);
+      }
+      row.append(identity, main, odds, evidence);
       if (previous) return row;
       // In "All legs", each live leg lists what his read found, colored by how it bodes for the Over.
       const notes = read && detailed && Array.isArray(read.notes) ? read.notes.filter(note => note?.text) : [];
@@ -5499,7 +5554,7 @@
 
     function bestParlayEmptySlide(data, book) {
       const title = sportsbookTitle(book);
-      const criteria = `Each pick needs at least a 55% estimated hit chance at ${title}'s current odds.`;
+      const criteria = `Each pick needs at least a 55% estimated hit chance and a price of -500 or better at ${title}. Estimates are not validated.`;
       if (!data) {
         if (bestParlayState.loading) {
           const slide = element("div", "bp-slide is-active bp-loading");
@@ -5510,16 +5565,16 @@
         }
         return bestParlayMessage("Couldn't load the parlay.", bestParlayState.error || "Please try again in a minute.", true);
       }
-      if (data.contextSports?.length) {
+      if (data.contextSports?.length && data.gameFilter !== "both") {
         const needed = data.smart ? "two different games" : "two qualifying picks";
         const skipped = liveSkipText(data.live?.skipped);
         return bestParlayMessage(data.smart ? "No qualifying smart pair." : "Not enough qualifying picks.",
-          `This ticket needs ${needed}. NBA and NFL picks require live game evidence and a current line at ${title}. No pre-game NBA or NFL picks are used.${skipped ? ` Left out: ${skipped}.` : ""}`);
+          `This ticket needs ${needed}. Live NBA and NFL picks require game evidence and a current line at ${title}.${skipped ? ` Left out: ${skipped}.` : ""}`);
       }
       if (data.smart) return bestParlayMessage("No qualifying smart pair.",
-        `Need two different games in your selection, with +100 or higher odds at ${title}. Each leg needs fresh, two-sided prices on the exact line from at least two books, each implying 75% or more after removing the margin. Live picks must also pass the performance check.`);
+        `Need two different games in your selection. Upcoming picks need +100 or higher odds at ${title} and fresh, two-sided prices from at least two books, each implying 75% or more after removing the margin. Live NBA and NFL picks use game context instead; other live picks also need to pass the performance check.`);
       if (data.gameFilter) return bestParlayMessage("Not enough qualifying picks.",
-        `At least two eligible ${data.gameFilter === "both" ? "live or upcoming" : data.gameFilter} picks are needed. ${criteria} Prices without a verifiable recent timestamp are excluded. We will check again automatically.`);
+        `At least two eligible ${data.gameFilter === "both" ? "live or upcoming" : data.gameFilter} picks are needed. ${data.gameFilter === "both" && data.contextSports?.length ? `Upcoming market-based picks need at least a 55% estimated hit chance; live NBA and NFL picks need a favorable game read. Each price must be -500 or better at ${title}. Estimates are not validated.` : criteria} Prices without a verifiable recent timestamp are excluded. We will check again automatically.`);
       if (data.rankBy === "live-positive") {
         return bestParlayMessage("Not enough qualifying live picks.",
           `Suggestions need at least two verified live picks at +100 or higher odds at ${title}, each with at least a 55% estimated hit chance. Upcoming games are excluded. We will check again automatically.`);
@@ -5665,9 +5720,13 @@
         bpSubText.title = "Each book must price both sides of the exact line. The combined estimate assumes independent games; it is not a measured win rate.";
       }
       if (sport === "all" || sport.split(",").some(key => key === "basketball_nba" || key === "americanfootball_nfl")) {
-        bpSubText.textContent = `${settings.parlayStrategy === "smart" ? "Smart pair · two different games" : "Standard parlay"} · NBA/NFL use live game context only`;
-        bpSubText.title = "NBA and NFL picks wait for live play. Sportsbook prices and Player Props percentages do not rank them. Other sports keep their market-based rules.";
+        bpSubText.textContent = `${settings.parlayStrategy === "smart" ? "Smart pair · two different games" : "Standard parlay"} · NBA/NFL: live context or upcoming market estimates`;
+        bpSubText.title = "Live NBA and NFL picks use game context; upcoming picks use market estimates without live performance checks. Estimates are not validated.";
       } else bpSubText.textContent += settings.parlayStrategy === "smart" ? " · +100 or higher odds" : " · 55%+ per pick";
+      if (bestParlaySports().includes("tennis")) {
+        bpSubText.textContent += " · Tennis: upcoming only";
+        bpSubText.title += " Tennis picks use upcoming matches only; choose Upcoming or Both. Availability depends on the odds provider.";
+      }
       if (data?.previous) {
         bpSubText.textContent = "Previous suggestion · saved odds, not currently verified";
         bpSubText.title = bpPreviousNote.textContent;
@@ -5677,7 +5736,9 @@
       if (!legs.length) {
         bpViewport.dataset.dir = "none";
         bpViewport.replaceChildren(!sport
-          ? bestParlayMessage("Select at least one sport", "Suggestions are paused. Enable a sport above to resume.")
+          ? bestParlaySports().includes("tennis")
+            ? bestParlayMessage("No tennis tournaments available", "Check back when the odds provider lists an active tournament. Tennis suggestions use Upcoming or Both.")
+            : bestParlayMessage("Select at least one sport", "Suggestions are paused. Enable a sport above to resume.")
           : removed.length
           ? bestParlayAllRemovedSlide(removed, ["live-positive", "live-performance"].includes(data?.rankBy), data?.smart)
           : book
@@ -5697,7 +5758,7 @@
         slide.setAttribute("aria-roledescription", "slide");
         slide.setAttribute("aria-label", `Leg ${index + 1} of ${legs.length}`);
         slide.dataset.key = bestParlayLegKey(leg);
-        slide.append(createBestParlayLeg(leg, index + 1, sport, book, false, Boolean(data.previous)));
+        slide.append(createBestParlayLeg(leg, index + 1, sport, book, false, Boolean(data.previous), legs));
         return slide;
       });
       bpViewport.replaceChildren(...slides);
@@ -5716,7 +5777,7 @@
       const odds = legs.reduce((product, leg) => product * leg.price, 1);
       const hasContext = legs.some(leg => leg.selectionBasis === "live-context");
       const needsQuote = parlayNeedsBookQuote(legs);
-      const chance = hasContext ? null : legs.reduce((product, leg) => product * parlayPickEstimate(leg), 1);
+      const chance = hasContext || needsQuote ? null : legs.reduce((product, leg) => product * parlayPickEstimate(leg), 1);
       const stat = (className, label, value, title = "") => {
         const item = element("div", `bp-stat ${className}`);
         const detail = element("dd");
@@ -5738,7 +5799,9 @@
         stat("bp-stat-odds", data.previous ? "Saved odds" : "Est. odds", needsQuote ? "Book quote needed" : formatAmericanOdds(odds), "Same-game combinations need a sportsbook quote; other estimates multiply the displayed leg prices."),
         stat("bp-stat-pays", data.previous ? "Saved $10 return" : "$10 pays", needsQuote ? "Not quoted" : formatPayout(10 * odds), "Estimated total return if all picks win, including the stake"),
         chance === null
-          ? stat("bp-stat-chance", "Parlay chance", "Not estimated", "Live context scores rank picks; they are not win probabilities.")
+          ? stat("bp-stat-chance", "Parlay chance", "Not estimated", needsQuote
+            ? "Same-game correlation is unknown; multiplying leg estimates would not account for it."
+            : "Live context scores rank picks; they are not win probabilities.")
           : stat("bp-stat-chance", data.previous ? "Saved estimate" : "Est. parlay chance", formatParlayChance(chance), "Multiplies the leg estimates assuming independent outcomes. Same-game picks can be correlated.")
       ];
       if (data.stale) {
@@ -5761,7 +5824,7 @@
         item.dataset.key = bestParlayLegKey(leg);
         item.style.setProperty("--bp-i", String(index));
         const legSport = leg.sport || sport;
-        const row = createBestParlayLeg(leg, index + 1, legSport, book, true, Boolean(data.previous));
+        const row = createBestParlayLeg(leg, index + 1, legSport, book, true, Boolean(data.previous), legs);
         const href = direct[index] || resolveBookLink(leg.marketLink) || resolveBookLink(leg.eventLink);
         if (href && !data.previous) {
           const link = element("a", "bp-leg-link");
@@ -5819,13 +5882,15 @@
         note("Double coverage, stacked boxes, true pressure rate, checkdown intent, prevent defense and planned starter rest are not verified by this feed. Play-log signals are proxies, and missing timeout counts are not zero. These adjustments are uncalibrated heuristics, not expert-verified predictions.");
       }
       if (data.smart) {
-        note("Smart pair uses one player per game. NBA and NFL picks need a favorable live read and a fresh line at the selected book, with no minimum implied probability. For other sports, two books must each imply at least 75% on the exact line and live picks must still clear 75% after adjustment.");
+        note("Smart pair uses one player per game. Live NBA and NFL picks need a favorable live read and a fresh line at the selected book, with no minimum implied probability. Upcoming picks and other sports need +100 or better and two books each implying at least 75% on the exact line; other live picks must still clear 75% after adjustment.");
       } else if (legs.some(leg => !leg.live)) {
         note(`Upcoming picks use odds only, without a player performance or playing-time forecast. If ${title} offers an easier line, its estimate can come from a harder line on Player Props.`);
       }
       note("Bettors counts people on the exact pick at the selected sportsbook, not tickets, public posts or the number of books offering odds. Popularity does not change the estimate.");
       if (legs.some(leg => leg.selectionBasis === "live-context")) {
-        note("NBA and NFL picks are chosen and ordered by live evidence, not odds. The listed price is for the betslip. No hit percentage is estimated for a ticket containing these picks.");
+        note("NBA and NFL picks are chosen and ordered by live evidence. The price must be -500 or better; relative price can break an otherwise equal score. No hit percentage is estimated for a ticket containing these picks.");
+      } else if (parlayNeedsBookQuote(legs)) {
+        note("Same-game correlation is unknown, so no combined hit chance is estimated.");
       } else note("The parlay estimate multiplies the leg estimates as if they were independent. Related picks can hit or miss together. These estimates are not validated predictions.");
       note("When building suggestions, prices with missing, inconsistent or outdated timestamps are excluded. Cached suggestions can age; check the betslip. A recent price does not guarantee a pick will win.");
       note("Check the sportsbook betslip before placing the bet; it may reject combinations or correlated picks.", true);
@@ -6083,7 +6148,7 @@
     const pendingParlayAlertKey = "wiselybet.pendingParlayAlert.v1";
     async function openParlayNotification(id, ticket = null) {
       try {
-        if (parlayAlerts.suggestionsPaused) throw new Error(parlayAlerts.pauseMessage);
+        if (parlayAlerts.suggestionAlertsPaused || parlayAlerts.suggestionsPaused) throw new Error(parlayAlerts.alertPauseMessage);
         if (!/^[\da-f-]{36}$/i.test(id || "")) throw new Error("This older notification has no saved parlay. Choose a current suggestion instead.");
         sessionStorage.setItem(pendingParlayAlertKey, JSON.stringify({ id, ticket, owner: window.wiselyUser || null }));
         if (!window.wiselyPremium) {
@@ -6357,8 +6422,17 @@
     function syncBestParlayReview(holder, title) {
       const review = holder?.review;
       const running = parlayReviewRunning(holder);
-      const finished = ["done", "failed"].includes(review?.status) && Date.now() - Number(review.at) < parlayReviewStaleMs;
-      const key = running ? `run:${holder.id}:${review.startedAt}` : finished ? `${review.status}:${holder.id}:${review.at}:${title}` : "";
+      const age = Date.now() - Number(review?.at);
+      const finished = ["done", "failed"].includes(review?.status) && age >= 0 && age < parlayReviewStaleMs;
+      const shown = bestParlayState.shown;
+      const picks = finished && parlayReviewIsCurrent(holder) && shown && !shown.data.previous
+        ? bestParlayPicks(shown.legs, shown.data.sport).flatMap(({ leg, identity }) => {
+          const tracker = trackers.find(item => item.parlay === holder.id && !item.demo && pickIdentity(item) === identity);
+          return tracker?.review?.parlay === holder.id && tracker.review.competitionRun === review.competitionRun && tracker.review.to === tracker.target &&
+            tracker.review.from === Math.floor(Number(leg.line)) + 1 ? [tracker] : [];
+        }) : [];
+      const key = running ? `run:${holder.id}:${review.startedAt}` : finished
+        ? `${review.status}:${holder.id}:${review.at}:${title}:${JSON.stringify(picks.map(item => [item.key, item.target, item.review]))}` : "";
       if (bpReview.dataset.key === key) return;
       bpReview.dataset.key = key;
       bpReview.hidden = !key;
@@ -6378,9 +6452,46 @@
         bpReview.title = `Rechecking each pick against the game and the ${title} lines. The ${title} links turn on when it's done.`;
         return;
       }
-      bpReview.replaceChildren(review.status === "failed"
-        ? `Expert review didn't finish: ${review.error} Picks unchanged; the ${title} links are ready.`
-        : `✓ Expert review done: ${parlayReviewOutcome(review)}. The ${title} links${review.changed ? " use the reviewed lines" : " are ready"}.`);
+      if (review.status === "failed") {
+        bpReview.replaceChildren(`Expert review didn't finish: ${review.error} Picks unchanged; the ${title} links are ready.`);
+      } else {
+        const summary = element("span", "", `✓ Expert review done: ${parlayReviewOutcome(review)}. The ${title} links${review.changed ? " use the reviewed lines" : " are ready"}.`);
+        const list = element("ul", "bp-review-details");
+        for (const tracker of picks) {
+          const result = tracker.review;
+          const short = trackerStats[tracker.stat]?.short || tracker.stat;
+          const moved = result.from !== tracker.target;
+          let text = `${tracker.name} ${short}: ${moved ? `${pickGoal(tracker, result.from)} → ` : ""}${pickGoal(tracker)}`;
+          if (["kept", "updated"].includes(result.status) && Number.isFinite(result.estimate)) {
+            text += ` · estimated ${reviewPercent(result.estimate)}`;
+            if (moved && Number.isFinite(result.fromEstimate)) text += ` (was ${reviewPercent(result.fromEstimate)})`;
+          } else if (result.status === "won") text += " · already hit";
+          else if (result.status === "out" || result.status === "lost") text += " · can't hit";
+          else text += " · no estimate available";
+          const item = element("li");
+          item.append(element("strong", "", text));
+          const reasons = element("ul");
+          const details = parlayReviewReasons(tracker);
+          for (const reason of details.length ? details : ["Detailed evidence was not available for this review."]) reasons.append(element("li", "", reason));
+          const competition = currentParlayCompetition(holder, tracker);
+          reasons.append(element("li", "", `Workload competition (${competition.status}): ${competition.text}`));
+          item.append(reasons);
+          list.append(item);
+        }
+        const limit = element("span", "bp-review-limit", picks.length
+          ? "Original suggestion shown above; reviewed targets are listed here. Estimates are automated, can change and do not guarantee a hit."
+          : "Details are unavailable for the current suggestion. Review the current picks again in the tracker.");
+        bpReview.replaceChildren(summary, ...(picks.length ? [list] : []), limit);
+        
+        // Add close button after rendering
+        const closeBtn = element("button", "bp-review-close", "✕");
+        closeBtn.setAttribute("aria-label", "Close expert review notification");
+        closeBtn.setAttribute("type", "button");
+        if (typeof closeBtn.addEventListener === "function") {
+          closeBtn.addEventListener("click", () => { bpReview.hidden = true; });
+        }
+        try { bpReview.appendChild(closeBtn); } catch { /* test environment may not support appendChild */ }
+      }
       bpReview.title = "";
     }
 
@@ -7620,7 +7731,7 @@
           const strongestProbability = Math.max(
             0,
             ...playerLines.flatMap(line =>
-              [...line.sides.values()].map(offer => offer.impliedProbability || 0)
+              [...line.sides.entries()].filter(([side]) => market !== "match_winner" || side === "over").map(([, offer]) => offer.impliedProbability || 0)
             )
           );
           return { player, lines: playerLines, strongestProbability };
@@ -7660,7 +7771,7 @@
           }
           const playerHeading = element("div", "prop-player-heading");
           playerHeading.append(heading);
-          if (!scoreMarket) {
+          if (!scoreMarket && !tennisSupport.isTennis(sport)) {
             // AI player signals and following only make sense for a person, not a game or team total.
             const signalInput = { player: playerGroup.player, sport, event, market, context: { loading: true } };
             const signalButton = createPlayerSignalButton(signalInput);
@@ -7681,7 +7792,7 @@
               ? `Showing ${visibleLines.length} of ${playerGroup.lines.length} lines`
               : `${visibleLines.length} ${visibleLines.length === 1 ? "line" : "lines"}`
           ));
-          if (!scoreMarket) {
+          if (!scoreMarket && !tennisSupport.isTennis(sport)) {
             headerActions.append(window.wiselyPremium
               ? createFollowButton(playerGroup.player, sport, eventId)
               : createLockedButton("🔔 Follow"));
@@ -7700,13 +7811,13 @@
             row.append(element(
               "span",
               "prop-line-number",
-              market === footballSupport.anytimeMarket ? "Anytime TD" : line.point === undefined ? "Line" : String(line.point)
+              market === "match_winner" ? "Match winner" : market === footballSupport.anytimeMarket ? "Anytime TD" : line.point === undefined ? "Line" : String(line.point)
             ));
 
             const isOverUnder = line.sides.has("over") || line.sides.has("under");
             const over = line.sides.get("over");
             const under = line.sides.get("under");
-            const marketPick = isOverUnder && over?.impliedProbability !== undefined &&
+            const marketPick = market !== "match_winner" && isOverUnder && over?.impliedProbability !== undefined &&
               under?.impliedProbability !== undefined &&
               over.impliedProbability !== under.impliedProbability
               ? over.impliedProbability > under.impliedProbability
@@ -7716,7 +7827,7 @@
             const sideNames = isOverUnder
               ? ["over", "under"]
               : [...line.sides.keys()].sort((a, b) => a.localeCompare(b)).slice(0, 2);
-            for (let index = 0; index < 2; index += 1) {
+            for (let index = 0; index < (market === "match_winner" ? 1 : 2); index += 1) {
               const sideName = sideNames[index];
               const offer = sideName ? line.sides.get(sideName) : null;
               if (!offer) {
@@ -7733,7 +7844,7 @@
               side.append(element(
                 "span",
                 "prop-side-label",
-                market === footballSupport.anytimeMarket ? (sideName === "over" ? "Yes" : "No") : isOverUnder ? (sideName === "over" ? "Over" : "Under") : sideName
+                market === "match_winner" ? "Win" : market === footballSupport.anytimeMarket ? (sideName === "over" ? "Yes" : "No") : isOverUnder ? (sideName === "over" ? "Over" : "Under") : sideName
               ));
               side.append(element("strong", "prop-price", formatAmericanOdds(offer.price)));
               side.append(element("span", "prop-side-meta", `Best at ${offer.bookmaker}`));
@@ -7758,7 +7869,7 @@
               }
               row.append(side);
             }
-            if (isOverUnder) {
+            if (isOverUnder && market !== "match_winner") {
               const suggestion = element(
                 "div",
                 marketPick ? "market-pick-suggestion" : "market-pick-suggestion no-lean"
@@ -8017,6 +8128,7 @@
 
     // True once a pick's stat reached its target: an Over cashed or an Under busted.
     function pickReached(tracker) {
+      if (tennisSupport.isTennis(tracker.sport)) return pickOutcome(tracker, trackerSnapshots.get(tracker.key)) !== "live";
       return (trackerSnapshots.get(tracker.key)?.current ?? 0) >= tracker.target;
     }
     // Names of players whose picks in a game have all reached their goal; their updates are not announced.
@@ -8492,6 +8604,7 @@
       GRUN: { label: "Game total runs", short: "GAME R" },
       TRUN: { label: "Team total runs", short: "TEAM R" }
     };
+    Object.assign(trackerStats, { TWIN: { label: "Match winner", short: "WIN" }, TGAMES: { label: "Match total games", short: "GAMES" } });
     Object.assign(trackerStats, { SH: { label: "Shots", short: "SH" }, SOT: { label: "Shots on target", short: "SOT" } });
     const trackerStatsBySport = {
       basketball_nba: ["PTS", "REB", "AST"],
@@ -8547,14 +8660,14 @@
     const baseballPitcherStats = new Set(["PK", "PHA", "PER", "POUT"]);
     // Score picks follow the game or team score itself instead of one player's box score: "game" tracks the
     // combined score, "team" one side's score.
-    const scoreTrackerStats = { GPTS: "game", TPTS: "team", GGL: "game", TGL: "team", GRUN: "game", TRUN: "team" };
+    const scoreTrackerStats = { GPTS: "game", TPTS: "team", GGL: "game", TGL: "team", GRUN: "game", TRUN: "team", TGAMES: "game" };
     function isScoreStat(stat) {
       return Object.hasOwn(scoreTrackerStats, stat);
     }
     // Typical full-game output for a starter, used to project what is left. GRUN/TRUN are whole-game scoring runs.
     const baseballPriors = { H: 0.95, HR: 0.15, RBI: 0.55, R: 0.55, BB: 0.35, HRR: 2, PK: 5.3, PHA: 5.3, PER: 2.3, POUT: 16, GRUN: 8.7, TRUN: 4.4 };
     function sportEmoji(tracker) {
-      return isSoccer(tracker.sport) ? "⚽" : tracker.sport === "icehockey_nhl" ? "🏒" : tracker.sport === "baseball_mlb" ? "⚾" : isFootballSport(tracker.sport) ? "🏈" : "🏀";
+      return tennisSupport.isTennis(tracker.sport) ? "🎾" : isSoccer(tracker.sport) ? "⚽" : tracker.sport === "icehockey_nhl" ? "🏒" : tracker.sport === "baseball_mlb" ? "⚾" : isFootballSport(tracker.sport) ? "🏈" : "🏀";
     }
     // Over and Under picks share one stored threshold: target = floor(line) + 1, so the book line is target − 0.5.
     // An Over wins once the stat reaches the target. An Under loses the moment it does, and wins when the game ends
@@ -8570,6 +8683,7 @@
     }
     // "25+" for an Over, "Under 24.5" for an Under.
     function pickGoal(tracker, target = tracker.target) {
+      if (tracker.stat === "TWIN") return "To win";
       return isUnderPick(tracker) ? `Under ${pickLine(target)}` : `${target}+`;
     }
     // "26/25 PTS" for an Over, "21 PTS (Under 24.5)" for an Under.
@@ -8580,6 +8694,7 @@
     // "won", "lost", "live" or "void". An Under is void when the game ends without him in the box score,
     // because sportsbooks refund props on players who don't play.
     function pickOutcome(tracker, snapshot) {
+      if (tennisSupport.isTennis(tracker.sport) && (snapshot?.tennisReview || snapshot?.state !== "post")) return "live";
       if (tracker.stat === "TD" && snapshot?.state === "post" && snapshot.found === false) return "void";
       if (isSoccer(tracker.sport) && snapshot?.state === "post" && snapshot.found === false) return "void";
       const reached = (Number(snapshot?.current) || 0) >= Number(tracker.target);
@@ -9258,7 +9373,7 @@
     }
     function normalizeParlayCompetition(value) {
       if (!value || typeof value !== "object" || Array.isArray(value) ||
-          !["risk", "clear", "unavailable"].includes(value.status) ||
+          !["risk", "clear", "limited", "unavailable"].includes(value.status) ||
           typeof value.text !== "string" || !value.text.trim()) {
         return { status: "unavailable", text: "Competition information is unavailable." };
       }
@@ -9286,9 +9401,42 @@
     function reviewPercent(chance) {
       return `${Math.min(99, Math.max(1, Math.round(chance * 100)))}%`;
     }
+    function parlayReviewIsCurrent(parlay) {
+      const review = parlay?.review;
+      const age = Date.now() - Number(review?.at);
+      const started = Number(review?.competitionStartedAt);
+      return review?.status === "done" && review.book === parlay.sportsbook &&
+        Number.isFinite(age) && age >= 0 && age < parlayReviewStaleMs &&
+        (!review.competitionStartedAt || Number.isFinite(started) && started > 0 &&
+          Number(review.at) >= started && Number(review.at) - started <= parlayReviewStaleMs);
+    }
+    function parlayReviewReasons(tracker) {
+      const review = tracker.review;
+      const short = trackerStats[tracker.stat]?.short || tracker.stat;
+      const reasons = [];
+      const basis = review.basis;
+      const books = Number.isSafeInteger(basis?.books) && basis.books > 0 ? countText(basis.books, "sportsbook") : "";
+      if (basis?.source === "live-blend") reasons.push(`Estimate blends a live box-score model with prices from ${books}.`);
+      else if (basis?.source === "live-model") reasons.push("Estimate uses a live box-score model; comparable sportsbook prices were unavailable.");
+      else if (basis?.source === "live-market") reasons.push(`Estimate uses live prices from ${books}; a player model was unavailable.`);
+      else if (basis?.source === "pregame-market") reasons.push(`Estimate uses prices from ${books}; no player performance or matchup model was used.`);
+      if (Number.isFinite(review.current) && Number.isFinite(review.projected)) {
+        reasons.push(`${review.current} ${short} recorded; model projects about ${review.projected} total.`);
+      } else if (Number.isFinite(review.projected)) reasons.push(`Market-implied projection: about ${review.projected} total ${short}.`);
+      if (Number.isFinite(review.current) && ["kept", "updated"].includes(review.status)) {
+        reasons.push(isUnderPick(tracker)
+          ? `The final Under must stay below ${tracker.target} ${short}.`
+          : `The final target needs ${Math.max(0, tracker.target - review.current)} more ${short}.`);
+      }
+      reasons.push(...(Array.isArray(review.notes) ? review.notes : [])
+        .filter(note => typeof note?.text === "string" && !/^Moved to |already rates|— kept/.test(note.text))
+        .map(note => note.text));
+      return reasons;
+    }
     function parlayReviewOutcome(review) {
       if (review.changed) return `${countText(review.changed, "target")} updated`;
       if (review.unread && review.unread === review.reviewed) return "these games couldn't be read right now, so the targets are unchanged";
+      if (review.unread) return `${countText(review.unread, "pick")} couldn't be estimated; other targets are unchanged`;
       return "every target held up";
     }
     // Moves the "Checking …" line along while any review runs. Renders rebuild the boxes, so this only swaps text.
@@ -9416,7 +9564,7 @@
         }
         if (sameBook && ["updated", "kept"].includes(status) && target === tracker.target && price > 1) tracker.odds = { book, target, price };
         if (status === "out") summary.out += 1;
-        if (status === "unavailable" || status === "final") summary.unread += 1;
+        if (status === "unavailable" || status === "final" || status === "kept" && !Number.isFinite(result.estimate)) summary.unread += 1;
         summary.reviewed += 1;
         const chance = value => (Number.isFinite(Number(value)) && value !== null ? Math.min(1, Math.max(0, Number(value))) : null);
         tracker.review = {
@@ -9428,6 +9576,13 @@
             .map(note => ({ tone: ["good", "warn"].includes(note?.tone) ? note.tone : "neutral", text: String(note?.text || "").slice(0, 200) }))
             .filter(note => note.text)
         };
+        if (Number.isFinite(result.current)) tracker.review.current = result.current;
+        if (Number.isFinite(result.projected)) tracker.review.projected = result.projected;
+        if (["live-blend", "live-model", "live-market", "pregame-market"].includes(result.basis?.source) &&
+            Number.isSafeInteger(result.basis.books) && result.basis.books >= 0 &&
+            (!["live-blend", "live-market", "pregame-market"].includes(result.basis.source) || result.basis.books > 0)) {
+          tracker.review.basis = { source: result.basis.source, books: result.basis.books };
+        }
       });
       return summary;
     }
@@ -9511,6 +9666,17 @@
         const { status, from, estimate, fromEstimate, notes = [] } = tracker.review;
         const competition = currentParlayCompetition(parlay, tracker);
         const short = trackerStats[tracker.stat]?.short || tracker.stat;
+        const current = tracker.review.to === tracker.target && tracker.review.competitionRun === review.competitionRun && parlayReviewIsCurrent(parlay);
+        if (!current) {
+          const item = element("li", "is-missing");
+          const row = element("div", "tracker-review-row");
+          row.append(element("span", "", `${tracker.name} ${pickGoal(tracker)} ${short}: review is out of date or no longer matches this pick. Review again.`));
+          const reasons = element("ul", "tracker-review-why");
+          reasons.append(element("li", "is-neutral", "Workload competition — unavailable: Competition information is unavailable."));
+          item.append(row, reasons);
+          list.append(item);
+          continue;
+        }
         const moved = tracker.review.to === tracker.target && from !== tracker.target;
         const item = element("li", status === "out" || status === "lost" ? "is-missing" : moved ? "is-moved" : "");
         let text = `${tracker.name} ${pickGoal(tracker)} ${short}`;
@@ -9538,11 +9704,14 @@
           row.append(drop);
         }
         item.append(row);
-        const why = notes.filter(note => !/^Moved to |already rates|— kept/.test(note.text)).slice(0, 4);
         const reasons = element("ul", "tracker-review-why");
-        for (const note of why) reasons.append(element("li", `is-${note.tone}`, note.text));
+        for (const reason of parlayReviewReasons(tracker)) {
+          const note = notes.find(item => item.text === reason);
+          reasons.append(element("li", `is-${note?.tone || "neutral"}`, reason));
+        }
         const label = competition.status === "risk" ? "⚠ Workload competition" :
-          competition.status === "clear" ? "Workload competition — clear" : "Workload competition — unavailable";
+          competition.status === "clear" ? "Workload competition — clear" :
+          competition.status === "limited" ? "Workload competition — partial" : "Workload competition — unavailable";
         reasons.append(element("li", competition.status === "risk" ? "is-warn" : "is-neutral", `${label}: ${competition.text}`));
         item.append(reasons);
         list.append(item);
@@ -10093,6 +10262,7 @@
         return;
       }
       celebrationOpen = true;
+      window.wiselyCharacter?.celebrate("parlay");
       showParlayCelebration(celebrationQueue.shift());
     }
     function showParlayCelebration({ parlay, legs }) {
@@ -10705,6 +10875,8 @@
       const short = trackerStats[tracker.stat].short;
       const note = (title, text, watch = "") => ({ title, text, watch });
       if (snapshot.error) return note("Feed interrupted", `${snapshot.error} Last reported values may be out of date.`, "Wait for a successful refresh before interpreting this pick.");
+      if (tennisSupport.isTennis(tracker.sport)) return note("Tennis match", snapshot.periodLabel || "Waiting for match status.",
+        "The tracker waits for a verified final. Check sportsbook rules for interrupted matches.");
       if (!snapshot.state) return note("Awaiting a box score", `${tracker.name}'s ${short} feed has not arrived. A displayed zero is not confirmed production.`);
       if (snapshot.state === "pre") return note("Before the start", `${tracker.name}: ${pickGoal(tracker)} ${short}. There is no live performance to assess yet.`, "Check the confirmed lineup and the sportsbook's participation rules.");
       if (snapshot.found === false) return note(snapshot.state === "post" ? "Participation unconfirmed" : "Not in the box score", `No participation is reported for ${tracker.name}.`, "Do not treat missing stats as an Under win; check the official result and sportsbook rules.");
@@ -10787,6 +10959,10 @@
     // Always-on performance read: the tracked number, the time left and the available context.
     function performanceVerdict(tracker, snapshot, assessment) {
       const short = trackerStats[tracker.stat].short;
+      if (tennisSupport.isTennis(tracker.sport)) return {
+        tone: assessment.level === "hit" ? "hype" : assessment.level === "far" ? "bad" : "idle",
+        title: snapshot.tennisReview ? "Check sportsbook" : "Match update", text: assessment.text
+      };
       if (isSoccer(tracker.sport)) return { tone: assessment.level === "hit" ? "hype" : assessment.level === "far" ? "bad" : "idle",
         title: snapshot.error ? "Data unavailable" : "Match update", text: assessment.text };
       if (isUnderPick(tracker)) {
@@ -10820,6 +10996,12 @@
     }
 
     function pickMessage(tracker, snapshot, points) {
+      if (tennisSupport.isTennis(tracker.sport)) {
+        const outcome = pickOutcome(tracker, snapshot);
+        return { tone: outcome === "won" ? "hype" : outcome === "lost" ? "bad" : "idle",
+          short: outcome === "live" ? "Awaiting final" : outcome,
+          text: snapshot.error || `${snapshot.periodLabel || "Match status unavailable"}. Tennis results are assessed only after a verified final; sportsbook rules apply. Automated review does not change tennis targets.` };
+      }
       if (tracker.stat === "TD") {
         const outcome = pickOutcome(tracker, snapshot);
         return { tone: outcome === "won" ? "hype" : outcome === "lost" ? "bad" : "idle",
@@ -11267,6 +11449,7 @@
     // Risk note shown after Start tracking: chance the pick cashes for the chosen stat — an Over reaching the target,
     // or an Under staying below its line.
     async function trackRiskNote(playerGroup, sport, eventId, stat, target, currentMarket, snapshot, side = "over") {
+      if (tennisSupport.isTennis(sport)) return "";
       if (stat === "TD") return "Anytime Touchdown counts touchdowns scored by the player, not passing touchdowns or two-point conversions. Odds are not a guarantee; check your sportsbook's participation rules.";
       const under = side === "under";
       const first = playerGroup.player.split(" ")[0];
@@ -11463,6 +11646,15 @@
       meaning.setAttribute("aria-live", "polite");
       let side = "over";
       const syncMeaning = () => {
+        if (statSelect.value === "TWIN") {
+          side = "over";
+          sideSelect.value = "over";
+          sideSelect.disabled = true;
+          targetInput.value = "1";
+          targetInput.disabled = true;
+          meaning.textContent = "Match winner · verify sportsbook rules for interruptions";
+          return;
+        }
         if (statSelect.value === "TD") {
           side = "over";
           sideSelect.value = "over";
@@ -12017,6 +12209,11 @@
     }
 
     function assessTracker(tracker, snapshot) {
+      if (tennisSupport.isTennis(tracker.sport)) {
+        const outcome = pickOutcome(tracker, snapshot);
+        return { level: outcome === "won" ? "hit" : outcome === "lost" ? "far" : "pending",
+          text: snapshot.error || pickMessage(tracker, snapshot).text };
+      }
       if (tracker.stat === "TD") {
         const outcome = pickOutcome(tracker, snapshot);
         return { level: outcome === "won" ? "hit" : outcome === "lost" ? "far" : "pending",
@@ -12086,6 +12283,12 @@
 
     // End-of-game recap: what happened, why the pick missed, and what to do next time.
     function gameRecap(tracker, snapshot) {
+      if (tennisSupport.isTennis(tracker.sport)) {
+        const outcome = pickOutcome(tracker, snapshot);
+        return { tone: outcome === "won" ? "hype" : outcome === "lost" ? "bad" : "idle",
+          title: outcome === "won" ? "Match pick hit" : outcome === "lost" ? "Match pick missed" : "Check sportsbook",
+          happened: pickMessage(tracker, snapshot).text, why: [], advice: ["Confirm settlement with your sportsbook."] };
+      }
       if (tracker.stat === "TD") {
         const outcome = pickOutcome(tracker, snapshot);
         return { tone: outcome === "won" ? "hype" : outcome === "lost" ? "bad" : "idle",
@@ -12233,8 +12436,14 @@
     }
 
     function updateTracker(tracker, game, error, { silent = false, previous = trackerSnapshots.get(tracker.key) } = {}) {
+      const tennis = tennisSupport.isTennis(tracker.sport);
       if (!game) {
-        trackerSnapshots.set(tracker.key, { ...(previous || { current: 0, stats: {} }), error });
+        trackerSnapshots.set(tracker.key, { ...(previous || { current: 0, stats: {} }), error, ...(tennis ? { tennisReview: true } : {}) });
+        return;
+      }
+      if (tennis && (!game.tennis || game.tennis.review || (game.state === "post" && !game.tennis.complete) || (tracker.stat === "TGAMES" && !game.tennis.scoresKnown))) {
+        trackerSnapshots.set(tracker.key, { ...(previous || { current: 0, stats: {} }), state: game.state, tennisReview: true,
+          error: game.tennis?.review ? "Match result uncertain or interrupted; check your sportsbook." : "Match game scores are unavailable." });
         return;
       }
       const wanted = normalizeTeamName(tracker.name);
@@ -12245,6 +12454,15 @@
       }
       const stats = {};
       for (const stat of athlete?.stats || []) stats[stat.label] = stat.value;
+      if (tennis && tracker.stat === "TWIN") {
+        const team = game.teams.find(item => tennisSupport.nameKey(item.name) === tennisSupport.nameKey(tracker.name));
+        if (!team) {
+          trackerSnapshots.set(tracker.key, { ...(previous || { current: 0, stats: {} }), tennisReview: true,
+            error: "Player could not be matched to the tennis result." });
+          return;
+        }
+        stats.TWIN = team.winner ? "1" : "0";
+      }
       const hockey = tracker.sport === "icehockey_nhl";
       const soccer = isSoccer(tracker.sport);
       const baseball = tracker.sport === "baseball_mlb";
@@ -12290,7 +12508,7 @@
         for (const team of game.teams || []) scores[team.homeAway] = Number.parseInt(team.score, 10) || 0;
         const teamSide = normalizeTeamName(tracker.name) === normalizeTeamName(tracker.away) ? "away" : "home";
         stats[tracker.stat] = String(scoreScope === "game" ? (scores.home || 0) + (scores.away || 0) : scores[teamSide] || 0);
-        if (!baseball) {
+        if (!baseball && !tennis) {
           const regulation = soccer ? 90 : hockey || football ? 60 : tracker.sport === "basketball_wnba" ? 40 : 48;
           stats.MIN = String(Math.max(0, regulation - (gameMinutesRemaining(game) ?? regulation)));
         }
@@ -12321,7 +12539,7 @@
         fouls: hockey || baseball || football || soccer ? 0 : Number.parseInt(stats.PF, 10) || 0,
         onCourt: athlete ? (soccer ? Boolean(athlete.onCourt) : hockey || baseball || football || Boolean(athlete.onCourt)) : true,
         inning: Number(game.period) || 0,
-        found: Boolean(scoreScope) || (Boolean(athlete) && (!soccer || athlete.appeared === true)),
+        found: tennis || Boolean(scoreScope) || (Boolean(athlete) && (!soccer || athlete.appeared === true)),
         replacements,
         minutes: Number.parseFloat(stats.MIN) || 0,
         remaining: baseball ? baseballInningsLeft(game) : gameMinutesRemaining(game),
@@ -12374,14 +12592,19 @@
       }
       // After the goal is reached (an Over cashed or an Under busted), stop the score animation for this player.
       const goalAlreadyReached = Boolean(previous) && previous.current >= tracker.target;
-      const popped = updatesEnabled && Boolean(previous) && !previous.error && !goalAlreadyReached && current > previous.current;
+      const popped = !tennis && updatesEnabled && Boolean(previous) && !previous.error && !goalAlreadyReached && current > previous.current;
       if (popped) {
         snapshot.pendingDelta += current - previous.current;
         showScorePop(tracker.name, current - previous.current, tracker.stat, pickMessage(tracker, snapshot), tracker, current);
       }
       const label = trackerStats[tracker.stat].label.toLowerCase();
       const outcome = pickOutcome(tracker, snapshot);
-      if (updatesEnabled && current >= tracker.target && !snapshot.hitNotified && previous) {
+      if (!tracker.demo && previous && (!previous.error || previous.found === true) && outcome === "won" && pickOutcome(tracker, previous) !== "won" &&
+          (under ? !previous.wonNotified : !previous.hitNotified) &&
+          firstAnnouncement(JSON.stringify(["character", pickIdentity(tracker), tracker.target]))) {
+        window.wiselyCharacter?.celebrate("pick");
+      }
+      if (updatesEnabled && (!tennis || outcome !== "live") && current >= tracker.target && !snapshot.hitNotified && previous) {
         if (under) {
           pushNotification("score", `${tracker.name} went over ${pickLine(tracker.target)} ${label} — Under lost. ❌`);
         } else {
@@ -12390,7 +12613,7 @@
           pushNotification("score", `${tracker.name} reached ${tracker.target} ${label}! 🎉`);
         }
       }
-      snapshot.hitNotified = snapshot.hitNotified || current >= tracker.target;
+      snapshot.hitNotified = snapshot.hitNotified || ((!tennis || outcome !== "live") && current >= tracker.target);
       if (updatesEnabled && under && outcome === "won" && !snapshot.wonNotified && previous) {
         // A score pop that just cashed the pick already played the register.
         if (!popped && firstAnnouncement(`cash|${pickIdentity(tracker)}|${tracker.target}`)) playCashSound();
@@ -12399,7 +12622,7 @@
       snapshot.wonNotified = snapshot.wonNotified || (under && outcome === "won");
       // Record the outcome once: a win when the goal is hit, a loss when the game ends short.
       // An Under is the other way round, and a void Under (he didn't play) is settled without a record.
-      if (previous && !snapshot.recorded) {
+      if (previous && !snapshot.recorded && (!tennis || outcome !== "live")) {
         if (under) {
           if (outcome === "won" || outcome === "lost") recordHistory(tracker, current, outcome === "won" ? "win" : "loss");
           if (outcome !== "live") snapshot.recorded = true;
@@ -12620,7 +12843,20 @@
         remove.type = "button";
         remove.setAttribute("aria-label", `Stop tracking ${tracker.name} ${trackerStats[tracker.stat].label}${under ? ` Under ${line}` : ""}`);
         remove.addEventListener("click", () => removeTracker(tracker.key));
-        top.append(title, remove);
+        const identity = element("span", "tracker-identity");
+        identity.append(createPickVisual({
+          name: tracker.name, sport: tracker.sport, home: tracker.home, away: tracker.away, date: tracker.date,
+          kind: scoreTrackerStats[tracker.stat] || "player", demo: tracker.demo,
+          onJersey: number => {
+            title.setAttribute("aria-label", `${tracker.name}, jersey number ${number}, ${trackerStats[tracker.stat].short}`);
+          },
+          onPhotoJersey: number => {
+            const badge = element("span", "tracker-jersey-badge", `#${number}`);
+            badge.setAttribute("aria-hidden", "true");
+            identity.append(badge);
+          }
+        }));
+        top.append(identity, title, remove);
 
         const score = element("div", "tracker-score");
         score.append(element("span", "tracker-score-label", "Recorded"), element("span", "tracker-current", String(snapshot.current)));
@@ -13354,6 +13590,15 @@
       if (!sport) return;
 
       const requestId = ++oddsRequestId;
+      if (sport === "tennis_unavailable") {
+        clearOddsView();
+        updatePlayerPropsControls([]);
+        statusElement.className = "muted";
+        statusElement.textContent = "No tennis tournaments are currently available from the odds provider.";
+        matchesElement.append(element("div", "empty-state", "Check back later and reload the page for available ATP and WTA tournaments."));
+        refreshButton.disabled = false;
+        return;
+      }
       refreshButton.disabled = true;
       statusElement.className = "muted";
       statusElement.textContent = "Loading games…";
@@ -13570,22 +13815,33 @@
       statusElement.textContent = "Loading sports…";
       try {
         const sports = await getJson("/api/sports");
+        for (const sport of sports) {
+          if (!sport.active || !tennisSupport.isTennis(sport.key)) continue;
+          if (!supportedSports.includes(sport.key)) supportedSports.push(sport.key);
+          playerPropSports[sport.key] = { title: sport.title, markets: [["match_winner", "Match winner"], ["totals", "Match total games (O/U)"]] };
+          trackerStatsBySport[sport.key] = ["TWIN"];
+          marketToTrackerStatBySport[sport.key] = { match_winner: "TWIN", totals: "TGAMES" };
+        }
+        if (sports.some(sport => sport.active && tennisSupport.isTennis(sport.key)) && bestParlaySports().includes("tennis")) void loadBestParlay();
         const available = supportedSports
           .map(key => sports.find(sport => sport.key === key && sport.active))
           .filter(Boolean);
+        if (!available.length) throw new Error("No active sports are available from the provider.");
+        if (!available.some(sport => tennisSupport.isTennis(sport.key))) {
+          available.push({ key: "tennis_unavailable", title: "Tennis" });
+          playerPropSports.tennis_unavailable = { title: "Tennis", markets: [],
+            unavailable: "No tennis tournaments are currently available from the odds provider. Check back later." };
+        }
         sportSelect.replaceChildren();
 
         for (const sport of available) {
           const option = document.createElement("option");
           option.value = sport.key;
-          option.textContent = sport.title;
+          option.textContent = tennisSupport.isTennis(sport.key) ? `Tennis · ${sport.title}` : sport.title;
           sportSelect.append(option);
         }
-        renderSportNavigation(available);
-
-        if (!available.length) {
-          throw new Error("No active sports are available from the provider.");
-        }
+        renderSportNavigation(available.map(sport => tennisSupport.isTennis(sport.key)
+          ? { ...sport, title: `Tennis · ${sport.title}` } : sport));
 
         sportSelect.disabled = false;
         refreshButton.disabled = false;
@@ -14415,8 +14671,8 @@
 (() => {
   const status = document.getElementById("expert-status"), list = document.getElementById("expert-cards");
   const view = document.getElementById("expert-view");
-  if (parlayAlerts.suggestionsPaused) {
-    status.textContent = parlayAlerts.pauseMessage;
+  if (parlayAlerts.expertSuggestionsPaused) {
+    status.textContent = parlayAlerts.expertPauseMessage;
     list.replaceChildren();
     view.hidden = true;
     document.querySelector('label[for="expert-view"]').hidden = true;
@@ -14489,21 +14745,60 @@
   const face = document.getElementById("peek-face");
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   if (!face || document.documentElement.classList.contains("embed")) return;
-  let timer;
-  function schedule() {
+  const reactionDelayMs = 3000;
+  let timer, current = null, phase = "idle";
+  const pending = [];
+  function stop() {
     clearTimeout(timer);
-    face.classList.remove("is-visible");
-    if (document.hidden || motion.matches) return;
-    timer = setTimeout(() => {
-      face.classList.add("is-visible");
-      timer = setTimeout(schedule, 4000);
-    }, 10000 + Math.random() * 15000);
+    current = null;
+    phase = "idle";
+    face.classList.remove("is-entering", "is-counting", "is-bowing", "is-leaving");
   }
-  document.addEventListener("visibilitychange", schedule);
-  motion.addEventListener("change", schedule);
-  schedule();
+  function show(kind) {
+    phase = "entering";
+    face.classList.add("is-entering");
+    timer = setTimeout(() => {
+      face.classList.remove("is-entering");
+      phase = kind === "parlay" ? "bowing" : "counting";
+      face.classList.add(kind === "parlay" ? "is-bowing" : "is-counting");
+      timer = setTimeout(() => {
+        face.classList.remove("is-counting", "is-bowing");
+        face.classList.add("is-leaving");
+        phase = "leaving";
+        timer = setTimeout(() => { stop(); schedule(); }, 2000);
+      }, 4000);
+    }, 2000);
+  }
+  function schedule() {
+    if (phase !== "idle") return;
+    clearTimeout(timer);
+    if (document.hidden || motion.matches || !pending.length) return;
+    current = pending.shift();
+    const delay = Math.max(0, current.readyAt - Date.now());
+    if (!delay) show(current.kind);
+    else {
+      phase = "waiting";
+      timer = setTimeout(() => show(current.kind), delay);
+    }
+  }
+  function suspend() {
+    if (current && phase !== "leaving") pending.unshift(current);
+    stop();
+    if (motion.matches) pending.length = 0;
+    schedule();
+  }
+  window.wiselyCharacter = {
+    celebrate(kind) {
+      if (motion.matches || (kind !== "pick" && kind !== "parlay")) return;
+      const reaction = { kind, readyAt: Date.now() + reactionDelayMs };
+      if (kind === "parlay") pending.unshift(reaction);
+      else pending.push(reaction);
+      schedule();
+    }
+  };
+  document.addEventListener("visibilitychange", suspend);
+  motion.addEventListener("change", suspend);
 })();
 </script>
-<script src="/parlay-screenshots.js"></script>
 </body>
 </html>

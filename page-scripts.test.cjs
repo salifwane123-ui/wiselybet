@@ -24,23 +24,22 @@ test("the checker finds the site's pages and scripts", () => {
   assert.ok(inlineScripts(readFileSync(join(__dirname, "index.html"), "utf8")).length >= 5, "index.html's inline scripts were not found");
 });
 
-test("the decorative face appears briefly and pauses for hidden pages or reduced motion", () => {
+test("the decorative character appears only for wins and pauses for hidden pages or reduced motion", () => {
   const html = readFileSync(join(__dirname, "index.html"), "utf8");
   const script = /<script id="peek-face-script">([\s\S]*?)<\/script>/.exec(html);
   assert.ok(script);
   const classes = new Set(), timers = new Map(), listeners = {};
-  let nextTimer = 0;
+  let nextTimer = 0, now = 0;
   const motion = { matches: false, addEventListener: (event, fn) => { listeners.motion = fn; } };
   const document = {
     hidden: false,
     documentElement: { classList: { contains: () => false } },
-    getElementById: () => ({ classList: { add: name => classes.add(name), remove: name => classes.delete(name) } }),
+    getElementById: () => ({ classList: { add: name => classes.add(name), remove: (...names) => names.forEach(name => classes.delete(name)) } }),
     addEventListener: (event, fn) => { listeners[event] = fn; }
   };
-  const math = Object.create(Math);
-  math.random = () => 0.5;
+  const window = { matchMedia: () => motion };
   runInNewContext(script[1], {
-    document, window: { matchMedia: () => motion }, Math: math,
+    document, window, Date: { now: () => now },
     setTimeout: (fn, delay) => { const id = ++nextTimer; timers.set(id, { fn, delay }); return id; },
     clearTimeout: id => timers.delete(id)
   });
@@ -49,25 +48,77 @@ test("the decorative face appears briefly and pauses for hidden pages or reduced
     const [id, timer] = timers.entries().next().value;
     assert.equal(timer.delay, expected);
     timers.delete(id);
+    now += expected;
     timer.fn();
   };
-  runTimer(17500);
-  assert.ok(classes.has("is-visible"));
-  runTimer(4000);
-  assert.equal(classes.has("is-visible"), false);
+  assert.equal(timers.size, 0, "no random appearance is scheduled");
+  assert.equal(classes.size, 0);
   document.hidden = true;
   listeners.visibilitychange();
   assert.equal(timers.size, 0);
   document.hidden = false;
   listeners.visibilitychange();
-  runTimer(17500);
+  assert.equal(timers.size, 0, "becoming visible does not schedule random appearances");
   motion.matches = true;
   listeners.motion();
-  assert.equal(classes.has("is-visible"), false);
+  assert.equal(classes.size, 0);
   assert.equal(timers.size, 0);
   motion.matches = false;
   listeners.motion();
-  assert.equal(timers.size, 1);
+  assert.equal(timers.size, 0);
+  window.wiselyCharacter.celebrate("pick");
+  assert.equal(classes.size, 0, "a pick does not appear immediately");
+  window.wiselyCharacter.celebrate("pick");
+  window.wiselyCharacter.celebrate("parlay");
+  runTimer(3000);
+  assert.deepEqual([...classes], ["is-entering"], "the pick appears after the delay");
+  runTimer(2000);
+  assert.deepEqual([...classes], ["is-counting"]);
+  runTimer(4000);
+  runTimer(2000);
+  assert.deepEqual([...classes], ["is-entering"]);
+  runTimer(2000);
+  assert.deepEqual([...classes], ["is-bowing"], "a completed parlay takes priority over queued picks");
+  runTimer(4000);
+  runTimer(2000);
+  runTimer(2000);
+  assert.deepEqual([...classes], ["is-counting"], "the second pick is not dropped");
+  document.hidden = true;
+  listeners.visibilitychange();
+  assert.equal(classes.size, 0);
+  assert.equal(timers.size, 0);
+  document.hidden = false;
+  listeners.visibilitychange();
+  assert.deepEqual([...classes], ["is-entering"], "a hidden-page interruption resumes the pending hit");
+  motion.matches = true;
+  listeners.motion();
+  assert.equal(classes.size, 0);
+  assert.equal(timers.size, 0);
+  window.wiselyCharacter.celebrate("parlay");
+  motion.matches = false;
+  listeners.motion();
+  assert.equal(timers.size, 0, "reduced motion discards celebrations rather than replaying them later");
+  window.wiselyCharacter.celebrate("pick");
+  now += 1000;
+  document.hidden = true;
+  listeners.visibilitychange();
+  assert.equal(timers.size, 0, "hiding during the delay cancels the timer");
+  document.hidden = false;
+  listeners.visibilitychange();
+  assert.equal(classes.size, 0);
+  runTimer(2000);
+  assert.deepEqual([...classes], ["is-entering"], "a delayed reaction resumes with its remaining delay");
+  runTimer(2000);
+  runTimer(4000);
+  assert.deepEqual([...classes], ["is-leaving"]);
+  runTimer(2000);
+  assert.equal(classes.size, 0);
+  assert.equal(timers.size, 0, "a completed appearance does not schedule another");
+  window.wiselyCharacter.celebrate("parlay");
+  assert.equal(classes.size, 0, "a parlay does not appear immediately");
+  runTimer(3000);
+  runTimer(2000);
+  assert.deepEqual([...classes], ["is-bowing"], "a parlay bows after the delay");
 });
 
 test("background bird flies occasionally and stops for reduced motion or hidden pages", () => {

@@ -1,6 +1,7 @@
 import webpush from "web-push";
 import { breakDataKey, breakUntil, getSubscription, getUserData, listPushUsers, parlayAlertDataKey, parlayAlertTicketsKey, pushDataKey, updateUserData } from "./auth.mjs";
 import soccerSupport from "./soccer.js";
+import tennisSupport from "./tennis.js";
 import footballSupport from "./football.js";
 import parlayAlerts from "./parlay-alerts.js";
 
@@ -174,6 +175,27 @@ function injuryText(name, injury) {
 // Picks saved before Unders existed have no side and are Overs.
 export function trackerAlerts(tracker, previous, game, allowed = () => true) {
   const messages = [];
+  if (tennisSupport.isTennis(tracker.sport)) {
+    const pending = previous || { current: 0, done: false, outcome: "live" };
+    if (!game.tennis?.complete || game.tennis.review) return { next: pending, messages };
+    let current;
+    if (tracker.stat === "TWIN") {
+      const player = (game.teams || []).find(team => tennisSupport.nameKey(team.name) === tennisSupport.nameKey(tracker.name));
+      if (!player) return { next: pending, messages };
+      current = player.winner ? 1 : 0;
+    } else if (tracker.stat === "TGAMES" && game.tennis.scoresKnown) {
+      current = game.teams.reduce((sum, team) => sum + team.score, 0);
+    } else return { next: pending, messages };
+    const won = tracker.side === "under" ? current < Number(tracker.target) : current >= Number(tracker.target);
+    const next = { current, done: true, outcome: won ? "won" : "lost" };
+    if (previous && !previous.done && allowed("score")) {
+      messages.push({ title: won ? "✅ Final — pick hit" : "❌ Final — pick missed",
+        body: tracker.stat === "TWIN" ? `${tracker.name}: ${won ? "match won" : "match lost"}.`
+          : `Match finished with ${current} games. Check your sportsbook for settlement.`,
+        tag: `final-${tracker.key}` });
+    }
+    return { next, messages };
+  }
   const soccer = soccerSupport.isSoccer(tracker.sport);
   const scoreScope = scoreTrackerStats[tracker.stat];
   const athlete = scoreScope ? null : findAthlete(game, tracker.name);

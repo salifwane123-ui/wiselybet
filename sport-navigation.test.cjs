@@ -43,7 +43,7 @@ function setup({ hover = true, phone = false, selected = "basketball_nba", leagu
   };
   const nav = new Node("nav");
   const select = { value: selected, changes: 0, dispatchEvent() { this.changes++; context.updateSportNavigation(); } };
-  const context = { document, window, soccerSupport, isSoccer: soccerSupport.isSoccer, sportNavigationElement: nav,
+  const context = { document, window, soccerSupport, tennisSupport: require("./tennis.js"), isSoccer: soccerSupport.isSoccer, sportNavigationElement: nav,
     sportSelect: select, Event: class {}, element: (...args) => new Node(...args) };
   runInNewContext(source, context);
   const sports = [{ key: "basketball_nba", title: "NBA" }, ...(leagues ? Object.entries(soccerSupport.leagues).map(([key, league]) => ({ key, title: league.title })) : [])];
@@ -160,6 +160,52 @@ test("sport button colors override generic hover styles and retain readable cont
     const channels = hex.match(/[\da-f]{2}/gi).map(value => {
       const channel = Number.parseInt(value, 16) / 255;
       return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+    });
+
+    test("tennis stays visible when no tournament is offered and names active tournaments clearly", async () => {
+      const start = html.indexOf("async function initialize()");
+      const end = html.indexOf('    sportSelect.addEventListener("change", () => {', start);
+      assert.ok(start >= 0 && end > start);
+      async function initializeWith(sports) {
+        const options = [], navigation = [];
+        const c = {
+          window: { wiselyUser: true }, statusElement: {}, getJson: async () => sports,
+          tennisSupport: require("./tennis.js"), supportedSports: ["basketball_nba"],
+          playerPropSports: {}, trackerStatsBySport: {}, marketToTrackerStatBySport: {},
+          sportSelect: { replaceChildren() { options.length = 0; }, append(option) { options.push(option); } },
+          document: { createElement: () => ({}) }, renderSportNavigation: items => navigation.push(...items),
+          refreshButton: {}, loadGames: async () => {}, bestParlaySports: () => [], loadBestParlay: async () => {},
+          showBanner: error => { throw new Error(error); }
+        };
+        runInNewContext(html.slice(start, end), c);
+        await c.initialize();
+        return { options, navigation, config: c.playerPropSports };
+      }
+      const base = [{ key: "basketball_nba", title: "NBA", active: true }];
+      const empty = await initializeWith(base);
+      assert.ok(empty.options.some(option => option.value === "tennis_unavailable" && option.textContent === "Tennis"));
+      assert.match(empty.config.tennis_unavailable.unavailable, /no tennis tournaments/i);
+      const active = await initializeWith([...base, { key: "tennis_atp_open", title: "ATP Open", active: true }]);
+      assert.ok(active.options.some(option => option.value === "tennis_atp_open" && option.textContent === "Tennis · ATP Open"));
+      assert.ok(active.navigation.some(sport => sport.title === "Tennis · ATP Open"));
+      assert.ok(!active.options.some(option => option.value === "tennis_unavailable"));
+    });
+
+    test("unavailable tennis displays an explanation without requesting a nonexistent sport", async () => {
+      const start = html.indexOf("    async function loadGames()");
+      const end = html.indexOf("    // Guests browse fixtures", start);
+      const notices = [], c = {
+        sportSelect: { value: "tennis_unavailable" }, oddsRequestId: 0,
+        clearOddsView() {}, updatePlayerPropsControls() {}, statusElement: {},
+        matchesElement: { append: item => notices.push(item) },
+        element: (tag, cls, text) => ({ text }), refreshButton: { disabled: true },
+        getJson: () => { throw new Error("Unexpected provider request"); }
+      };
+      runInNewContext(html.slice(start, end), c);
+      await c.loadGames();
+      assert.match(c.statusElement.textContent, /no tennis tournaments/i);
+      assert.match(notices[0].text, /reload/i);
+      assert.equal(c.refreshButton.disabled, false);
     });
     return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
   };

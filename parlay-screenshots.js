@@ -1,329 +1,263 @@
-class ParlayScreenshotManager {
+/**
+ * Parlay screenshot submission feature
+ * Allows users to submit parlay screenshots for expert review
+ */
+
+const SCREENSHOTS_STORAGE_KEY = 'parlay_screenshots_v1';
+
+class ParlayScreenshotUI {
   constructor() {
-    this.screenshots = this.loadScreenshots();
-    this.pendingReview = this.loadPendingReview();
+    this.submissions = this.loadSubmissions();
   }
 
-  loadScreenshots() {
+  loadSubmissions() {
     try {
-      const data = localStorage.getItem('parlay_screenshots');
-      return data ? JSON.parse(data) : [];
-    } catch (e) {
-      console.error('Failed to load parlay screenshots:', e);
+      const stored = localStorage.getItem(SCREENSHOTS_STORAGE_KEY);
+      return stored ? JSON.parse(stored) : [];
+    } catch (err) {
+      console.warn('Failed to load submissions:', err);
       return [];
     }
   }
 
-  saveScratch(screenshot) {
-    this.pendingReview = screenshot;
-    localStorage.setItem('parlay_screenshot_pending', JSON.stringify(screenshot));
-  }
-
-  loadPendingReview() {
+  saveSubmissions() {
     try {
-      const data = localStorage.getItem('parlay_screenshot_pending');
-      return data ? JSON.parse(data) : null;
-    } catch (e) {
-      console.error('Failed to load pending review:', e);
-      return null;
+      localStorage.setItem(SCREENSHOTS_STORAGE_KEY, JSON.stringify(this.submissions));
+    } catch (err) {
+      console.warn('Failed to save submissions:', err);
     }
   }
 
-  submitScreenshot(screenshotData) {
-    const screenshot = {
-      id: Date.now(),
-      timestamp: new Date().toISOString(),
-      data: screenshotData,
-      status: 'pending_review'
+  generateId() {
+    return `parlay_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  }
+
+  addSubmission(imageData, parlayData) {
+    const submission = {
+      id: this.generateId(),
+      timestamp: Date.now(),
+      imageData,
+      parlayData,
+      status: 'pending'
     };
-    this.screenshots.push(screenshot);
-    localStorage.setItem('parlay_screenshots', JSON.stringify(this.screenshots));
-    this.pendingReview = null;
-    localStorage.removeItem('parlay_screenshot_pending');
-    return screenshot;
+    this.submissions.push(submission);
+    this.saveSubmissions();
+    return submission.id;
   }
 
-  getScreenshots() {
-    return this.screenshots;
-  }
-
-  getPendingReview() {
-    return this.pendingReview;
-  }
-}
-
-class ParlayScreenshotUI {
-  constructor(manager) {
-    this.manager = manager;
-    this.modalOpen = false;
-    this.init();
-  }
-
-  init() {
-    // Initialize button after a short delay to ensure DOM is ready
-    setTimeout(() => this.createButton(), 500);
+  initialize() {
+    try {
+      this.createButton();
+      this.createModal();
+      this.attachEventListeners();
+    } catch (err) {
+      console.error('Failed to initialize parlay screenshot feature:', err);
+    }
   }
 
   createButton() {
-    // Find the sidebar-links nav container
-    const navContainer = document.querySelector('nav.sidebar-links');
-    if (!navContainer) {
-      console.warn('Sidebar navigation container not found, retrying...');
-      setTimeout(() => this.createButton(), 500);
+    const sidebarNav = document.querySelector('nav[aria-label="Dashboard sections"]');
+    if (!sidebarNav) {
+      console.warn('Sidebar navigation not found');
       return;
     }
 
-    // Check if button already exists
-    if (document.getElementById('submit-parlay-screenshot-btn')) {
-      return;
-    }
+    const link = document.createElement('a');
+    link.id = 'submit-parlay-screenshot-link';
+    link.href = '#';
+    link.className = 'sidebar-link';
+    link.setAttribute('aria-label', 'Submit parlay screenshot for expert review');
+    link.innerHTML = '<span aria-hidden="true">📸</span><span class="link-name">Submit Parlay</span>';
 
-    const button = document.createElement('button');
-    button.id = 'submit-parlay-screenshot-btn';
-    button.className = 'sidebar-link';
-    button.innerHTML = '<span aria-hidden="true">📸</span><span class="link-name">Submit Parlay</span>';
-    button.setAttribute('title', 'Submit a parlay screenshot for expert review');
-
-    button.addEventListener('click', (e) => {
+    link.addEventListener('click', (e) => {
       e.preventDefault();
       this.showModal();
     });
 
-    // Insert as the last nav button
-    navContainer.appendChild(button);
+    // Insert after Followed link
+    const followedLink = sidebarNav.querySelector('[href="#followed"]');
+    if (followedLink && followedLink.nextSibling) {
+      sidebarNav.insertBefore(link, followedLink.nextSibling);
+    } else {
+      sidebarNav.appendChild(link);
+    }
   }
 
-  showModal() {
-    if (this.modalOpen) return;
-    this.modalOpen = true;
-
+  createModal() {
     const modal = document.createElement('div');
     modal.id = 'parlay-screenshot-modal';
-    modal.className = 'screenshot-modal';
+    modal.className = 'parlay-screenshot-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-labelledby', 'screenshot-modal-title');
 
-    const content = document.createElement('div');
-    content.className = 'screenshot-modal-content';
+    modal.innerHTML = `
+      <div class="parlay-screenshot-overlay"></div>
+      <div class="parlay-screenshot-content">
+        <div class="parlay-screenshot-header">
+          <h2 id="screenshot-modal-title">Submit Parlay Screenshot</h2>
+          <button class="parlay-screenshot-close" aria-label="Close modal">✕</button>
+        </div>
+        
+        <div class="parlay-screenshot-body">
+          <div class="parlay-screenshot-upload">
+            <input type="file" id="parlay-file-input" accept="image/*" hidden>
+            <div class="parlay-upload-zone">
+              <div class="parlay-upload-icon">📸</div>
+              <p>Drop your parlay screenshot here or click to select</p>
+              <small>Supports PNG, JPG, and other common image formats</small>
+            </div>
+          </div>
+          
+          <div class="parlay-screenshot-form" hidden>
+            <div class="parlay-form-group">
+              <label for="parlay-sportsbook">Sportsbook</label>
+              <input type="text" id="parlay-sportsbook" placeholder="e.g., DraftKings, FanDuel" />
+            </div>
+            
+            <div class="parlay-form-group">
+              <label for="parlay-bet-amount">Bet Amount ($)</label>
+              <input type="number" id="parlay-bet-amount" placeholder="10.00" step="0.01" min="0" />
+            </div>
+            
+            <div class="parlay-form-group">
+              <label for="parlay-notes">Notes (optional)</label>
+              <textarea id="parlay-notes" placeholder="Add any notes about this parlay..."></textarea>
+            </div>
+            
+            <button class="parlay-submit-btn" type="button">Submit for Expert Review</button>
+          </div>
+        </div>
+      </div>
+    `;
 
-    const header = document.createElement('div');
-    header.className = 'screenshot-modal-header';
-
-    const title = document.createElement('h2');
-    title.textContent = 'Submit Parlay Screenshot';
-    header.appendChild(title);
-
-    const closeBtn = document.createElement('button');
-    closeBtn.className = 'screenshot-modal-close';
-    closeBtn.innerHTML = '✕';
-    closeBtn.onclick = () => this.closeModal();
-    header.appendChild(closeBtn);
-
-    content.appendChild(header);
-
-    // Tabs for screenshot vs manual entry
-    const tabContainer = document.createElement('div');
-    tabContainer.className = 'screenshot-tab-container';
-
-    const uploadTab = document.createElement('button');
-    uploadTab.className = 'screenshot-tab-btn active';
-    uploadTab.textContent = 'Upload Screenshot';
-    uploadTab.onclick = () => this.switchTab('upload');
-
-    const manualTab = document.createElement('button');
-    manualTab.className = 'screenshot-tab-btn';
-    manualTab.textContent = 'Manual Entry';
-    manualTab.onclick = () => this.switchTab('manual');
-
-    tabContainer.appendChild(uploadTab);
-    tabContainer.appendChild(manualTab);
-    content.appendChild(tabContainer);
-
-    // Upload form
-    const uploadForm = document.createElement('div');
-    uploadForm.id = 'upload-tab-content';
-    uploadForm.className = 'screenshot-form-content active';
-
-    const fileInput = document.createElement('input');
-    fileInput.type = 'file';
-    fileInput.accept = 'image/*';
-    fileInput.id = 'parlay-file-input';
-    fileInput.onchange = (e) => this.handleFileUpload(e);
-
-    const fileLabel = document.createElement('label');
-    fileLabel.htmlFor = 'parlay-file-input';
-    fileLabel.className = 'file-upload-label';
-    fileLabel.innerHTML = '📁 Choose Image or Drag & Drop';
-
-    uploadForm.appendChild(fileLabel);
-    uploadForm.appendChild(fileInput);
-    content.appendChild(uploadForm);
-
-    // Manual entry form
-    const manualForm = document.createElement('div');
-    manualForm.id = 'manual-tab-content';
-    manualForm.className = 'screenshot-form-content';
-
-    const teamLabel = document.createElement('label');
-    teamLabel.textContent = 'Teams/Players:';
-    const teamInput = document.createElement('input');
-    teamInput.type = 'text';
-    teamInput.id = 'manual-teams';
-    teamInput.placeholder = 'e.g., Celtics ML, Jrue Holiday 4+ Assists';
-    teamInput.className = 'screenshot-form-input';
-
-    const oddsLabel = document.createElement('label');
-    oddsLabel.textContent = 'Odds:';
-    const oddsInput = document.createElement('input');
-    oddsInput.type = 'text';
-    oddsInput.id = 'manual-odds';
-    oddsInput.placeholder = 'e.g., -110';
-    oddsInput.className = 'screenshot-form-input';
-
-    const notesLabel = document.createElement('label');
-    notesLabel.textContent = 'Notes:';
-    const notesInput = document.createElement('textarea');
-    notesInput.id = 'manual-notes';
-    notesInput.placeholder = 'Add any additional notes about this parlay...';
-    notesInput.className = 'screenshot-form-input';
-    notesInput.rows = 4;
-
-    manualForm.appendChild(teamLabel);
-    manualForm.appendChild(teamInput);
-    manualForm.appendChild(oddsLabel);
-    manualForm.appendChild(oddsInput);
-    manualForm.appendChild(notesLabel);
-    manualForm.appendChild(notesInput);
-    content.appendChild(manualForm);
-
-    // Submit button
-    const submitBtn = document.createElement('button');
-    submitBtn.className = 'screenshot-submit-btn';
-    submitBtn.textContent = 'Submit for Review';
-    submitBtn.onclick = () => this.submitForm();
-
-    const footer = document.createElement('div');
-    footer.className = 'screenshot-modal-footer';
-    footer.appendChild(submitBtn);
-    content.appendChild(footer);
-
-    modal.appendChild(content);
     document.body.appendChild(modal);
-
-    // Add drag & drop support
-    this.addDragDropSupport(uploadForm, fileInput);
+    this.modal = modal;
   }
 
-  switchTab(tab) {
-    const uploadContent = document.getElementById('upload-tab-content');
-    const manualContent = document.getElementById('manual-tab-content');
-    const tabBtns = document.querySelectorAll('.screenshot-tab-btn');
+  attachEventListeners() {
+    const fileInput = this.modal.querySelector('#parlay-file-input');
+    const uploadZone = this.modal.querySelector('.parlay-upload-zone');
+    const form = this.modal.querySelector('.parlay-screenshot-form');
+    const closeBtn = this.modal.querySelector('.parlay-screenshot-close');
+    const overlay = this.modal.querySelector('.parlay-screenshot-overlay');
+    const submitBtn = this.modal.querySelector('.parlay-submit-btn');
 
-    tabBtns.forEach(btn => btn.classList.remove('active'));
-    if (tab === 'upload') {
-      uploadContent.classList.add('active');
-      manualContent.classList.remove('active');
-      tabBtns[0].classList.add('active');
-    } else {
-      manualContent.classList.add('active');
-      uploadContent.classList.remove('active');
-      tabBtns[1].classList.add('active');
-    }
-  }
-
-  addDragDropSupport(container, fileInput) {
-    ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
-      container.addEventListener(eventName, preventDefaults, false);
-    });
-
-    function preventDefaults(e) {
+    // File upload
+    uploadZone.addEventListener('click', () => fileInput.click());
+    
+    uploadZone.addEventListener('dragover', (e) => {
       e.preventDefault();
-      e.stopPropagation();
-    }
-
-    ['dragenter', 'dragover'].forEach(eventName => {
-      container.addEventListener(eventName, () => {
-        container.style.borderColor = '#00ff00';
-      }, false);
+      uploadZone.classList.add('dragover');
+    });
+    
+    uploadZone.addEventListener('dragleave', () => {
+      uploadZone.classList.remove('dragover');
+    });
+    
+    uploadZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      uploadZone.classList.remove('dragover');
+      if (e.dataTransfer.files[0]) {
+        fileInput.files = e.dataTransfer.files;
+        this.handleFileSelect(e.dataTransfer.files[0]);
+      }
     });
 
-    ['dragleave', 'drop'].forEach(eventName => {
-      container.addEventListener(eventName, () => {
-        container.style.borderColor = '#666';
-      }, false);
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files[0]) {
+        this.handleFileSelect(e.target.files[0]);
+      }
     });
 
-    container.addEventListener('drop', (e) => {
-      const dt = e.dataTransfer;
-      const files = dt.files;
-      fileInput.files = files;
-      this.handleFileUpload({ target: { files } });
-    }, false);
+    // Modal controls
+    closeBtn.addEventListener('click', () => this.hideModal());
+    overlay.addEventListener('click', () => this.hideModal());
+
+    // Submit
+    submitBtn.addEventListener('click', () => this.submitParlay());
   }
 
-  handleFileUpload(e) {
-    const file = e.target.files[0];
-    if (!file) return;
+  handleFileSelect(file) {
+    if (!file.type.startsWith('image/')) {
+      alert('Please select an image file');
+      return;
+    }
 
     const reader = new FileReader();
-    reader.onload = (event) => {
-      this.manager.saveScratch({
-        type: 'screenshot',
-        file: file.name,
-        data: event.target.result,
-        timestamp: new Date().toISOString()
-      });
+    reader.onload = (e) => {
+      const uploadZone = this.modal.querySelector('.parlay-upload-zone');
+      const form = this.modal.querySelector('.parlay-screenshot-form');
+      
+      uploadZone.style.display = 'none';
+      form.hidden = false;
+      
+      this.currentImageData = e.target.result;
     };
     reader.readAsDataURL(file);
   }
 
-  submitForm() {
-    const uploadContent = document.getElementById('upload-tab-content');
-    if (uploadContent.classList.contains('active')) {
-      // Screenshot submission
-      if (!this.manager.getPendingReview()) {
-        alert('Please select an image first');
-        return;
-      }
-      this.manager.submitScreenshot(this.manager.getPendingReview());
-    } else {
-      // Manual entry submission
-      const teams = document.getElementById('manual-teams').value;
-      const odds = document.getElementById('manual-odds').value;
-      const notes = document.getElementById('manual-notes').value;
-
-      if (!teams || !odds) {
-        alert('Please fill in teams and odds');
-        return;
-      }
-
-      this.manager.submitScreenshot({
-        type: 'manual',
-        teams,
-        odds,
-        notes,
-        timestamp: new Date().toISOString()
-      });
+  submitParlay() {
+    if (!this.currentImageData) {
+      alert('Please select an image');
+      return;
     }
 
-    alert('Parlay submitted for expert review!');
-    this.closeModal();
+    const sportsbook = this.modal.querySelector('#parlay-sportsbook').value;
+    const betAmount = parseFloat(this.modal.querySelector('#parlay-bet-amount').value) || 0;
+    const notes = this.modal.querySelector('#parlay-notes').value;
+
+    if (!sportsbook || !betAmount) {
+      alert('Please fill in Sportsbook and Bet Amount');
+      return;
+    }
+
+    const parlayData = {
+      sportsbook,
+      betAmount,
+      notes,
+      createdAt: new Date().toISOString()
+    };
+
+    try {
+      this.addSubmission(this.currentImageData, parlayData);
+      alert('✓ Parlay submitted! Expert review pending.');
+      this.resetForm();
+      this.hideModal();
+    } catch (err) {
+      alert('Error submitting parlay: ' + err.message);
+      console.error('Submission error:', err);
+    }
   }
 
-  closeModal() {
-    const modal = document.getElementById('parlay-screenshot-modal');
-    if (modal) {
-      modal.remove();
-    }
-    this.modalOpen = false;
+  resetForm() {
+    this.modal.querySelector('#parlay-file-input').value = '';
+    this.modal.querySelector('#parlay-sportsbook').value = '';
+    this.modal.querySelector('#parlay-bet-amount').value = '';
+    this.modal.querySelector('#parlay-notes').value = '';
+    this.modal.querySelector('.parlay-upload-zone').style.display = '';
+    this.modal.querySelector('.parlay-screenshot-form').hidden = true;
+    this.currentImageData = null;
+  }
+
+  showModal() {
+    this.modal.style.display = 'flex';
+  }
+
+  hideModal() {
+    this.modal.style.display = 'none';
+    this.resetForm();
   }
 }
 
-// Initialize when DOM is ready
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', () => {
-    const manager = new ParlayScreenshotManager();
-    new ParlayScreenshotUI(manager);
-  });
-} else {
-  const manager = new ParlayScreenshotManager();
-  new ParlayScreenshotUI(manager);
+// Initialize when sidebar is available
+try {
+  const sidebarNav = document.querySelector('nav[aria-label="Dashboard sections"]');
+  if (sidebarNav) {
+    const ui = new ParlayScreenshotUI();
+    ui.initialize();
+    window.parlayScreenshotUI = ui;
+  }
+} catch (err) {
+  console.error('Failed to initialize parlay screenshot feature:', err);
 }

@@ -1,6 +1,12 @@
 (function (root) {
-  const suggestionsPaused = true;
+  const suggestionsPaused = false;
+  const expertSuggestionsPaused = true;
+  const suggestionAlertsPaused = true;
+  const suggestionHistoryPaused = true;
   const pauseMessage = "Suggestions are paused until the evidence for each leg and the sportsbook price can be validated. No pick is guaranteed to win.";
+  const expertPauseMessage = "Expert suggestions are paused because individual leg prices and evidence cannot be verified.";
+  const alertPauseMessage = "Suggestion notifications and old notification tickets are paused.";
+  const suggestionPriceAllowed = price => Number.isFinite(price) && price >= 1.2;
 
   // Smart pair used to be the default, so a saved "smart" counts only once it is picked from the strategy menu.
   function strategy(settings) {
@@ -24,7 +30,7 @@
       const chance = Number.isFinite(leg.estimatedHitProbability) ? leg.estimatedHitProbability : leg.probability;
       const context = leg.selectionBasis === "live-context";
       const sport = leg.sport || data.sport;
-      return !isRemoved(leg) && Number.isFinite(leg.price) && leg.price > 1 &&
+      return !isRemoved(leg) && suggestionPriceAllowed(leg.price) &&
         (context ? ["basketball_nba", "americanfootball_nfl"].includes(sport) && hasLiveRead(leg) && Number.isFinite(leg.contextScore) && leg.contextScore > 0
           : (!plusMoney || leg.price >= 2) && Number.isFinite(chance) && chance >= 0.55 && chance <= 1) &&
         (!filtered || (data.gameFilter === "live" ? hasLiveRead(leg)
@@ -99,7 +105,8 @@
     };
   }
 
-  const support = { suggestionsPaused, pauseMessage, strategy, legTarget, selectLegs, check, validateTicket };
+  const support = { suggestionsPaused, expertSuggestionsPaused, suggestionAlertsPaused, suggestionHistoryPaused,
+    pauseMessage, expertPauseMessage, alertPauseMessage, suggestionPriceAllowed, strategy, legTarget, selectLegs, check, validateTicket };
   if (typeof module !== "undefined" && module.exports) module.exports = support;
   else root.parlayAlerts = support;
 })(globalThis);

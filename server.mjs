@@ -11,6 +11,7 @@ import { createFeedReader } from "./expert-feed.mjs";
 import { loadCompetitionEvidence } from "./competition-history.mjs";
 import { createAdminService } from "./admin.mjs";
 import soccerSupport from "./soccer.js";
+import tennisSupport from "./tennis.js";
 import playerSearch from "./player-search.js";
 import parlayAlerts from "./parlay-alerts.js";
 
@@ -108,6 +109,13 @@ playerPropMarkets.americanfootball_nfl = new Set([...playerPropMarkets.americanf
   "player_pass_rush_yds", "player_rush_reception_yds", "player_anytime_td"]);
 for (const [key, league] of Object.entries(soccerSupport.leagues)) {
   if (league.props) playerPropMarkets[key] = new Set([...soccerSupport.markets.map(([market]) => market), "totals", "team_totals"]);
+}
+function registerTennisSports(sports) {
+  for (const sport of sports || []) {
+    if (!sport.active || !tennisSupport.isTennis(sport.key)) continue;
+    bestParlayMarkets[sport.key] = ["match_winner", "totals"];
+    playerPropMarkets[sport.key] = new Set(["match_winner", "totals"]);
+  }
 }
 // Game-level Over/Unders (the whole game's and one team's score) ride the same event-odds path as player props.
 const gameTotalMarkets = new Set(["totals", "team_totals"]);
@@ -266,8 +274,10 @@ function playerDirectoryEntries(sport, teams, rosters) {
           team: team.displayName,
           teamNames,
           nickname,
+          teamColor: String(team.color || ""),
           position: String(athlete.position?.abbreviation || ""),
           jersey: String(athlete.jersey || ""),
+          headshot: String(athlete.headshot?.href || ""),
           note: grouped ? rosterGroupNotes[group.position] || "" : "",
           search: playerSearch.prepare(name)
         });
@@ -373,6 +383,16 @@ function teamsMatch(eventTeam, requestedTeam, sport = "") {
 // The live box score and play-by-play for one game, as /api/live-game returns it. A game ESPN can't find on that
 // date throws an error with status 404 and `noGame` set.
 async function fetchLiveGame(sport, date, home, away) {
+  if (tennisSupport.isTennis(sport)) {
+    const url = new URL(`https://site.api.espn.com/apis/site/v2/sports/tennis/${tennisSupport.tour(sport)}/scoreboard`);
+    url.searchParams.set("dates", date.replace(/-/g, ""));
+    const game = tennisSupport.matchGame(await fetchEspnJson(url), sport, home, away);
+    if (game) return game;
+    const error = new Error("ESPN has no uniquely matched tennis game on this date.");
+    error.status = 404;
+    error.noGame = true;
+    throw error;
+  }
   const espnSport = espnScoreboardSports[sport];
   const espnDate = date.replace(/-/g, "");
   const scoreboardUrl = new URL(
@@ -744,7 +764,8 @@ async function fetchEventOdds(endpoint, parameters, load) {
 async function parlayEventOdds(sport, event, book, premium, now, rankBy = "strength", sportMarkets = bestParlayMarkets[sport]) {
   const endpoint = `sports/${encodeURIComponent(sport)}/events/${encodeURIComponent(event.id)}/odds/`;
   const load = params => fetchEventOdds(endpoint, params);
-  const withAlternates = markets => ["lowest-line", "live-positive", "live-performance", "pregame-probability"].includes(rankBy)
+  const withAlternates = markets => tennisSupport.isTennis(sport) ? markets.map(market => market === "match_winner" ? "h2h" : market)
+    : ["lowest-line", "live-positive", "live-performance", "pregame-probability"].includes(rankBy)
     ? markets.flatMap(market => marketsWithoutAlternates.has(market) ? [market] : [market, alternateMarketKey(market)])
     : markets;
   const allMarkets = withAlternates(sportMarkets).join(",");
@@ -762,16 +783,16 @@ async function parlayEventOdds(sport, event, book, premium, now, rankBy = "stren
       };
     }
   }
-  return entry;
+  return tennisSupport.isTennis(sport) ? { ...entry, data: tennisSupport.odds(entry.data) } : entry;
 }
 
 async function buildParlayResponse(sport, book, premium, { maxGames = parlayRules.maxGames, includeScore = false, sideFilter = "all", rankBy = "strength", gameFilter = "", smart = false, totals = true } = {}) {
   const liveOnly = ["live-positive", "live-performance"].includes(rankBy);
   const contextOnly = rankBy === "live-performance" && contextParlaySport(sport);
-  const skipPregame = contextOnly && gameFilter === "upcoming";
-  const injuriesTask = skipPregame ? null : cached(`parlay-injuries:${sport}`, 10 * 60_000, () => fetchPlayerInjuries(sport)).catch(() => null);
+  const injuriesTask = tennisSupport.isTennis(sport) ? Promise.resolve(null)
+    : cached(`parlay-injuries:${sport}`, 10 * 60_000, () => fetchPlayerInjuries(sport)).catch(() => null);
   const now = Date.now();
-  const events = skipPregame ? [] : await fetchOddsApi(`sports/${encodeURIComponent(sport)}/events`, {});
+  const events = await fetchOddsApi(`sports/${encodeURIComponent(sport)}/events`, {});
   // Suggestions can be limited to player props when the user turns game and team totals off.
   const sportMarkets = totals ? bestParlayMarkets[sport] : bestParlayMarkets[sport].filter(market => !gameTotalMarkets.has(market));
   const markets = premium ? sportMarkets : sportMarkets.slice(0, 1);
@@ -805,7 +826,7 @@ async function buildParlayResponse(sport, book, premium, { maxGames = parlayRule
     book,
     side: sideFilter,
     rankBy: mode,
-    ...(contextOnly ? { contextSports: [sport] } : {}),
+    ...(contextOnly && mode !== "pregame-probability" ? { contextSports: [sport] } : {}),
     ...(gameFilter ? { gameFilter } : {}),
     scope,
     markets: sportMarkets,
@@ -838,7 +859,7 @@ async function buildParlayResponse(sport, book, premium, { maxGames = parlayRule
         for (const [key, value] of evidence) competitionByPlayer.set(key, value);
       }));
       liveResult = buildBestParlay({
-        events: liveEvents, oddsByEvent: liveOdds, book, markets, injured: injured || new Set(), sport, liveGames, competitionByPlayer,
+        events: liveEvents, oddsByEvent: liveOdds, book, markets, injured: injured || new Set(), injuryReport, sport, liveGames, competitionByPlayer,
         includeScore: includeScore || (!contextOnly && gameFilter === "both"), sideFilter, rankBy, smart
       });
     } catch (error) {
@@ -856,16 +877,13 @@ async function buildParlayResponse(sport, book, premium, { maxGames = parlayRule
     if (gameFilter !== "both" && gameFilter !== "upcoming" && liveResult && liveResult.legs.length >= parlayRules.minLiveLegs) return respond("live", liveEvents, liveResult, live);
   }
   const empty = { legs: [], alternates: [], bookGames: 0, injuredSkipped: 0, pricesAt: "" };
-  if (contextOnly) {
-    return gameFilter === "upcoming" ? respond("soon", [], empty, live) : respond("live", liveEvents, liveResult || empty, live);
-  }
   if (gameFilter) {
     if (gameFilter === "live") return respond("live", liveEvents, liveResult || empty, live);
     const upcoming = events.filter(event => Date.parse(event?.commence_time) > now || waiting.has(event?.id));
     const slate = selectSlate(upcoming, now, maxGames, waiting);
     const upcomingResult = buildBestParlay({
       events: slate.events, oddsByEvent: await price(slate.events, "pregame-probability"), book, markets,
-      injured: injured || new Set(), sport, includeScore: includeScore || gameFilter === "both", sideFilter, rankBy: "pregame-probability", smart
+      injured: injured || new Set(), injuryReport, sport, includeScore: includeScore || gameFilter === "both", sideFilter, rankBy: "pregame-probability", smart
     });
     if (gameFilter === "upcoming") return respond(slate.scope, slate.events, upcomingResult, live, "pregame-probability");
     const combined = combineBestParlays([{ sport, ...(liveResult || empty) }, { sport, ...upcomingResult }]);
@@ -893,7 +911,7 @@ async function buildParlayResponse(sport, book, premium, { maxGames = parlayRule
   let result = null;
   try {
     result = buildBestParlay({
-      events: slate.events, oddsByEvent: await price(slate.events, mode), book, markets, injured: injured || new Set(), sport, includeScore, sideFilter, rankBy: mode
+      events: slate.events, oddsByEvent: await price(slate.events, mode), book, markets, injured: injured || new Set(), injuryReport, sport, includeScore, sideFilter, rankBy: mode
     });
   } catch (error) {
     if (gamesOn) return liveAnswer();
@@ -924,7 +942,9 @@ async function parlayLiveGame(sport, event) {
 let competitionRequests = 0;
 async function reviewCompetitionEvidence(sport, event, players, injuryReport, now) {
   const updated = Date.parse(injuryReport?.sourceUpdatedAt);
-  if (!Number.isFinite(updated) || updated > now + 60_000 || now - updated > 30 * 60_000 || !espnScoreboardSports[sport]) return new Map();
+  const pregame = Date.parse(event?.commence_time) > now;
+  if (!espnScoreboardSports[sport] || (!pregame &&
+      (!Number.isFinite(updated) || updated > now + 60_000 || now - updated > 30 * 60_000))) return new Map();
   if (competitionRequests >= 4) {
     console.warn("Competition history unavailable: request limit reached.");
     return new Map();
@@ -991,6 +1011,15 @@ async function reviewParlay(request, userKey, address) {
     ]);
     return [sport, { events, injuryReport, injured: injuryReport ? injuredPlayers(injuryReport) : new Set() }];
   })));
+  const competitionLookups = new Map();
+  function competitionForReview(pick, event, slate) {
+    const key = JSON.stringify([pick.sport, event.id]);
+    if (!competitionLookups.has(key)) {
+      const players = picks.filter(item => item.sport === pick.sport && item.eventId === pick.eventId).map(item => item.player);
+      competitionLookups.set(key, reviewCompetitionEvidence(pick.sport, event, players, slate.injuryReport, now));
+    }
+    return competitionLookups.get(key);
+  }
   let failed = 0;
   const results = await Promise.all(picks.map(async pick => {
     const echo = { sport: pick.sport, eventId: pick.eventId, player: pick.player, market: pick.market };
@@ -1010,8 +1039,9 @@ async function reviewParlay(request, userKey, address) {
         parlayEventOdds(pick.sport, event, book, true, now, "live-performance"),
         started ? cached(`parlay-live:${pick.sport}:${event.id}`, 30_000, () => parlayLiveGame(pick.sport, event)).catch(() => null) : null
       ]);
-      const competitionByPlayer = game?.state === "in"
-        ? await reviewCompetitionEvidence(pick.sport, event, [pick.player], slate.injuryReport, now) : new Map();
+      const pregameHistory = !started && ["basketball_nba", "basketball_wnba"].includes(pick.sport) && pick.market === "player_points";
+      const competitionByPlayer = game?.state === "in" || pregameHistory
+        ? await competitionForReview(pick, event, slate) : new Map();
       return { ...echo, ...reviewParlayLeg({ ...pick, book, odds, game, event, competitionByPlayer,
         start: event.commence_time, injured: slate.injured, now }) };
     } catch (error) {
@@ -1092,8 +1122,8 @@ async function bestParlayForAllSports(book, premium, sideFilter = "all", rankBy 
       mainMerged.legs.length < parlayRules.minLiveLegs && pregameMerged.legs.length >= parlayRules.minLiveLegs);
     const ranked = gameFilter ? results : pregame ? pregameParts : mainParts;
     const contextSports = results.flatMap(result => result.contextSports || []);
-    const mode = results.every(result => contextSports.includes(result.sport)) ? rankBy
-      : gameFilter === "both" ? "mixed-performance" : gameFilter === "upcoming" || pregame ? "pregame-probability" : rankBy;
+    const mode = gameFilter === "both" ? "mixed-performance"
+      : gameFilter === "upcoming" || pregame ? "pregame-probability" : rankBy;
     const merged = gameFilter ? combineBestParlays(results) : pregame ? pregameMerged : mainMerged;
     const liveResults = results.map(result => result.live).filter(Boolean);
     const live = liveResults.length ? {
@@ -1144,9 +1174,10 @@ async function bestParlayForAllSports(book, premium, sideFilter = "all", rankBy 
 }
 
 async function parlayForAlerts(settings) {
-  if (parlayAlerts.suggestionsPaused) return null;
+  if (parlayAlerts.suggestionAlertsPaused || parlayAlerts.suggestionsPaused) return null;
   const available = Object.keys(bestParlayMarkets);
-  const sports = Array.isArray(settings.parlaySports) ? available.filter(sport => settings.parlaySports.includes(sport))
+  const sports = Array.isArray(settings.parlaySports) ? available.filter(sport => settings.parlaySports.includes(sport) ||
+    settings.parlaySports.includes("tennis") && tennisSupport.isTennis(sport))
     : available.includes(settings.parlaySport) ? [settings.parlaySport] : available;
   const book = settings.parlayBook;
   if (!parlayBooks.has(book) || !sports.length) return null;
@@ -1615,13 +1646,14 @@ const server = createServer(async (request, response) => {
     }
     if (url.pathname === "/sw.js") return sendStatic(response, "text/javascript; charset=utf-8", serviceWorker);
     if (url.pathname === "/soccer.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "soccer.js")));
+    if (url.pathname === "/tennis.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "tennis.js")));
     if (url.pathname === "/football.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "football.js")));
     if (url.pathname === "/parlay-alerts.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "parlay-alerts.js")));
     if (url.pathname === "/parlay-screenshots.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "parlay-screenshots.js")));
     if (url.pathname === "/player-search.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "player-search.js")));
     if (url.pathname === "/healthz") return sendStatic(response, "text/plain", "ok");
     if (url.pathname === "/api/expert-picks") return await sendJson(response, 200,
-      parlayAlerts.suggestionsPaused ? { status: "paused", message: parlayAlerts.pauseMessage, picks: [] } : await readExpertFeed());
+      parlayAlerts.expertSuggestionsPaused ? { status: "paused", message: parlayAlerts.expertPauseMessage, picks: [] } : await readExpertFeed());
     if (url.pathname === "/api/auth/config") return await sendJson(response, 200, { firebase: firebaseWebConfig() });
     if (Object.hasOwn(publicPages, url.pathname)) return await sendPage(response, 200, publicPages[url.pathname]);
     if (url.pathname === "/legal.css") return sendStatic(response, "text/css; charset=utf-8", await readFile(join(directory, "legal.css")));
@@ -1708,7 +1740,7 @@ const server = createServer(async (request, response) => {
     }
 
     if (url.pathname === "/api/parlay-alert") {
-      if (parlayAlerts.suggestionsPaused) return await sendJson(response, 503, { error: parlayAlerts.pauseMessage });
+      if (parlayAlerts.suggestionAlertsPaused || parlayAlerts.suggestionsPaused) return await sendJson(response, 503, { error: parlayAlerts.alertPauseMessage });
       const id = url.searchParams.get("id");
       const data = await getUserData(userKey);
       const tickets = JSON.parse(data[parlayAlertTicketsKey] || "[]");
@@ -1776,6 +1808,7 @@ const server = createServer(async (request, response) => {
 
     if (url.pathname === "/api/sports") {
       const sports = await fetchOddsApi("sports/");
+      registerTennisSports(sports);
       await sendJson(response, 200, sports);
       return;
     }
@@ -1793,6 +1826,10 @@ const server = createServer(async (request, response) => {
     }
 
     if (url.pathname === "/api/best-parlay") {
+      if (tennisSupport.isTennis(url.searchParams.get("sport")) ||
+          String(url.searchParams.get("sports") || "").split(",").some(tennisSupport.isTennis)) {
+        registerTennisSports(await fetchOddsApi("sports/"));
+      }
       const strategy = url.searchParams.get("strategy") || "standard";
       if (!["smart", "standard"].includes(strategy)) return sendJson(response, 400, { error: "Choose Smart pair or a standard parlay." });
       const smart = strategy === "smart";
@@ -1872,6 +1909,9 @@ const server = createServer(async (request, response) => {
       const sport = url.searchParams.get("sport") || "";
       const eventId = url.searchParams.get("eventId") || "";
       const market = url.searchParams.get("market") || "";
+      if (tennisSupport.isTennis(sport) && !Object.hasOwn(playerPropMarkets, sport)) {
+        registerTennisSports(await fetchOddsApi("sports/"));
+      }
       if (!Object.hasOwn(playerPropMarkets, sport)) {
         await sendJson(response, 400, { error: soccerSupport.isSoccer(sport)
           ? "Champions League player props are not currently covered by the odds provider. Match odds and live match data remain available."
@@ -1903,7 +1943,12 @@ const server = createServer(async (request, response) => {
 
       const endpoint = `sports/${encodeURIComponent(sport)}/events/${encodeURIComponent(eventId)}/odds/`;
       let props;
-      if (book) {
+      if (tennisSupport.isTennis(sport)) {
+        const providerMarket = market === "match_winner" ? "h2h" : market;
+        props = await fetchOddsApi(endpoint, { ...(book ? { bookmakers: book } : { regions }),
+          markets: providerMarket, oddsFormat: "decimal", includeLinks: "true" });
+        props = tennisSupport.odds(props);
+      } else if (book) {
         // One sportsbook's main and alternate lines, so lower lines can be suggested before higher ones.
         const base = { bookmakers: book, oddsFormat: "decimal", includeLinks: "true" };
         try {
@@ -2101,7 +2146,7 @@ const server = createServer(async (request, response) => {
     if (url.pathname === "/api/live-scores") {
       const sport = url.searchParams.get("sport") || "";
       const date = url.searchParams.get("date") || "";
-      const espnSport = espnScoreboardSports[sport];
+      const espnSport = tennisSupport.isTennis(sport) ? `tennis/${tennisSupport.tour(sport)}` : espnScoreboardSports[sport];
       if (!espnSport) {
         await sendJson(response, 400, { error: "Live scores are not supported for this sport." });
         return;
@@ -2116,6 +2161,22 @@ const server = createServer(async (request, response) => {
       );
       scoreboardUrl.searchParams.set("dates", date.replace(/-/g, ""));
       const scoreboard = await fetchEspnJson(scoreboardUrl);
+      if (tennisSupport.isTennis(sport)) {
+        const oddsEvents = await fetchOddsApi(`sports/${encodeURIComponent(sport)}/events/`, {});
+        const events = tennisSupport.matches(scoreboard).flatMap(({ match }) => {
+          const names = (match.competitors || []).map(item => item.athlete?.displayName);
+          if (names.length !== 2 || names.some(name => !name)) return [];
+          const namesKey = names.map(tennisSupport.nameKey).sort().join("|");
+          const matchingOdds = oddsEvents.filter(event => [event.home_team, event.away_team].map(tennisSupport.nameKey).sort().join("|") === namesKey);
+          if (matchingOdds.length !== 1) return [];
+          const game = tennisSupport.matchGame(scoreboard, sport, matchingOdds[0].home_team, matchingOdds[0].away_team);
+          if (!game) return [];
+          const team = item => ({ name: item.name, abbreviation: "", logo: "", score: item.score ?? "" });
+          return [{ sport, id: game.id, date: game.date, state: game.state, status: game.periodLabel,
+            period: game.period, clock: "", home: team(game.teams[0]), away: team(game.teams[1]) }];
+        });
+        return sendJson(response, 200, { sport, events });
+      }
       const events = (scoreboard.events || []).map(event => {
         const competition = event.competitions?.[0];
         const competitors = competition?.competitors || [];
@@ -2150,8 +2211,8 @@ const server = createServer(async (request, response) => {
       const date = url.searchParams.get("date") || "";
       const home = url.searchParams.get("home") || "";
       const away = url.searchParams.get("away") || "";
-      const espnSport = espnScoreboardSports[sport];
-      if (!liveGameSports.has(sport) || !espnSport) {
+      const espnSport = tennisSupport.isTennis(sport) ? `tennis/${tennisSupport.tour(sport)}` : espnScoreboardSports[sport];
+      if ((!liveGameSports.has(sport) && !tennisSupport.isTennis(sport)) || !espnSport) {
         await sendJson(response, 400, {
           error: "Choose a supported basketball, hockey, baseball, football or soccer league."
         });
@@ -2230,7 +2291,7 @@ server.listen(port, host, () => {
     const reply = await fetch(`http://127.0.0.1:${port}/api/live-game?${params}`, { headers: { "x-wb-internal": internalToken } });
     if (!reply.ok) throw new Error(`live-game ${reply.status}`);
     return reply.json();
-  }, parlayAlerts.suggestionsPaused ? null : parlayForAlerts);
+  }, parlayAlerts.suggestionAlertsPaused || parlayAlerts.suggestionsPaused ? null : parlayForAlerts);
 });
 
 // Render stops the old instance with SIGTERM on every deploy: finish the requests in flight, then exit.

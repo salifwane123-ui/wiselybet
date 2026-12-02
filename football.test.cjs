@@ -95,14 +95,16 @@ test("phone tracking excludes passing TDs and settles scored, missed and no-part
 test("browser tracker derives scored touchdowns, animates once on score and marks no-score final lost", () => {
     const tracker = { key: "td", name: "Player One", stat: "TD", sport: "americanfootball_nfl", target: 1, eventId: "e1" };
     const snapshots = new Map();
-    const animations = [], notifications = [];
+    const animations = [], notifications = [], characters = [];
     const c = {
+      tennisSupport: require("./tennis.js"),
       footballSupport: football, trackerSnapshots: snapshots, trackers: [tracker], parlays: [],
       isSoccer: () => false, isFootballSport: () => true, isUnderPick: () => false, followedPlayers: [],
       normalizeTeamName: value => value, gameMinutesRemaining: () => 30, scoreTrackerStats: {},
       trackerStats: { TD: { label: "Anytime Touchdown" } }, pickReached: () => false, recordHistory() {},
       firstAnnouncement: () => true, playCashSound() {}, pickIdentity: tracker => tracker.key, pickLine: target => target - 0.5,
-      pushNotification: (...args) => notifications.push(args), showScorePop: (...args) => animations.push(args)
+      pushNotification: (...args) => notifications.push(args), showScorePop: (...args) => animations.push(args),
+      window: { wiselyCharacter: { celebrate: kind => characters.push(kind) } }
     };
     runInNewContext(slice("    function pickOutcome(", "    const trackerSnapshots ="), c);
     const start = html.indexOf("    function pickMessage(");
@@ -123,6 +125,7 @@ test("browser tracker derives scored touchdowns, animates once on score and mark
     assert.ok(notifications.length > 0);
     c.updateTracker(tracker, game(1, 0), "");
     assert.equal(animations.length, 1);
+    assert.deepEqual(characters, ["pick"]);
     snapshots.clear();
     c.updateTracker(tracker, game(0, 0, "post"), "");
     assert.equal(c.pickOutcome(tracker, snapshots.get("td")), "lost");
@@ -161,6 +164,7 @@ test("phone tracking sums combined NFL yards, including negative rushing, and se
 test("browser tracker sums combined NFL yards from the live box score", () => {
   const snapshots = new Map();
   const c = {
+    tennisSupport: require("./tennis.js"),
     footballSupport: football, trackerSnapshots: snapshots, trackers: [], parlays: [],
     isSoccer: () => false, isFootballSport: () => true, isUnderPick: () => false, followedPlayers: [],
     normalizeTeamName: value => value, gameMinutesRemaining: () => 30, scoreTrackerStats: {},

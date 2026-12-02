@@ -4,6 +4,7 @@ const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { runInNewContext } = require("node:vm");
+const tennisSupport = require("./tennis.js");
 
 const html = readFileSync(join(__dirname, "index.html"), "utf8");
 function slice(start, end) {
@@ -50,6 +51,7 @@ const timers = [];
 const sounds = [];
 // The page's own state; functions that reassign `trackers` or `parlays` update these properties.
 const context = {
+  tennisSupport,
   parlayAlerts: require("./parlay-alerts.js"),
   soccerSupport: require("./soccer.js"),
   isSoccer: require("./soccer.js").isSoccer,
@@ -109,8 +111,9 @@ test("failed parlay legs keep stats and history but stop score animations and no
     ["loser", { current: 20, state: "in" }],
     ["remaining", { current: 10, state: "in", stats: {}, fouls: 0, onCourt: true, pendingDelta: 2 }]
   ]);
-  const animations = [], alerts = [], history = [];
+  const animations = [], alerts = [], history = [], characters = [];
   const c = {
+    tennisSupport,
     trackers: [loser, remaining, activeCopy, singleCopy], parlays: [{ id: "failed" }, { id: "active" }],
     trackerSnapshots: snapshots, pickOutcome: page.pickOutcome, isUnderPick: page.isUnderPick,
     normalizeTeamName: value => value, isSoccer: () => false, isFootballSport: () => false,
@@ -119,7 +122,8 @@ test("failed parlay legs keep stats and history but stop score animations and no
     pickMessage: () => ({ short: "On track", text: "Good", tone: "hype" }),
     pushNotification: (...args) => alerts.push(args),
     showScorePop: (...args) => animations.push(args), recordHistory: (...args) => history.push(args),
-    firstAnnouncement: () => true, playCashSound: noop
+    firstAnnouncement: () => true, playCashSound: noop, pickIdentity: item => item.key,
+    window: { wiselyCharacter: { celebrate: kind => characters.push(kind) } }
   };
   runInNewContext(slice("    function trackerUpdatesEnabled(", "    // Packs the tracking windows"), c);
   assert.equal(c.trackerUpdatesEnabled(remaining), false);
@@ -134,12 +138,89 @@ test("failed parlay legs keep stats and history but stop score animations and no
   assert.equal(animations.length, 0);
   assert.equal(alerts.length, 0);
   assert.equal(history.length, 1);
+  assert.deepEqual(characters, ["pick"], "a winning leg is still recognized even after its parlay lost");
   snapshots.set(activeCopy.key, { current: 10, state: "in", stats: {}, fouls: 0, onCourt: true, pendingDelta: 0 });
   c.updateTracker(activeCopy, game, "");
   assert.equal(animations.length, 1);
   assert.equal(alerts.length, 1);
   snapshots.set(loser.key, { current: 10, state: "post", found: false });
   assert.equal(c.trackerUpdatesEnabled(remaining), true, "void leg does not fail a parlay");
+});
+
+test("the character reacts once to new Over and Under wins, not losses, old results or silent updates", () => {
+  const snapshots = new Map(), celebrations = [], announcements = new Set();
+  const c = {
+    tennisSupport,
+    trackers: [], parlays: [], trackerSnapshots: snapshots, pickOutcome: page.pickOutcome, isUnderPick: page.isUnderPick,
+    normalizeTeamName: value => value, isSoccer: () => false, isFootballSport: () => false,
+    gameMinutesRemaining: () => 20, followedPlayers: [], pickReached: () => false, scoreTrackerStats: {},
+    trackerStats: { PTS: { label: "Points" } }, pickLine: target => target - 0.5,
+    pickMessage: () => ({ short: "On track", text: "Good", tone: "hype" }),
+    pushNotification: noop, showScorePop: noop, recordHistory: noop,
+    firstAnnouncement: id => { if (announcements.has(id)) return false; announcements.add(id); return true; }, playCashSound: noop,
+    pickIdentity: item => item.identity || item.key,
+    window: { wiselyCharacter: { celebrate: kind => celebrations.push(kind) } }
+  };
+  runInNewContext(slice("    function trackerUpdatesEnabled(", "    // Packs the tracking windows"), c);
+  const game = (state, points) => ({ state, teams: [{ players: [{ name: "Player", onCourt: true, stats: [
+    { label: "PTS", value: String(points) }, { label: "MIN", value: "24" }, { label: "PF", value: "0" }
+  ] }] }] });
+  const tracker = (key, side = "over", demo = false) => ({ key, name: "Player", side, demo, target: 8,
+    sport: "basketball_nba", stat: "PTS", eventId: "game" });
+  const prior = (current = 4) => ({ current, state: "in", stats: {}, fouls: 0, onCourt: true, found: true });
+  const over = tracker("over");
+  c.trackers.push(over);
+  snapshots.set(over.key, prior());
+  c.updateTracker(over, game("in", 8), "");
+  c.updateTracker(over, game("in", 9), "");
+  const duplicate = { ...tracker("duplicate"), identity: over.key };
+  snapshots.set(duplicate.key, prior());
+  c.updateTracker(duplicate, game("in", 8), "");
+  const differentLine = { ...tracker("different-line"), identity: over.key, target: 9 };
+  snapshots.set(differentLine.key, prior());
+  c.updateTracker(differentLine, game("in", 9), "");
+  const under = tracker("under", "under");
+  c.trackers.push(under);
+  snapshots.set(under.key, prior());
+  c.updateTracker(under, game("post", 4), "");
+  c.updateTracker(under, game("post", 4), "");
+  const lost = tracker("lost", "under");
+  snapshots.set(lost.key, prior());
+  c.updateTracker(lost, game("in", 8), "");
+  const demo = tracker("demo", "over", true);
+  snapshots.set(demo.key, prior());
+  c.updateTracker(demo, game("in", 8), "");
+  const existing = tracker("existing");
+  c.updateTracker(existing, game("post", 9), "");
+  const unavailable = tracker("unavailable");
+  snapshots.set(unavailable.key, { current: 0, stats: {}, error: "unavailable" });
+  c.updateTracker(unavailable, game("in", 8), "");
+  const recovered = tracker("recovered");
+  snapshots.set(recovered.key, { ...prior(), error: "unavailable" });
+  c.updateTracker(recovered, game("in", 8), "");
+  const silent = tracker("silent");
+  snapshots.set(silent.key, prior());
+  c.updateTracker(silent, game("in", 8), "", { silent: true });
+  assert.deepEqual(celebrations, ["pick", "pick", "pick", "pick"], "duplicate picks do not replay, distinct lines still count, and a prior verified score survives a temporary feed error");
+});
+
+test("only a confirmed, visible parlay celebration requests the character's bow", () => {
+  const events = [], listeners = [];
+  const c = { celebrationOpen: false, celebrationQueue: [], document: { hidden: false,
+    addEventListener: (name, fn) => listeners.push(fn) },
+    window: { wiselyCharacter: { celebrate: kind => events.push(kind) } },
+    showParlayCelebration: item => events.push(item.id) };
+  runInNewContext(slice("    function showNextCelebration()", "    function showParlayCelebration("), c);
+  c.showNextCelebration();
+  assert.deepEqual(events, []);
+  c.document.hidden = true;
+  c.celebrationQueue.push({ id: "confirmed" });
+  c.showNextCelebration();
+  assert.deepEqual(events, []);
+  c.document.hidden = false;
+  listeners[0]();
+  c.showNextCelebration();
+  assert.deepEqual(events, ["parlay", "confirmed"]);
 });
 
 test("tracker poll settles all legs before emitting updates, regardless of response order", async () => {
@@ -1146,6 +1227,28 @@ test("Add to tracker tracks the parlay once, set to that sportsbook", () => {
   assert.equal(context.parlays.length, 1);
 });
 
+test("tennis parlay winner and total legs are saved with their actual match details and prices", () => {
+  noParlays();
+  const marketMap = { ...context.marketToTrackerStatBySport,
+    tennis_atp_open: { match_winner: "TWIN", totals: "TGAMES" } };
+  const legs = [
+    { sport: "tennis_atp_open", eventId: "tennis-a", player: "Player A", market: "match_winner",
+      line: 0.5, side: "over", price: 1.8, home: "Player A", away: "Player B", start: "2025-01-15T03:00:00Z" },
+    { sport: "tennis_atp_open", eventId: "tennis-b", player: "Player C vs Player D", market: "totals",
+      line: 22.5, side: "under", price: 1.9, home: "Player C", away: "Player D", start: "2025-01-15T04:00:00Z" }
+  ];
+  withGlobals({ marketToTrackerStatBySport: marketMap }, () => {
+    const result = openAtBook(legs, true, { sport: "tennis_atp_open", book: "draftkings" });
+    assert.equal(result.added.length, 2);
+    const saved = context.trackers.filter(item => item.parlay === result.parlay.id);
+    assert.deepEqual(plain(saved.map(item => [item.stat, item.target, item.side || "over", item.home, item.away, item.odds.price])), [
+      ["TWIN", 1, "over", "Player A", "Player B", 1.8],
+      ["TGAMES", 23, "under", "Player C", "Player D", 1.9]
+    ]);
+  });
+  noParlays();
+});
+
 test("Add to tracker puts the whole parlay in the tracker and opens the tracker on it, never the sportsbook", () => {
   noParlays();
   const calls = [];
@@ -1293,7 +1396,8 @@ test("while the expert review runs the suggestion's sportsbook links stay off, t
     fakeLegLink({ player: "Jayson Tatum", identity: second.identity, href: "https://sportsbook.draftkings.com/slip/2", direct: "true" })
   ];
   const account = { ...context.window, wiselyPremium: true, wiselyUser: { uid: "u1" } };
-  const node = (tag, className = "", text = "") => ({ tag, className, textContent: text, dataset: {}, setAttribute: noop });
+  const node = (tag, className = "", text = "") => ({ tag, className, textContent: text, dataset: {}, children: [], setAttribute: noop,
+    append(...items) { this.children.push(...items); } });
   withGlobals({
     window: account, bestParlayState: { shown: { legs: [brunson, tatum], data: draftkings } }, bpDetails: { querySelectorAll: () => links },
     bpTrackButton: button, bpTrackLabel: label, bpReview: banner, element: node, resolveBookLink: link => link
@@ -1321,7 +1425,9 @@ test("while the expert review runs the suggestion's sportsbook links stay off, t
     // Done: Brunson moved from 25+ to 23+ and links straight to that line; Tatum kept his pick and link.
     const moved = context.trackers.find(item => item.name === "Jalen Brunson");
     moved.target = 23;
-    moved.review = { parlay: parlay.id, status: "updated", from: 25, to: 23, link: "https://sportsbook.draftkings.com/slip/23" };
+    moved.review = { parlay: parlay.id, status: "updated", from: 25, to: 23, link: "https://sportsbook.draftkings.com/slip/23",
+      estimate: 0.79, fromEstimate: 0.62, current: 18, projected: 25.7,
+      basis: { source: "live-blend", books: 2 }, notes: [{ text: "Close game with 6 minutes left." }] };
     parlay.review = { status: "done", at: clock, book: "draftkings", changed: 1, out: 0, unread: 0, reviewed: 2 };
     context.syncBestParlayTracked();
     assert.equal(label.textContent, "Reviewed · in your tracker");
@@ -1330,13 +1436,23 @@ test("while the expert review runs the suggestion's sportsbook links stay off, t
       ["https://sportsbook.draftkings.com/slip/23", null, "✓ Added"], ["https://sportsbook.draftkings.com/slip/2", null, "✓ Added"]
     ]);
     assert.match(links[0].title, /moved Jalen Brunson to Over 22\.5/);
-    assert.deepEqual(banner.children, ["✓ Expert review done: 1 target updated. The DraftKings links use the reviewed lines."]);
+    assert.equal(banner.children[0].textContent, "✓ Expert review done: 1 target updated. The DraftKings links use the reviewed lines.");
+    assert.match(banner.children[1].children[0].children[0].textContent, /Jalen Brunson PTS: 25\+ → 23\+ · estimated 79% \(was 62%\)/);
+    const reasons = banner.children[1].children[0].children[1].children.map(item => item.textContent);
+    assert.ok(reasons.includes("Estimate blends a live box-score model with prices from 2 sportsbooks."));
+    assert.ok(reasons.includes("18 PTS recorded; model projects about 25.7 total."));
+    assert.ok(reasons.includes("The final target needs 5 more PTS."));
+    assert.ok(reasons.includes("Close game with 6 minutes left."));
+    assert.match(banner.children[2].textContent, /Original suggestion shown above/);
 
     // Without a direct link for the new line, the leg finds the game again.
     moved.review.link = "";
     banner.dataset.key = "";
     context.syncBestParlayTracked();
     assert.deepEqual([links[0].getAttribute("href"), links[0].textContent], ["https://sportsbook.draftkings.com/event/1", "✓ Tracking"]);
+    moved.target = 21;
+    context.syncBestParlayTracked();
+    assert.match(banner.children[1].textContent, /Details are unavailable/);
   });
 });
 
@@ -1363,7 +1479,7 @@ test("the expert review moves the new picks to likelier targets, then turns the 
     Date: Clock, parlays: [parlay], trackers: [earlier, scorer, rebounder],
     trackerSnapshots: new Map(), suggestionSeenAt: new Map(), settings: { parlayBook: "" },
     trackerStats: context.trackerStats, marketToTrackerStatBySport: context.marketToTrackerStatBySport,
-    trackerSide: page.trackerSide, pickLine: target => target - 0.5, pickGoal: page.pickGoal,
+    trackerSide: page.trackerSide, isUnderPick: page.isUnderPick, pickLine: target => target - 0.5, pickGoal: page.pickGoal,
     countText: (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`,
     sportsbookTitle: context.sportsbookTitle, sportsbooks: [], sportsbookTitles: new Map([["draftkings", "DraftKings"]]),
     Option: function Option(text, value) { this.text = text; this.value = value; },
@@ -1399,7 +1515,7 @@ test("the expert review moves the new picks to likelier targets, then turns the 
   now += 5000;
   answer({ book: "draftkings", legs: [
     { eventId: "e1", status: "updated", side: "over", line: 23.5, target: 24, price: 1.45, link: "https://sportsbook.draftkings.com/slip/24",
-      from: { line: 25.5, estimate: 0.62 }, estimate: 0.79,
+      from: { line: 25.5, estimate: 0.62 }, estimate: 0.79, current: 18, projected: 25.7, basis: { source: "live-blend", books: 2 },
       notes: [{ tone: "good", text: "Moved to Over 23.5: about 79% to hit" }, { tone: "good", text: "Close game: starters stay on the floor" }, { tone: "loud", text: "x".repeat(300) }] },
     { eventId: "e1", status: "kept", side: "under", line: 8.5, target: 9, price: 1.8, link: "javascript:alert(1)", estimate: 0.81,
       notes: [{ tone: "good", text: "Under 8.5 already rates about 81% — kept" }] }
@@ -1411,7 +1527,7 @@ test("the expert review moves the new picks to likelier targets, then turns the 
   assert.deepEqual(plain(competition), { status: "unavailable", text: "Competition information is unavailable." });
   assert.equal(competitionRun, parlay.review.competitionRun);
   assert.deepEqual(plain(scorerReview), { parlay: "p1", status: "updated", from: 26, to: 24, fromEstimate: 0.62, estimate: 0.79,
-    link: "https://sportsbook.draftkings.com/slip/24", notes: [
+    link: "https://sportsbook.draftkings.com/slip/24", current: 18, projected: 25.7, basis: { source: "live-blend", books: 2 }, notes: [
       { tone: "good", text: "Moved to Over 23.5: about 79% to hit" }, { tone: "good", text: "Close game: starters stay on the floor" },
       { tone: "neutral", text: "x".repeat(200) }] });
   assert.deepEqual([rebounder.target, rebounder.review.link], [9, ""]);
@@ -1430,11 +1546,14 @@ test("the expert review moves the new picks to likelier targets, then turns the 
   const [movedRow, keptRow] = summary.children[2].children;
   assert.equal(movedRow.children[0].children[0].textContent, "↻ Jalen Brunson PTS: 26+ → 24+ · about 79%, up from 62%");
   assert.deepEqual(movedRow.children[1].children.map(item => item.textContent),
-    ["Close game: starters stay on the floor", "x".repeat(200), "Workload competition — unavailable: Competition information is unavailable."]);
+    ["Estimate blends a live box-score model with prices from 2 sportsbooks.", "18 PTS recorded; model projects about 25.7 total.", "The final target needs 6 more PTS.",
+      "Close game: starters stay on the floor", "x".repeat(200), "Workload competition — unavailable: Competition information is unavailable."]);
   assert.equal(keptRow.children[0].children[0].textContent, "✓ Jayson Tatum Under 8.5 REB: kept · about 81%");
   assert.equal(keptRow.children[1].children[0].textContent, "Workload competition — unavailable: Competition information is unavailable.");
   assert.equal(c.parlayReviewNote(scorer).textContent, "Expert review: 26+ → 24+ · about 79% to hit, up from 62%");
   assert.equal(c.parlayReviewNote(rebounder), null);
+  rebounder.review.current = 5;
+  assert.ok(c.parlayReviewReasons(rebounder).includes("The final Under must stay below 9 REB."));
 
   // A pick the user changed meanwhile is left alone, and after a switch to another sportsbook no line moves.
   c.startParlayReview(parlay, ["k1", "k2"]);
@@ -1544,6 +1663,16 @@ test("competition text is rendered as text and does not duplicate an existing Re
   const item = h.row();
   assert.equal(item.children[0].children.length, 2);
   assert.equal(item.children[1].children[0].textContent, "⚠ Workload competition: <img src=x onerror=alert(1)>");
+});
+
+test("partial workload history is shown without a safety or removal claim", () => {
+  const h = competitionReviewHarness();
+  h.finish(h.start(), { status: "limited", text: "Historical only: five paired games; availability is unverified." });
+  const item = h.row();
+  assert.equal(item.children[1].children[0].textContent,
+    "Workload competition — partial: Historical only: five paired games; availability is unverified.");
+  assert.equal(item.children[0].children.length, 1);
+  assert.deepEqual(h.removed, []);
 });
 
 test("clear is explicit; missing, blank, malformed and unknown competition is unavailable", () => {
@@ -2042,6 +2171,7 @@ test("score picks read the live game or team score instead of a player box score
     pickIdentity: tracker => tracker.key,
     recordHistory: () => {}
   };
+  scoreContext.tennisSupport = tennisSupport;
   runInNewContext(slice("    function updateTracker(", "    // Packs the tracking windows like masonry"), scoreContext);
   const game = (home, away) => ({ state: "in", period: 3, teams: [
     { homeAway: "home", score: String(home), players: [] },
@@ -2063,4 +2193,45 @@ test("score picks read the live game or team score instead of a player box score
   scoreContext.trackers.push(team);
   scoreContext.updateTracker(team, game(61, 55), "");
   assert.equal(snapshots.get("t1").current, 55, "a team total follows that team side of the score");
+});
+
+test("tennis tracker waits for an unambiguous final before recording or celebrating", () => {
+  const snapshots = new Map(), alerts = [], history = [], celebrations = [];
+  const c = {
+    tennisSupport, trackerSnapshots: snapshots, trackers: [], followedPlayers: [],
+    normalizeTeamName: value => String(value || "").toLowerCase().replace(/[^a-z]/g, ""),
+    scoreTrackerStats: { TGAMES: "game" }, isSoccer: () => false, isFootballSport: () => false,
+    gameMinutesRemaining: () => 0, trackerUpdatesEnabled: () => true,
+    pickOutcome: page.pickOutcome, isUnderPick: page.isUnderPick, pickReached: () => false,
+    pickMessage: () => ({ short: "", text: "" }), pickLine: target => target - 0.5,
+    trackerStats: { TGAMES: { label: "Match total games" }, TWIN: { label: "Match winner" } },
+    pushNotification: (...args) => alerts.push(args), recordHistory: (...args) => history.push(args),
+    showScorePop: () => { throw new Error("Tennis score should not pop"); },
+    firstAnnouncement: () => true, playCashSound: () => {}, pickIdentity: item => item.key,
+    window: { wiselyCharacter: { celebrate: value => celebrations.push(value) } }
+  };
+  runInNewContext(slice("    function updateTracker(", "    // Packs the tracking windows like masonry"), c);
+  const tracker = { key: "t", sport: "tennis_atp_open", name: "Player A vs Player B",
+    stat: "TGAMES", target: 20, side: "over", home: "Player A", away: "Player B" };
+  c.trackers.push(tracker);
+  const game = { state: "in", teams: [
+    { name: "Player A", homeAway: "home", score: 12, winner: false, players: [] },
+    { name: "Player B", homeAway: "away", score: 10, winner: false, players: [] }
+  ], tennis: { scoresKnown: true, complete: false, review: false } };
+  c.updateTracker(tracker, game, "");
+  c.updateTracker(tracker, game, "");
+  assert.equal(page.pickOutcome(tracker, snapshots.get("t")), "live");
+  assert.equal(history.length, 0);
+  assert.equal(alerts.length, 0);
+  assert.equal(celebrations.length, 0);
+  c.updateTracker(tracker, { ...game, state: "post", tennis: { ...game.tennis, review: true } }, "");
+  assert.equal(page.pickOutcome(tracker, snapshots.get("t")), "live");
+  assert.match(snapshots.get("t").error, /check your sportsbook/i);
+  assert.equal(history.length, 0);
+  c.updateTracker(tracker, { ...game, state: "post", tennis: { ...game.tennis, scoresKnown: false, complete: true } }, "");
+  assert.equal(page.pickOutcome(tracker, snapshots.get("t")), "live");
+  assert.equal(history.length, 0);
+  c.updateTracker(tracker, { ...game, state: "post", tennis: { ...game.tennis, complete: true } }, "");
+  assert.equal(page.pickOutcome(tracker, snapshots.get("t")), "won");
+  assert.equal(history.length, 1);
 });
