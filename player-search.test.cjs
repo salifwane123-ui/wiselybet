@@ -134,7 +134,8 @@ test("pick visuals use matching roster photos, real jersey numbers and game team
         { name: "Alex Smith", team: "Los Angeles Clippers", teamNames: ["LA Clippers"], nickname: "Clippers",
           jersey: "00", teamColor: "123456", headshot: "https://example.test/face.png" },
         { name: "Alex Smith", team: "Other Team", teamNames: ["Other Team"], jersey: "12" },
-        { name: "No Number", team: "LA Clippers", teamNames: ["LA Clippers"], jersey: "" }
+        { name: "No Number", team: "LA Clippers", teamNames: ["LA Clippers"], jersey: "", headshot: "https://example.test/no-number.png" },
+        { name: "No Photo", team: "LA Clippers", teamNames: ["LA Clippers"], jersey: "13", headshot: "" }
       ] };
     },
     fetchLiveGame: async () => ({ teams: [{ name: "LA Clippers", logo: "https://example.test/logo.png" }] })
@@ -142,27 +143,43 @@ test("pick visuals use matching roster photos, real jersey numbers and game team
   runInNewContext([
     between(html, "    function normalizeTeamName(", "    function createTeamIdentity(")
   ].join("\n"), c);
-  const numbers = [], wrongNumbers = [], missingNumbers = [];
-  const player = c.createPickVisual({ name: "Alex Smith", sport: "basketball_nba", home: "LA Clippers", away: "Lakers", onJersey: number => numbers.push(number) });
+  const numbers = [], photoNumbers = [], failedPhotoNumbers = [], wrongNumbers = [], missingNumbers = [], noPhotoNumbers = [];
+  const player = c.createPickVisual({ name: "Alex Smith", sport: "basketball_nba", home: "LA Clippers", away: "Lakers",
+    onJersey: number => numbers.push(number), onPhotoJersey: number => photoNumbers.push(number) });
+  const failedPhoto = c.createPickVisual({ name: "Alex Smith", sport: "basketball_nba", home: "LA Clippers", away: "Lakers",
+    onPhotoJersey: number => failedPhotoNumbers.push(number) });
   const wrongGame = c.createPickVisual({ name: "Alex Smith", sport: "basketball_nba", home: "Bulls", away: "Lakers", onJersey: number => wrongNumbers.push(number) });
-  c.createPickVisual({ name: "No Number", sport: "basketball_nba", home: "LA Clippers", away: "Lakers", onJersey: number => missingNumbers.push(number) });
+  const missing = c.createPickVisual({ name: "No Number", sport: "basketball_nba", home: "LA Clippers", away: "Lakers",
+    onPhotoJersey: number => missingNumbers.push(number) });
+  const noPhoto = c.createPickVisual({ name: "No Photo", sport: "basketball_nba", home: "LA Clippers", away: "Lakers",
+    onPhotoJersey: number => noPhotoNumbers.push(number) });
   const team = c.createPickVisual({ name: "LA Clippers", sport: "basketball_nba", home: "LA Clippers", away: "Lakers",
     date: "2026-01-01", kind: "team" });
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(requests, 2, "copies share the roster lookup");
+  assert.equal(requests, 3, "copies share the roster lookup");
   assert.equal(player.children[0].children[1].textContent, "00");
   assert.deepEqual(numbers, ["00"], "the tracker receives the verified jersey number");
   assert.deepEqual(wrongNumbers, [], "a number is not shown for a different game's player");
-  assert.deepEqual(missingNumbers, [], "a missing number is not displayed");
   assert.equal(player.children[0].children[0].attrs.fill, "#123456");
   assert.equal(player.children[1].src, "https://example.test/face.png");
-  player.children[1].events.error();
-  assert.equal(player.children[1].removed, true, "failed photos leave the numbered jersey visible");
+  assert.deepEqual(photoNumbers, [], "the photo badge waits until the image has loaded");
+  player.children[1].events.load();
+  assert.deepEqual(photoNumbers, ["00"], "the loaded photo receives the verified jersey number");
+  assert.equal(player.children[0].style.display, "none", "a loaded photo hides the jersey");
+  failedPhoto.children[1].events.error();
+  assert.equal(failedPhoto.children[1].removed, true, "failed photos leave the numbered jersey visible");
+  assert.notEqual(failedPhoto.children[0].style.display, "none");
+  assert.deepEqual(failedPhotoNumbers, [], "a jersey fallback does not get a duplicate badge");
+  missing.children[1].events.load();
+  assert.deepEqual(missingNumbers, [], "a missing number is not displayed on the photo");
+  assert.equal(noPhoto.children[0].children[1].textContent, "13");
+  assert.equal(noPhoto.children.length, 1);
+  assert.deepEqual(noPhotoNumbers, [], "a missing photo does not get a duplicate badge");
   assert.equal(wrongGame.children[0].children[1].textContent, "?", "a different game's player is not guessed");
   assert.equal(wrongGame.children.length, 1);
   assert.equal(team.children[1].src, "https://example.test/logo.png");
   team.children[1].events.load();
-  assert.equal(team.children[0].hidden, true);
+  assert.equal(team.children[0].style.display, "none");
 });
 
 function pageGames({ sport = "basketball_nba", events = [], eventId = "", date = "all" } = {}) {

@@ -1429,8 +1429,8 @@
     html[data-theme="light"] .pick-visual { border-color: #9ab57d; background: #dbe8d5; color: #294631; }
     .tracker-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
     .tracker-top h3 { min-width: 0; margin: 0; overflow: hidden; font-size: .76rem; text-overflow: ellipsis; white-space: nowrap; }
-    .tracker-jersey { margin-left: 4px; color: #b7c8b3; font-size: .72em; font-weight: 650; vertical-align: sub; }
-    html[data-theme="light"] .tracker-jersey { color: #52694a; }
+    .tracker-identity { position: relative; flex: 0 0 38px; width: 38px; height: 38px; }
+    .tracker-jersey-badge { position: absolute; right: -3px; bottom: -2px; display: grid; min-width: 17px; height: 16px; padding: 0 3px; place-items: center; border: 1px solid #d5e8bc; border-radius: 8px; background: #243c2b; color: #fff; font-size: .55rem; font-weight: 800; line-height: 1; }
     .tracker-court-dot { width: 8px; height: 8px; border-radius: 50%; background: #ff3b3b; box-shadow: 0 0 6px #ff3b3b; animation: court-dot-pulse 1.6s ease-in-out infinite; }
     .tracker-top > .tracker-court-dot { flex: 0 0 8px; }
     .tracker-top > h3 { flex: 1; }
@@ -4406,20 +4406,20 @@
       return Boolean(nickname) && games.some(game => normalizeTeamName(game).endsWith(nickname));
     }
 
-    function pickVisualImage(visual, fallback, url) {
+    function pickVisualImage(visual, fallback, url, onLoad = null) {
       if (typeof url !== "string" || !/^https:\/\//i.test(url)) return;
       const image = element("img", "");
       image.alt = "";
       image.loading = "lazy";
       image.referrerPolicy = "no-referrer";
       image.style.visibility = "hidden";
-      image.addEventListener("load", () => { fallback.hidden = true; image.style.visibility = "visible"; });
+      image.addEventListener("load", () => { fallback.style.display = "none"; image.style.visibility = "visible"; onLoad?.(); });
       image.addEventListener("error", () => image.remove());
       image.src = url;
       visual.append(image);
     }
 
-    function createPickVisual({ name, sport, home, away, date, kind = "player", demo = false, onJersey = null }) {
+    function createPickVisual({ name, sport, home, away, date, kind = "player", demo = false, onJersey = null, onPhotoJersey = null }) {
       const visual = element("span", `pick-visual${kind === "team" ? " is-team" : ""}`);
       visual.setAttribute("aria-hidden", "true");
       if (kind === "player") {
@@ -4454,7 +4454,9 @@
               onJersey?.(player.jersey);
             }
             if (/^[0-9a-f]{6}$/i.test(player.teamColor)) shirt.setAttribute("fill", `#${player.teamColor}`);
-            pickVisualImage(visual, svg, player.headshot);
+            pickVisualImage(visual, svg, player.headshot, () => {
+              if (/^[0-9]{1,3}$/.test(player.jersey)) onPhotoJersey?.(player.jersey);
+            });
           });
         }
       } else {
@@ -12555,9 +12557,6 @@
 
         const top = element("div", "tracker-top");
         const title = element("h3", "", tracker.name);
-        const jersey = element("small", "tracker-jersey");
-        jersey.hidden = true;
-        title.append(jersey);
         title.append(element("span", "tracker-stat-tag", trackerStats[tracker.stat].short));
         const under = isUnderPick(tracker);
         const line = pickLine(tracker.target);
@@ -12565,17 +12564,20 @@
         remove.type = "button";
         remove.setAttribute("aria-label", `Stop tracking ${tracker.name} ${trackerStats[tracker.stat].label}${under ? ` Under ${line}` : ""}`);
         remove.addEventListener("click", () => removeTracker(tracker.key));
-        top.append(createPickVisual({
+        const identity = element("span", "tracker-identity");
+        identity.append(createPickVisual({
           name: tracker.name, sport: tracker.sport, home: tracker.home, away: tracker.away, date: tracker.date,
           kind: scoreTrackerStats[tracker.stat] || "player", demo: tracker.demo,
           onJersey: number => {
-            jersey.textContent = ` #${number}`;
-            jersey.hidden = false;
-            title.title = title.textContent.trim();
             title.setAttribute("aria-label", `${tracker.name}, jersey number ${number}, ${trackerStats[tracker.stat].short}`);
-            measureTrackerHeader(title);
+          },
+          onPhotoJersey: number => {
+            const badge = element("span", "tracker-jersey-badge", `#${number}`);
+            badge.setAttribute("aria-hidden", "true");
+            identity.append(badge);
           }
-        }), title, remove);
+        }));
+        top.append(identity, title, remove);
 
         const score = element("div", "tracker-score");
         score.append(element("span", "tracker-score-label", "Recorded"), element("span", "tracker-current", String(snapshot.current)));
