@@ -3055,6 +3055,17 @@
     html[data-theme="light"] #submit-parlay-screenshot-link .pending-badge { background: #ff6b6b; }
     html[data-theme="light"] .screenshot-modal-content { background: #f5f5f5; border-color: #e0e0e0; }
     /* Player stats expansion feature: clickable player names with animated stats panel */
+    .bp-player {
+      cursor: pointer;
+      transition: color 0.2s ease, text-shadow 0.2s ease;
+      position: relative;
+    }
+    
+    .bp-player:hover {
+      color: #c9ef5b;
+      text-shadow: 0 0 8px rgba(201, 239, 91, 0.3);
+    }
+    
     .player-stats-panel {
       display: grid;
       grid-template-columns: 1fr;
@@ -3068,6 +3079,12 @@
       overflow: hidden;
       opacity: 0;
       transition: max-height 0.35s cubic-bezier(0.34, 1.4, 0.64, 1), opacity 0.35s ease-out, padding 0.35s ease-out;
+    }
+    .player-stats-panel.open {
+      max-height: 400px;
+      opacity: 1;
+      padding: 12px;
+      animation: stats-panel-slide-down 0.35s cubic-bezier(0.34, 1.4, 0.64, 1) forwards;
     }
     .player-stats-panel.is-opening {
       max-height: 400px;

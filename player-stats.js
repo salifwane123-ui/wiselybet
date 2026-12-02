@@ -87,8 +87,10 @@ const PlayerStats = (() => {
   }
 
   function togglePlayerStats(playerNameElement) {
-    // Check if stats panel already exists
-    const existing = playerNameElement.closest('.player-row')?.querySelector('.player-stats-panel');
+    // Check if stats panel already exists for this player
+    const legContainer = playerNameElement.closest('[role="group"]') || playerNameElement.closest('div');
+    const existing = legContainer?.querySelector('.player-stats-panel');
+    
     if (existing) {
       removeStatsPanel(existing);
       return;
@@ -99,13 +101,11 @@ const PlayerStats = (() => {
     
     const panel = createStatsPanel(playerName, stats);
     
-    // Find the row containing this player and insert the panel after it
-    const row = playerNameElement.closest('tr') || playerNameElement.closest('[role="row"]');
-    if (row) {
-      const container = document.createElement('div');
-      container.className = 'player-row';
-      row.after(container);
-      container.appendChild(panel);
+    // Find the leg container (the best parlay leg group)
+    const leg = playerNameElement.closest('[role="group"]');
+    if (leg) {
+      // Insert the panel after the leg
+      leg.after(panel);
       
       // Trigger animation
       requestAnimationFrame(() => {
@@ -122,8 +122,9 @@ const PlayerStats = (() => {
   }
 
   function attachPlayerNameListeners() {
-    // Find all player names in the page and make them clickable
-    const playerNames = document.querySelectorAll('[data-testid*="player"], .player-name, [role="button"][aria-label*="player"]');
+    // Find all player names in the best parlay section and make them clickable
+    // Look for .bp-player class used in best parlay legs
+    const playerNames = document.querySelectorAll('.bp-player');
     
     playerNames.forEach(element => {
       if (!element.hasAttribute('data-stats-listener')) {
