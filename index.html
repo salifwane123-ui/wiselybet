@@ -5187,16 +5187,16 @@
         }
         return bestParlayMessage("Couldn't load the parlay.", bestParlayState.error || "Please try again in a minute.", true);
       }
-      if (data.contextSports?.length) {
+      if (data.contextSports?.length && data.gameFilter !== "both") {
         const needed = data.smart ? "two different games" : "two qualifying picks";
         const skipped = liveSkipText(data.live?.skipped);
         return bestParlayMessage(data.smart ? "No qualifying smart pair." : "Not enough qualifying picks.",
-          `This ticket needs ${needed}. NBA and NFL picks require live game evidence and a current line at ${title}. No pre-game NBA or NFL picks are used.${skipped ? ` Left out: ${skipped}.` : ""}`);
+          `This ticket needs ${needed}. Live NBA and NFL picks require game evidence and a current line at ${title}.${skipped ? ` Left out: ${skipped}.` : ""}`);
       }
       if (data.smart) return bestParlayMessage("No qualifying smart pair.",
-        `Need two different games in your selection, with +100 or higher odds at ${title}. Each leg needs fresh, two-sided prices on the exact line from at least two books, each implying 75% or more after removing the margin. Live picks must also pass the performance check.`);
+        `Need two different games in your selection. Upcoming picks need +100 or higher odds at ${title} and fresh, two-sided prices from at least two books, each implying 75% or more after removing the margin. Live NBA and NFL picks use game context instead; other live picks also need to pass the performance check.`);
       if (data.gameFilter) return bestParlayMessage("Not enough qualifying picks.",
-        `At least two eligible ${data.gameFilter === "both" ? "live or upcoming" : data.gameFilter} picks are needed. ${criteria} Prices without a verifiable recent timestamp are excluded. We will check again automatically.`);
+        `At least two eligible ${data.gameFilter === "both" ? "live or upcoming" : data.gameFilter} picks are needed. ${data.gameFilter === "both" && data.contextSports?.length ? `Upcoming market-based picks need at least a 55% estimated hit chance; live NBA and NFL picks need a favorable game read. Each price must be -500 or better at ${title}. Estimates are not validated.` : criteria} Prices without a verifiable recent timestamp are excluded. We will check again automatically.`);
       if (data.rankBy === "live-positive") {
         return bestParlayMessage("Not enough qualifying live picks.",
           `Suggestions need at least two verified live picks at +100 or higher odds at ${title}, each with at least a 55% estimated hit chance. Upcoming games are excluded. We will check again automatically.`);
@@ -5342,8 +5342,8 @@
         bpSubText.title = "Each book must price both sides of the exact line. The combined estimate assumes independent games; it is not a measured win rate.";
       }
       if (sport === "all" || sport.split(",").some(key => key === "basketball_nba" || key === "americanfootball_nfl")) {
-        bpSubText.textContent = `${settings.parlayStrategy === "smart" ? "Smart pair · two different games" : "Standard parlay"} · NBA/NFL use live game context only`;
-        bpSubText.title = "NBA and NFL picks wait for live play. Sportsbook prices and Player Props percentages do not rank them. Other sports keep their market-based rules.";
+        bpSubText.textContent = `${settings.parlayStrategy === "smart" ? "Smart pair · two different games" : "Standard parlay"} · NBA/NFL: live context or upcoming market estimates`;
+        bpSubText.title = "Live NBA and NFL picks use game context; upcoming picks use market estimates without live performance checks. Estimates are not validated.";
       } else bpSubText.textContent += settings.parlayStrategy === "smart" ? " · +100 or higher odds" : " · 55%+ per pick";
       if (data?.previous) {
         bpSubText.textContent = "Previous suggestion · saved odds, not currently verified";
@@ -5496,7 +5496,7 @@
         note("Double coverage, stacked boxes, true pressure rate, checkdown intent, prevent defense and planned starter rest are not verified by this feed. Play-log signals are proxies, and missing timeout counts are not zero. These adjustments are uncalibrated heuristics, not expert-verified predictions.");
       }
       if (data.smart) {
-        note("Smart pair uses one player per game. NBA and NFL picks need a favorable live read and a fresh line at the selected book, with no minimum implied probability. For other sports, two books must each imply at least 75% on the exact line and live picks must still clear 75% after adjustment.");
+        note("Smart pair uses one player per game. Live NBA and NFL picks need a favorable live read and a fresh line at the selected book, with no minimum implied probability. Upcoming picks and other sports need +100 or better and two books each implying at least 75% on the exact line; other live picks must still clear 75% after adjustment.");
       } else if (legs.some(leg => !leg.live)) {
         note(`Upcoming picks use odds only, without a player performance or playing-time forecast. If ${title} offers an easier line, its estimate can come from a harder line on Player Props.`);
       }

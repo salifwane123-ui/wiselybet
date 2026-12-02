@@ -95,10 +95,81 @@ test("explicit game filters use only the chosen slate and Both merges live with 
     for (const filter of ["live", "both", "upcoming", ""]) {
       calls.length = 0;
       const result = await c.buildParlayResponse(sport, "fanduel", true, { rankBy: "live-performance", gameFilter: filter });
-      assert.deepEqual(calls, filter === "upcoming" ? [] : ["live"]);
-      assert.equal(result.legs.length, filter === "upcoming" ? 0 : 1);
-      assert.deepEqual(Array.from(result.contextSports), [sport]);
+      assert.deepEqual(calls, filter === "upcoming" ? ["future"] : filter === "live" ? ["live"] : ["live", "future"]);
+      assert.equal(result.legs.length, filter === "both" ? 2 : 1);
+      if (filter === "upcoming") {
+        assert.equal(result.rankBy, "pregame-probability");
+        assert.equal(result.contextSports, undefined);
+      } else assert.deepEqual(Array.from(result.contextSports), [sport]);
     }
+  }
+});
+
+test("upcoming NBA and NFL use real market-based selection with existing safeguards", async () => {
+  const { buildBestParlay, combineBestParlays, contextParlaySport, parlayRules, selectSlate } = await import("./best-parlay.mjs");
+  const at = Date.now(), marketBySport = { basketball_nba: "player_points", americanfootball_nfl: "player_pass_yds" };
+  const events = [{ id: "future", home_team: "Home", away_team: "Away", commence_time: new Date(at + 3600000).toISOString() }];
+  const data = (market, updated) => ({
+    bookmakers: ["draftkings", "fanduel"].map(key => ({
+      key, last_update: new Date(updated).toISOString(), markets: [{ key: market, last_update: new Date(updated).toISOString(),
+        outcomes: [
+          ...[["Alpha", 1.5], ["Bravo", 1.2], ["Short", 1.1999], ["Injured", 1.5]].flatMap(([description, price]) => [
+            { name: "Over", description, point: 20.5, price },
+            { name: "Under", description, point: 20.5, price: 4 }
+          ])
+        ] }]
+    }))
+  });
+  let updated = at;
+  const c = { contextParlaySport, parlayRules, bestParlayMarkets: Object.fromEntries(Object.entries(marketBySport).map(([s, m]) => [s, [m]])),
+    cached: async (key, ttl, fn) => fn(), fetchPlayerInjuries: async () => ({}), injuredPlayers: () => new Set(["injured"]),
+    fetchOddsApi: async () => events, selectSlate, parlayEventOdds: async sport => ({ data: data(marketBySport[sport], updated), fetchedAt: at }),
+    buildBestParlay, combineBestParlays, console };
+  runInNewContext(slice(server, "async function buildParlayResponse(", "const easternDates"), c);
+  for (const sport of Object.keys(marketBySport)) {
+    for (const filter of ["upcoming", "both"]) {
+      const result = await c.buildParlayResponse(sport, "draftkings", true, { rankBy: "live-performance", gameFilter: filter, sideFilter: "over" });
+      assert.equal(result.rankBy, filter === "upcoming" ? "pregame-probability" : "mixed-performance");
+      assert.deepEqual(Array.from(result.legs, leg => leg.player).sort(), ["Alpha", "Bravo"]);
+      assert.ok(result.legs.every(leg => !leg.live && leg.price >= 1.2 && leg.probability >= 0.55));
+      const selected = parlayAlerts.selectLegs(result, 8);
+      assert.equal(selected.legs.length, 2);
+    }
+    const live = await c.buildParlayResponse(sport, "draftkings", true, { rankBy: "live-performance", gameFilter: "live" });
+    assert.equal(live.legs.length, 0);
+    updated = at - 30 * 60_000;
+    const stale = await c.buildParlayResponse(sport, "draftkings", true, { rankBy: "live-performance", gameFilter: "upcoming" });
+    assert.equal(stale.legs.length, 0);
+    updated = at;
+  }
+});
+
+test("Smart pair applies its existing two-book and two-game checks to upcoming NBA and NFL", async () => {
+  const { buildBestParlay, combineBestParlays, contextParlaySport, parlayRules, selectSlate, smartTicket } = await import("./best-parlay.mjs");
+  const at = Date.now(), marketBySport = { basketball_nba: "player_points", americanfootball_nfl: "player_pass_yds" };
+  const events = ["a", "b"].map(id => ({ id, home_team: `Home ${id}`, away_team: `Away ${id}`,
+    commence_time: new Date(at + 3600000).toISOString() }));
+  let bookCount = 2;
+  const c = { contextParlaySport, parlayRules, bestParlayMarkets: Object.fromEntries(Object.entries(marketBySport).map(([s, m]) => [s, [m]])),
+    cached: async (key, ttl, fn) => fn(), fetchPlayerInjuries: async () => ({}), injuredPlayers: () => new Set(),
+    fetchOddsApi: async () => events, selectSlate, parlayEventOdds: async (sport, event) => ({
+      fetchedAt: at, data: { bookmakers: ["draftkings", "fanduel"].slice(0, bookCount).map(key => ({
+        key, last_update: new Date(at).toISOString(), markets: [{ key: marketBySport[sport], last_update: new Date(at).toISOString(),
+          outcomes: [{ name: "Over", description: `Player ${event.id}`, point: 20.5, price: 2 },
+            { name: "Under", description: `Player ${event.id}`, point: 20.5, price: 12 }] }]
+      })) }
+    }), buildBestParlay, combineBestParlays, console };
+  runInNewContext(slice(server, "async function buildParlayResponse(", "const easternDates"), c);
+  for (const sport of Object.keys(marketBySport)) {
+    bookCount = 2;
+    const result = await c.buildParlayResponse(sport, "draftkings", true, { rankBy: "live-performance", gameFilter: "upcoming", smart: true });
+    const ticket = smartTicket(result);
+    assert.equal(ticket.legs.length, 2);
+    assert.equal(new Set(ticket.legs.map(leg => leg.eventId)).size, 2);
+    assert.ok(ticket.legs.every(leg => leg.price >= 2 && leg.books >= 2));
+    bookCount = 1;
+    const missingBook = await c.buildParlayResponse(sport, "draftkings", true, { rankBy: "live-performance", gameFilter: "upcoming", smart: true });
+    assert.equal(smartTicket(missingBook).legs.length, 0);
   }
 });
 
@@ -201,6 +272,22 @@ test("compact dropdown summarizes selection while retaining native outside-click
   assert.equal(toggle.textContent, "Select sports");
   assert.ok(html.includes('popovertarget="bp-sport-select"'));
   assert.ok(html.includes('class="bp-sport-select" popover'));
+});
+
+test("cross-sport Both results retain mixed mode when all selected sports have live context", async () => {
+  const c = {
+    parlayRules: { minLiveLegs: 2 }, bestParlayMarkets: { basketball_nba: [], americanfootball_nfl: [] },
+    parlayLastGood: new Map(), cachedValue: () => null, cached: async (key, ttl, fn) => fn(),
+    bestParlayFor: async sport => ({ sport, rankBy: "mixed-performance", gameFilter: "both", scope: "mixed",
+      contextSports: [sport], games: 2, legs: [{ player: sport, live: false, price: 1.5, probability: 0.6 }], alternates: [] }),
+    combineBestParlays: results => ({ legs: results.flatMap(result => result.legs), alternates: [] }), console
+  };
+  runInNewContext(slice(server, "async function bestParlayForAllSports(", "const rateWindowMs"), c);
+  const result = await c.bestParlayForAllSports("fanduel", true, "all", "live-performance",
+    ["basketball_nba", "americanfootball_nfl"], "both");
+  assert.equal(result.rankBy, "mixed-performance");
+  assert.equal(result.scope, "soon");
+  assert.equal(parlayAlerts.selectLegs(result, 8).legs.length, 2);
 });
 
 test("legacy sport preferences migrate without overriding an explicit empty selection", () => {
@@ -361,10 +448,13 @@ test("with no game live, live-performance falls back to the upcoming slate ranke
   };
   runInNewContext(slice(server, "async function buildParlayResponse(", "const easternDates"), c);
   for (const sport of ["basketball_nba", "americanfootball_nfl"]) {
-    const paused = await c.buildParlayResponse(sport, "fanduel", true, { rankBy: "live-performance", gameFilter: "both" });
-    assert.equal(paused.legs.length, 0);
-    assert.deepEqual(calls, []);
-    assert.deepEqual(builds, []);
+    const upcoming = await c.buildParlayResponse(sport, "fanduel", true, { rankBy: "live-performance", gameFilter: "upcoming" });
+    assert.equal(upcoming.legs.length, 1);
+    assert.equal(upcoming.rankBy, "pregame-probability");
+    assert.deepEqual(calls, [["tonight", "pregame-probability"]]);
+    assert.deepEqual(builds, ["pregame-probability"]);
+    calls.length = 0;
+    builds.length = 0;
   }
   const pregame = await c.buildParlayResponse("basketball_wnba", "fanduel", true, { rankBy: "live-performance" });
   assert.equal(pregame.rankBy, "pregame-probability");

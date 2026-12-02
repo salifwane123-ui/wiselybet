@@ -768,10 +768,9 @@ async function parlayEventOdds(sport, event, book, premium, now, rankBy = "stren
 async function buildParlayResponse(sport, book, premium, { maxGames = parlayRules.maxGames, includeScore = false, sideFilter = "all", rankBy = "strength", gameFilter = "", smart = false, totals = true } = {}) {
   const liveOnly = ["live-positive", "live-performance"].includes(rankBy);
   const contextOnly = rankBy === "live-performance" && contextParlaySport(sport);
-  const skipPregame = contextOnly && gameFilter === "upcoming";
-  const injuriesTask = skipPregame ? null : cached(`parlay-injuries:${sport}`, 10 * 60_000, () => fetchPlayerInjuries(sport)).catch(() => null);
+  const injuriesTask = cached(`parlay-injuries:${sport}`, 10 * 60_000, () => fetchPlayerInjuries(sport)).catch(() => null);
   const now = Date.now();
-  const events = skipPregame ? [] : await fetchOddsApi(`sports/${encodeURIComponent(sport)}/events`, {});
+  const events = await fetchOddsApi(`sports/${encodeURIComponent(sport)}/events`, {});
   // Suggestions can be limited to player props when the user turns game and team totals off.
   const sportMarkets = totals ? bestParlayMarkets[sport] : bestParlayMarkets[sport].filter(market => !gameTotalMarkets.has(market));
   const markets = premium ? sportMarkets : sportMarkets.slice(0, 1);
@@ -805,7 +804,7 @@ async function buildParlayResponse(sport, book, premium, { maxGames = parlayRule
     book,
     side: sideFilter,
     rankBy: mode,
-    ...(contextOnly ? { contextSports: [sport] } : {}),
+    ...(contextOnly && mode !== "pregame-probability" ? { contextSports: [sport] } : {}),
     ...(gameFilter ? { gameFilter } : {}),
     scope,
     markets: sportMarkets,
@@ -856,9 +855,6 @@ async function buildParlayResponse(sport, book, premium, { maxGames = parlayRule
     if (gameFilter !== "both" && gameFilter !== "upcoming" && liveResult && liveResult.legs.length >= parlayRules.minLiveLegs) return respond("live", liveEvents, liveResult, live);
   }
   const empty = { legs: [], alternates: [], bookGames: 0, injuredSkipped: 0, pricesAt: "" };
-  if (contextOnly) {
-    return gameFilter === "upcoming" ? respond("soon", [], empty, live) : respond("live", liveEvents, liveResult || empty, live);
-  }
   if (gameFilter) {
     if (gameFilter === "live") return respond("live", liveEvents, liveResult || empty, live);
     const upcoming = events.filter(event => Date.parse(event?.commence_time) > now || waiting.has(event?.id));
@@ -1092,8 +1088,8 @@ async function bestParlayForAllSports(book, premium, sideFilter = "all", rankBy 
       mainMerged.legs.length < parlayRules.minLiveLegs && pregameMerged.legs.length >= parlayRules.minLiveLegs);
     const ranked = gameFilter ? results : pregame ? pregameParts : mainParts;
     const contextSports = results.flatMap(result => result.contextSports || []);
-    const mode = results.every(result => contextSports.includes(result.sport)) ? rankBy
-      : gameFilter === "both" ? "mixed-performance" : gameFilter === "upcoming" || pregame ? "pregame-probability" : rankBy;
+    const mode = gameFilter === "both" ? "mixed-performance"
+      : gameFilter === "upcoming" || pregame ? "pregame-probability" : rankBy;
     const merged = gameFilter ? combineBestParlays(results) : pregame ? pregameMerged : mainMerged;
     const liveResults = results.map(result => result.live).filter(Boolean);
     const live = liveResults.length ? {

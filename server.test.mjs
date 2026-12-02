@@ -130,17 +130,7 @@ test("notification tickets are account-owned and cannot be supplied by client ac
   assert.equal((await readFor("owner")).status, 404);
 });
 
-test("automated upcoming NBA and NFL remain empty without live evidence; expert picks stay paused", async () => {
-  for (const selection of ["sport=basketball_nba", "sport=americanfootball_nfl", "sport=all&sports=basketball_nba,americanfootball_nfl"]) {
-    for (const strategy of ["smart", "standard"]) {
-      const reply = await request(`/api/best-parlay?${selection}&book=fanduel&games=upcoming&strategy=${strategy}`);
-      assert.equal(reply.status, 200);
-      const result = await reply.json();
-      assert.notEqual(result.status, "paused");
-      assert.deepEqual(result.legs, []);
-      assert.deepEqual(result.alternates, []);
-    }
-  }
+test("expert picks stay paused", async () => {
   const expert = await request("/api/expert-picks");
   assert.equal(expert.status, 200);
   assert.deepEqual((await expert.json()).picks, []);
