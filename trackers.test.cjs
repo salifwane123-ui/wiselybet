@@ -109,7 +109,7 @@ test("failed parlay legs keep stats and history but stop score animations and no
     ["loser", { current: 20, state: "in" }],
     ["remaining", { current: 10, state: "in", stats: {}, fouls: 0, onCourt: true, pendingDelta: 2 }]
   ]);
-  const animations = [], alerts = [], history = [];
+  const animations = [], alerts = [], history = [], characters = [];
   const c = {
     trackers: [loser, remaining, activeCopy, singleCopy], parlays: [{ id: "failed" }, { id: "active" }],
     trackerSnapshots: snapshots, pickOutcome: page.pickOutcome, isUnderPick: page.isUnderPick,
@@ -119,7 +119,8 @@ test("failed parlay legs keep stats and history but stop score animations and no
     pickMessage: () => ({ short: "On track", text: "Good", tone: "hype" }),
     pushNotification: (...args) => alerts.push(args),
     showScorePop: (...args) => animations.push(args), recordHistory: (...args) => history.push(args),
-    firstAnnouncement: () => true, playCashSound: noop
+    firstAnnouncement: () => true, playCashSound: noop,
+    window: { wiselyCharacter: { celebrate: kind => characters.push(kind) } }
   };
   runInNewContext(slice("    function trackerUpdatesEnabled(", "    // Packs the tracking windows"), c);
   assert.equal(c.trackerUpdatesEnabled(remaining), false);
@@ -134,12 +135,81 @@ test("failed parlay legs keep stats and history but stop score animations and no
   assert.equal(animations.length, 0);
   assert.equal(alerts.length, 0);
   assert.equal(history.length, 1);
+  assert.deepEqual(characters, ["pick"], "a winning leg is still recognized even after its parlay lost");
   snapshots.set(activeCopy.key, { current: 10, state: "in", stats: {}, fouls: 0, onCourt: true, pendingDelta: 0 });
   c.updateTracker(activeCopy, game, "");
   assert.equal(animations.length, 1);
   assert.equal(alerts.length, 1);
   snapshots.set(loser.key, { current: 10, state: "post", found: false });
   assert.equal(c.trackerUpdatesEnabled(remaining), true, "void leg does not fail a parlay");
+});
+
+test("the character reacts once to new Over and Under wins, not losses, old results or silent updates", () => {
+  const snapshots = new Map(), celebrations = [];
+  const c = {
+    trackers: [], parlays: [], trackerSnapshots: snapshots, pickOutcome: page.pickOutcome, isUnderPick: page.isUnderPick,
+    normalizeTeamName: value => value, isSoccer: () => false, isFootballSport: () => false,
+    gameMinutesRemaining: () => 20, followedPlayers: [], pickReached: () => false, scoreTrackerStats: {},
+    trackerStats: { PTS: { label: "Points" } }, pickLine: target => target - 0.5,
+    pickMessage: () => ({ short: "On track", text: "Good", tone: "hype" }),
+    pushNotification: noop, showScorePop: noop, recordHistory: noop, firstAnnouncement: () => false, playCashSound: noop,
+    pickIdentity: item => item.key,
+    window: { wiselyCharacter: { celebrate: kind => celebrations.push(kind) } }
+  };
+  runInNewContext(slice("    function trackerUpdatesEnabled(", "    // Packs the tracking windows"), c);
+  const game = (state, points) => ({ state, teams: [{ players: [{ name: "Player", onCourt: true, stats: [
+    { label: "PTS", value: String(points) }, { label: "MIN", value: "24" }, { label: "PF", value: "0" }
+  ] }] }] });
+  const tracker = (key, side = "over", demo = false) => ({ key, name: "Player", side, demo, target: 8,
+    sport: "basketball_nba", stat: "PTS", eventId: "game" });
+  const prior = (current = 4) => ({ current, state: "in", stats: {}, fouls: 0, onCourt: true, found: true });
+  const over = tracker("over");
+  c.trackers.push(over);
+  snapshots.set(over.key, prior());
+  c.updateTracker(over, game("in", 8), "");
+  c.updateTracker(over, game("in", 9), "");
+  const under = tracker("under", "under");
+  c.trackers.push(under);
+  snapshots.set(under.key, prior());
+  c.updateTracker(under, game("post", 4), "");
+  c.updateTracker(under, game("post", 4), "");
+  const lost = tracker("lost", "under");
+  snapshots.set(lost.key, prior());
+  c.updateTracker(lost, game("in", 8), "");
+  const demo = tracker("demo", "over", true);
+  snapshots.set(demo.key, prior());
+  c.updateTracker(demo, game("in", 8), "");
+  const existing = tracker("existing");
+  c.updateTracker(existing, game("post", 9), "");
+  const unavailable = tracker("unavailable");
+  snapshots.set(unavailable.key, { current: 0, stats: {}, error: "unavailable" });
+  c.updateTracker(unavailable, game("in", 8), "");
+  const recovered = tracker("recovered");
+  snapshots.set(recovered.key, { ...prior(), error: "unavailable" });
+  c.updateTracker(recovered, game("in", 8), "");
+  const silent = tracker("silent");
+  snapshots.set(silent.key, prior());
+  c.updateTracker(silent, game("in", 8), "", { silent: true });
+  assert.deepEqual(celebrations, ["pick", "pick", "pick"], "a prior verified score survives a temporary feed error");
+});
+
+test("only a confirmed, visible parlay celebration requests the character's bow", () => {
+  const events = [], listeners = [];
+  const c = { celebrationOpen: false, celebrationQueue: [], document: { hidden: false,
+    addEventListener: (name, fn) => listeners.push(fn) },
+    window: { wiselyCharacter: { celebrate: kind => events.push(kind) } },
+    showParlayCelebration: item => events.push(item.id) };
+  runInNewContext(slice("    function showNextCelebration()", "    function showParlayCelebration("), c);
+  c.showNextCelebration();
+  assert.deepEqual(events, []);
+  c.document.hidden = true;
+  c.celebrationQueue.push({ id: "confirmed" });
+  c.showNextCelebration();
+  assert.deepEqual(events, []);
+  c.document.hidden = false;
+  listeners[0]();
+  c.showNextCelebration();
+  assert.deepEqual(events, ["parlay", "confirmed"]);
 });
 
 test("tracker poll settles all legs before emitting updates, regardless of response order", async () => {

@@ -2952,10 +2952,11 @@
     @media (prefers-reduced-motion: reduce) { .background-bird { display: none; } }
     #peek-face { position: fixed; z-index: 19; bottom: 0; left: calc(12px + env(safe-area-inset-left)); width: 144px; height: 208px; overflow: hidden; pointer-events: none; transform: translateX(calc(-100% - 12px - env(safe-area-inset-left))); }
     #peek-face svg { display: block; width: 100%; height: auto; }
-    #peek-face.is-entering, #peek-face.is-counting, #peek-face.is-leaving { transition: transform 2s linear; }
-    #peek-face.is-entering, #peek-face.is-counting { transform: translateX(0); }
+    #peek-face.is-entering, #peek-face.is-counting, #peek-face.is-bowing, #peek-face.is-leaving { transition: transform 2s linear; }
+    #peek-face.is-entering, #peek-face.is-counting, #peek-face.is-bowing { transform: translateX(0); }
+    body:has(.parlay-win) #peek-face { z-index: 10001; bottom: calc(12px + env(safe-area-inset-bottom)); }
     #peek-face .peek-standing, #peek-face .peek-walker { opacity: 0; transition: opacity .18s ease; }
-    #peek-face.is-counting .peek-standing, #peek-face.is-entering .peek-walker, #peek-face.is-leaving .peek-walker { opacity: 1; }
+    #peek-face.is-counting .peek-standing, #peek-face.is-bowing .peek-standing, #peek-face.is-entering .peek-walker, #peek-face.is-leaving .peek-walker { opacity: 1; }
     #peek-face .peek-walk-direction { transform-box: view-box; transform-origin: center; }
     #peek-face.is-leaving .peek-walk-direction { transform: scaleX(-1); }
     #peek-face .peek-thigh, #peek-face .peek-shin, #peek-face .peek-arm { transform-box: view-box; }
@@ -2968,7 +2969,10 @@
     #peek-face.is-entering .peek-arm, #peek-face.is-leaving .peek-arm { animation: peek-arm .7s ease-in-out infinite; }
     #peek-face.is-entering .peek-far, #peek-face.is-leaving .peek-far { animation-delay: -.35s; }
     #peek-face .peek-head, #peek-face .peek-eyes, #peek-face .peek-counting, #peek-face .peek-sparkle { transform-box: fill-box; transform-origin: center; }
+    #peek-face .peek-upper { transform-box: view-box; transform-origin: 90px 170px; }
     #peek-face.is-counting .peek-head { animation: peek-look 2.4s ease-in-out infinite; }
+    #peek-face.is-bowing .peek-upper { animation: peek-bow-body 4s ease-in-out both; }
+    #peek-face.is-bowing .peek-head { transform-origin: 50% 90%; animation: peek-bow 4s ease-in-out both; }
     #peek-face.is-counting .peek-eyes { animation: peek-blink 3.2s ease-in-out infinite; }
     #peek-face.is-counting .peek-counting { animation: peek-count-money .7s ease-in-out infinite; }
     #peek-face.is-counting .peek-sparkle { animation: peek-glint 1.4s ease-in-out infinite; }
@@ -2977,6 +2981,8 @@
     @keyframes peek-knee { 0%, 35%, 100% { transform: rotate(0); } 65% { transform: rotate(28deg); } }
     @keyframes peek-arm { 0%, 100% { transform: rotate(20deg); } 50% { transform: rotate(-20deg); } }
     @keyframes peek-look { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(3deg) translateY(2px); } }
+    @keyframes peek-bow-body { 0%, 15%, 100% { transform: none; } 35%, 60% { transform: rotate(4deg) scaleY(.95); } }
+    @keyframes peek-bow { 0%, 15%, 100% { transform: none; } 35%, 60% { transform: translateY(8px) rotate(12deg) scaleY(.8); } }
     @keyframes peek-blink { 0%, 43%, 48%, 100% { transform: scaleY(1); } 45% { transform: scaleY(.1); } }
     @keyframes peek-count-money { 0%, 100% { transform: translate(0, 0) rotate(0); } 45% { transform: translate(3px, -5px) rotate(-7deg); } }
     @keyframes peek-glint { 0%, 35%, 100% { opacity: 0; transform: scale(.4); } 55% { opacity: .8; transform: scale(1); } }
@@ -3410,6 +3416,7 @@
         <path d="M94 229l23-1 3 8 10 5c3 2 2 7-4 7h-20c-8 0-12-2-12-7z" fill="#30393a"/>
         <path d="M95 242q17 4 34 0" fill="none" stroke="#c3c4b8" stroke-width="2.5" stroke-linecap="round"/>
       </g>
+      <g class="peek-upper">
       <path d="M62 88q-18 3-24 20l-8 33q-2 9 6 12l18 1 3 22q33 7 66 0l3-24 16-2q8-2 6-11l-9-32q-6-16-24-19l-15-5H77z" fill="url(#peek-jacket)" stroke="#243832" stroke-width="2"/>
       <path d="M76 84l14 7 15-7 8 11-10 45H78L68 95z" fill="#eee9dc"/>
       <path d="M76 81v9q3 7 14 7t14-7v-9" fill="url(#peek-skin)"/>
@@ -3449,6 +3456,7 @@
         <path d="M116 132l4 4M113 135l4 4" fill="none" stroke="#a96c51" stroke-width=".8" stroke-linecap="round"/>
       </g>
       <path class="peek-sparkle" d="M128 103l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#f3d37b" opacity="0"/>
+      </g>
       </g>
       <g class="peek-walker">
         <g class="peek-walk-direction">
@@ -9875,6 +9883,7 @@
         return;
       }
       celebrationOpen = true;
+      window.wiselyCharacter?.celebrate("parlay");
       showParlayCelebration(celebrationQueue.shift());
     }
     function showParlayCelebration({ parlay, legs }) {
@@ -12163,6 +12172,10 @@
       }
       const label = trackerStats[tracker.stat].label.toLowerCase();
       const outcome = pickOutcome(tracker, snapshot);
+      if (!tracker.demo && previous && (!previous.error || previous.found === true) && outcome === "won" && pickOutcome(tracker, previous) !== "won" &&
+          (under ? !previous.wonNotified : !previous.hitNotified)) {
+        window.wiselyCharacter?.celebrate("pick");
+      }
       if (updatesEnabled && current >= tracker.target && !snapshot.hitNotified && previous) {
         if (under) {
           pushNotification("score", `${tracker.name} went over ${pickLine(tracker.target)} ${label} — Under lost. ❌`);
@@ -14271,26 +14284,53 @@
   const face = document.getElementById("peek-face");
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   if (!face || document.documentElement.classList.contains("embed")) return;
-  let timer;
-  function schedule() {
+  let timer, current = null, phase = "idle";
+  const pending = [];
+  function stop() {
     clearTimeout(timer);
-    face.classList.remove("is-entering", "is-counting", "is-leaving");
-    if (document.hidden || motion.matches) return;
-    timer = setTimeout(() => {
-      face.classList.add("is-entering");
-      timer = setTimeout(() => {
-        face.classList.remove("is-entering");
-        face.classList.add("is-counting");
-        timer = setTimeout(() => {
-          face.classList.remove("is-counting");
-          face.classList.add("is-leaving");
-          timer = setTimeout(schedule, 2000);
-        }, 4000);
-      }, 2000);
-    }, 10000 + Math.random() * 15000);
+    current = null;
+    phase = "idle";
+    face.classList.remove("is-entering", "is-counting", "is-bowing", "is-leaving");
   }
-  document.addEventListener("visibilitychange", schedule);
-  motion.addEventListener("change", schedule);
+  function show(kind) {
+    current = kind;
+    phase = "entering";
+    face.classList.add("is-entering");
+    timer = setTimeout(() => {
+      face.classList.remove("is-entering");
+      phase = kind === "parlay" ? "bowing" : "counting";
+      face.classList.add(kind === "parlay" ? "is-bowing" : "is-counting");
+      timer = setTimeout(() => {
+        face.classList.remove("is-counting", "is-bowing");
+        face.classList.add("is-leaving");
+        phase = "leaving";
+        timer = setTimeout(() => { stop(); schedule(); }, 2000);
+      }, 4000);
+    }, 2000);
+  }
+  function schedule() {
+    if (phase !== "idle") return;
+    clearTimeout(timer);
+    if (document.hidden || motion.matches) return;
+    if (pending.length) show(pending.shift());
+    else timer = setTimeout(() => show("random"), 10000 + Math.random() * 15000);
+  }
+  function suspend() {
+    if (current && current !== "random" && phase !== "leaving") pending.unshift(current);
+    stop();
+    if (motion.matches) pending.length = 0;
+    schedule();
+  }
+  window.wiselyCharacter = {
+    celebrate(kind) {
+      if (motion.matches || (kind !== "pick" && kind !== "parlay")) return;
+      if (kind === "parlay") pending.unshift(kind);
+      else pending.push(kind);
+      schedule();
+    }
+  };
+  document.addEventListener("visibilitychange", suspend);
+  motion.addEventListener("change", suspend);
   schedule();
 })();
 </script>

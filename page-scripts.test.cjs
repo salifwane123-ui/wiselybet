@@ -39,8 +39,9 @@ test("the decorative character walks in, counts, walks out and pauses for hidden
   };
   const math = Object.create(Math);
   math.random = () => 0.5;
+  const window = { matchMedia: () => motion };
   runInNewContext(script[1], {
-    document, window: { matchMedia: () => motion }, Math: math,
+    document, window, Math: math,
     setTimeout: (fn, delay) => { const id = ++nextTimer; timers.set(id, { fn, delay }); return id; },
     clearTimeout: id => timers.delete(id)
   });
@@ -80,6 +81,40 @@ test("the decorative character walks in, counts, walks out and pauses for hidden
   listeners.visibilitychange();
   assert.equal(classes.size, 0);
   assert.equal(timers.size, 0);
+
+  document.hidden = false;
+  listeners.visibilitychange();
+  window.wiselyCharacter.celebrate("pick");
+  assert.deepEqual([...classes], ["is-entering"], "a pick begins immediately rather than waiting for the random timer");
+  window.wiselyCharacter.celebrate("pick");
+  window.wiselyCharacter.celebrate("parlay");
+  runTimer(2000);
+  assert.deepEqual([...classes], ["is-counting"]);
+  runTimer(4000);
+  runTimer(2000);
+  assert.deepEqual([...classes], ["is-entering"]);
+  runTimer(2000);
+  assert.deepEqual([...classes], ["is-bowing"], "a completed parlay takes priority over queued picks");
+  runTimer(4000);
+  runTimer(2000);
+  runTimer(2000);
+  assert.deepEqual([...classes], ["is-counting"], "the second pick is not dropped");
+  document.hidden = true;
+  listeners.visibilitychange();
+  assert.equal(classes.size, 0);
+  assert.equal(timers.size, 0);
+  document.hidden = false;
+  listeners.visibilitychange();
+  assert.deepEqual([...classes], ["is-entering"], "a hidden-page interruption resumes the pending hit");
+  motion.matches = true;
+  listeners.motion();
+  assert.equal(classes.size, 0);
+  assert.equal(timers.size, 0);
+  window.wiselyCharacter.celebrate("parlay");
+  motion.matches = false;
+  listeners.motion();
+  assert.equal(timers.size, 1, "reduced motion discards celebrations rather than replaying them later");
+  assert.equal([...timers.values()][0].delay, 17500);
 });
 
 test("background bird flies occasionally and stops for reduced motion or hidden pages", () => {
