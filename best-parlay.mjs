@@ -1747,6 +1747,13 @@ export function reviewParlayLeg({ sport, market, player, side, line, book, odds,
   if (!bestParlayMarkets[sport]?.includes(market) || !["over", "under"].includes(side) || !Number.isFinite(line) || line <= 0) {
     return finish("unavailable", { notes: [{ tone: "warn", text: "This pick can't be reviewed" }] });
   }
+  if (tennisSupport.isTennis(sport)) {
+    if (game?.tennis?.review || game?.state === "post" && !game?.tennis?.complete) {
+      return finish("unavailable", { notes: [{ tone: "warn", text: "The tennis result is uncertain; check your sportsbook." }] });
+    }
+    if (game?.state === "post") return finish("final", { notes: [{ tone: "neutral", text: "The match is over; confirm settlement with your sportsbook." }] });
+    return finish("kept", { notes: [{ tone: "neutral", text: "Tennis picks are not re-lined or settled by this review; the tracker waits for a verified final." }] });
+  }
   if (game?.state === "post") return finish("final", { notes: [{ tone: "neutral", text: "The game is over" }] });
   // Game and team totals settle on the scoreboard; the review only reports hits, it does not re-line them.
   if (scoreParlayMarkets.has(market)) {

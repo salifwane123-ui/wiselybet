@@ -10948,7 +10948,7 @@
         const outcome = pickOutcome(tracker, snapshot);
         return { tone: outcome === "won" ? "hype" : outcome === "lost" ? "bad" : "idle",
           short: outcome === "live" ? "Awaiting final" : outcome,
-          text: snapshot.error || `${snapshot.periodLabel || "Match status unavailable"}. Tennis results are assessed only after a verified final; sportsbook rules apply.` };
+          text: snapshot.error || `${snapshot.periodLabel || "Match status unavailable"}. Tennis results are assessed only after a verified final; sportsbook rules apply. Automated review does not change tennis targets.` };
       }
       if (tracker.stat === "TD") {
         const outcome = pickOutcome(tracker, snapshot);

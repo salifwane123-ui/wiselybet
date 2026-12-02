@@ -79,6 +79,28 @@ test("tennis pregame suggestions only offer actual winner sides and half-game to
   assert.equal(run("all", { ...event, live: true }).legs.length, 0);
 });
 
+test("tennis parlay reviews never settle live totals or model match-winner lines", () => {
+  const sport = "tennis_atp_open";
+  bestParlayMarkets[sport] = ["match_winner", "totals"];
+  try {
+    const review = (market, game) => reviewParlayLeg({ sport, market, player: "Player A", side: "over",
+      line: market === "totals" ? 20.5 : 0.5, book: "draftkings", now, game });
+    const live = { state: "in", teams: [{ score: 12 }, { score: 11 }], tennis: { complete: false, review: false } };
+    for (const market of ["match_winner", "totals"]) {
+      const result = review(market, live);
+      assert.equal(result.status, "kept");
+      assert.equal(result.estimate, null);
+      assert.match(result.notes[0].text, /verified final/);
+      const interrupted = review(market, { ...live, state: "post", tennis: { complete: false, review: true } });
+      assert.equal(interrupted.status, "unavailable");
+      assert.match(interrupted.notes[0].text, /check your sportsbook/i);
+      assert.equal(review(market, { ...live, state: "post", tennis: { complete: true, review: false } }).status, "final");
+    }
+  } finally {
+    delete bestParlayMarkets[sport];
+  }
+});
+
 test("tennis scoreboard matches both players and does not settle retirements or ambiguous scores", () => {
   const a = { id: "1", athlete: { displayName: "José Player" }, winner: true, linescores: [{ value: 6 }, { value: 7 }] };
   const b = { id: "2", athlete: { displayName: "Other Player" }, winner: false, linescores: [{ value: 4 }, { value: 6 }] };

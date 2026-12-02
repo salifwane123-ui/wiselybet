@@ -1227,6 +1227,28 @@ test("Add to tracker tracks the parlay once, set to that sportsbook", () => {
   assert.equal(context.parlays.length, 1);
 });
 
+test("tennis parlay winner and total legs are saved with their actual match details and prices", () => {
+  noParlays();
+  const marketMap = { ...context.marketToTrackerStatBySport,
+    tennis_atp_open: { match_winner: "TWIN", totals: "TGAMES" } };
+  const legs = [
+    { sport: "tennis_atp_open", eventId: "tennis-a", player: "Player A", market: "match_winner",
+      line: 0.5, side: "over", price: 1.8, home: "Player A", away: "Player B", start: "2025-01-15T03:00:00Z" },
+    { sport: "tennis_atp_open", eventId: "tennis-b", player: "Player C vs Player D", market: "totals",
+      line: 22.5, side: "under", price: 1.9, home: "Player C", away: "Player D", start: "2025-01-15T04:00:00Z" }
+  ];
+  withGlobals({ marketToTrackerStatBySport: marketMap }, () => {
+    const result = openAtBook(legs, true, { sport: "tennis_atp_open", book: "draftkings" });
+    assert.equal(result.added.length, 2);
+    const saved = context.trackers.filter(item => item.parlay === result.parlay.id);
+    assert.deepEqual(plain(saved.map(item => [item.stat, item.target, item.side || "over", item.home, item.away, item.odds.price])), [
+      ["TWIN", 1, "over", "Player A", "Player B", 1.8],
+      ["TGAMES", 23, "under", "Player C", "Player D", 1.9]
+    ]);
+  });
+  noParlays();
+});
+
 test("Add to tracker puts the whole parlay in the tracker and opens the tracker on it, never the sportsbook", () => {
   noParlays();
   const calls = [];
