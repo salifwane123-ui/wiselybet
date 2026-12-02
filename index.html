@@ -5185,7 +5185,7 @@
       if (data.smart) return bestParlayMessage("No qualifying smart pair.",
         `Need two different games in your selection, with +100 or higher odds at ${title}. Each leg needs fresh, two-sided prices on the exact line from at least two books, each implying 75% or more after removing the margin. Live picks must also pass the performance check.`);
       if (data.gameFilter) return bestParlayMessage("Not enough qualifying picks.",
-        `At least two eligible ${data.gameFilter === "both" ? "live or upcoming" : data.gameFilter} picks are needed. ${criteria} We will check again automatically.`);
+        `At least two eligible ${data.gameFilter === "both" ? "live or upcoming" : data.gameFilter} picks are needed. ${criteria} Prices without a verifiable recent timestamp are excluded. We will check again automatically.`);
       if (data.rankBy === "live-positive") {
         return bestParlayMessage("Not enough qualifying live picks.",
           `Suggestions need at least two verified live picks at +100 or higher odds at ${title}, each with at least a 55% estimated hit chance. Upcoming games are excluded. We will check again automatically.`);
@@ -5474,6 +5474,7 @@
       if (legs.some(leg => leg.selectionBasis === "live-context")) {
         note("NBA and NFL picks are chosen and ordered by live evidence, not odds. The listed price is for the betslip. No hit percentage is estimated for a ticket containing these picks.");
       } else note("The parlay estimate multiplies the leg estimates as if they were independent. Related picks can hit or miss together. These estimates are not validated predictions.");
+      note("When building suggestions, prices with missing, inconsistent or outdated timestamps are excluded. Cached suggestions can age; check the betslip. A recent price does not guarantee a pick will win.");
       note("Check the sportsbook betslip before placing the bet; it may reject combinations or correlated picks.", true);
       if (sport === "all") {
         if (data.scope === "mixed") note("This suggestion combines live picks and upcoming-game prices.");

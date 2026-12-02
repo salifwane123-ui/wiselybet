@@ -893,6 +893,12 @@ function quoteIsFresh(market, bookmaker, fetchedAt, limit = parlayRules.staleQuo
   return !Number.isFinite(updated) || !Number.isFinite(fetchedAt) || fetchedAt - updated <= limit;
 }
 
+function suggestionQuoteIsFresh(market, bookmaker, fetchedAt, now, limit) {
+  const updated = Date.parse(market?.last_update || bookmaker?.last_update || "");
+  return Number.isFinite(updated) && Number.isFinite(fetchedAt) && Number.isFinite(now) &&
+    updated <= fetchedAt && fetchedAt <= now && now - updated <= limit;
+}
+
 // player key -> { player, lines: point -> { over, under } } for one book's market. Whole-game totals carry no
 // outcome description, so they group under the supplied game subject (the matchup name).
 function playerLines(market, gameSubject = "") {
@@ -1143,11 +1149,7 @@ export function buildBestParlay({
     const staleLimit = inPlay ? parlayRules.liveStaleQuote : parlayRules.staleQuote;
     const minBooks = inPlay || rankBy === "lowest-line" ? parlayRules.minLiveBooks : parlayRules.minBooks;
     const eligibleQuote = (quotedMarket, bookmaker) => {
-      if (!quoteIsFresh(quotedMarket, bookmaker, fetchedAt, staleLimit)) return false;
-      if (smart || contextOnly) {
-        const updated = Date.parse(quotedMarket?.last_update || bookmaker?.last_update || "");
-        if (!(updated <= fetchedAt && fetchedAt <= now && now - updated <= staleLimit)) return false;
-      }
+      if (!suggestionQuoteIsFresh(quotedMarket, bookmaker, fetchedAt, now, staleLimit)) return false;
       if (!liveOnly) return true;
       const updated = Date.parse(quotedMarket?.last_update || bookmaker?.last_update || "");
       return Number.isFinite(fetchedAt) && Number.isFinite(updated) &&

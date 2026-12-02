@@ -225,6 +225,32 @@ test("stale quotes don't count towards the consensus or the chosen book's price"
   assert.equal(result.bookGames, 1);
 });
 
+test("suggestions require verifiable current quote and fetch timestamps", () => {
+  const rows = [["Example", 20.5, ...prices(.6)]];
+  const valid = () => eventOdds({ draftkings: { player_points: rows }, fanduel: { player_points: rows } });
+  const event = game("g1", now + hour);
+  const run = (odds, fetchedAt = now, at = now) => buildBestParlay({
+    events: [event], oddsByEvent: new Map([["g1", { data: odds, fetchedAt }]]),
+    book: "draftkings", markets: nba, rankBy: "pregame-probability", now: at
+  });
+  assert.equal(run(valid()).legs.length, 1);
+  for (const index of [0, 1]) {
+    const missing = valid();
+    delete missing.bookmakers[index].last_update;
+    delete missing.bookmakers[index].markets[0].last_update;
+    const legs = run(missing).legs;
+    assert.equal(legs.length, index === 0 ? 0 : 1);
+    if (legs.length) assert.equal(legs[0].books, 1);
+  }
+  const fallback = valid();
+  delete fallback.bookmakers[0].markets[0].last_update;
+  assert.equal(run(fallback).legs.length, 1);
+  assert.equal(run(valid(), NaN).legs.length, 0);
+  assert.equal(run(valid(), now + 1).legs.length, 0);
+  assert.equal(run(eventOdds({ draftkings: { player_points: rows }, fanduel: { player_points: rows } }, now + minute)).legs.length, 0);
+  assert.equal(run(valid(), now, now + 21 * minute).legs.length, 0);
+});
+
 test("injured players are skipped and counted", () => {
   const rows = [["LeBron James", 24.5, ...prices(0.6)], ["Austin Reaves", 15.5, ...prices(0.55)]];
   const result = build([game("g1", now + hour)], {
