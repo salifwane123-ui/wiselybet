@@ -371,7 +371,7 @@ test("slow parlay odds checks do not block or overlap the live-score notificatio
 test("background suggestions use the saved sportsbook, sports, game mode and strategy", async () => {
   const calls = [];
   const c = {
-    bestParlayMarkets: { basketball_nba: [], icehockey_nhl: [] }, parlayBooks: new Set(["fanduel"]), parlayAlerts,
+    bestParlayMarkets: { basketball_nba: [], icehockey_nhl: [] }, parlayBooks: new Set(["fanduel"]), parlayAlerts: { ...parlayAlerts, suggestionsPaused: false },
     bestParlayFor: async (...args) => { calls.push(args); return alertData(); },
     bestParlayForAllSports: async (...args) => { calls.push(args); return alertData(); },
     smartTicket: data => ({ ...data, smart: true })
@@ -395,6 +395,21 @@ test("background suggestions use the saved sportsbook, sports, game mode and str
   assert.equal(await c.parlayForAlerts({ ...settings, parlaySports: [] }), null);
   assert.equal(await c.parlayForAlerts({ ...settings, parlayBook: "" }), null);
   assert.equal(calls.length, 5);
+});
+
+test("paused suggestions do not build background tickets or open old notification snapshots", async () => {
+  const messages = [];
+  const c = {
+    parlayAlerts, bestParlayFor() { throw new Error("Must not build suggestions"); },
+    console: { error() {} }, showBanner: message => messages.push(message)
+  };
+  const from = httpSource.indexOf("async function parlayForAlerts(");
+  runInNewContext(httpSource.slice(from, httpSource.indexOf("const rateWindowMs", from)), c);
+  assert.equal(await c.parlayForAlerts({}), null);
+  const open = html.indexOf("    const pendingParlayAlertKey =");
+  runInNewContext(html.slice(open, html.indexOf("    // A short note that the picks are in the tracker", open)), c);
+  await c.openParlayNotification("12345678-1234-1234-1234-123456789abc", {});
+  assert.match(messages[0], /paused/i);
 });
 
 test("suggestion push retains the ticket ID when opening existing or closed windows", async () => {
@@ -428,7 +443,7 @@ test("notification clicks use saved picks, persist tracking, and keep the ticket
   const ticket = { id, createdAt: Date.now(), sport: "basketball_nba", book: "fanduel",
     legs: [alertLeg("Alpha", { sport: "basketball_nba" }), alertLeg("Bravo", { sport: "basketball_nba", side: "under", price: 1.8 })] };
   const c = {
-    parlayAlerts, URL, URLSearchParams, location: { href: `https://example.test/?parlayAlert=${id}`, search: "" },
+    parlayAlerts: { ...parlayAlerts, suggestionsPaused: false }, URL, URLSearchParams, location: { href: `https://example.test/?parlayAlert=${id}`, search: "" },
     history: { replaceState() {} }, navigator: { locks: { request: async (key, add) => add() } },
     window: { wiselyPremium: false, location: { assign: url => redirects.push(url) } },
     sessionStorage: { getItem: key => session.get(key), setItem: (key, value) => session.set(key, value), removeItem: key => session.delete(key) },

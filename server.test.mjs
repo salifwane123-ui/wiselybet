@@ -103,7 +103,7 @@ test("notification tickets are account-owned and cannot be supplied by client ac
   const cookie = await signUp("notified-player");
   await save(cookie, { "courtside.parlayAlertTickets.v1": JSON.stringify([{ id }]) });
   assert.equal((await savedData(cookie))["courtside.parlayAlertTickets.v1"], undefined);
-  assert.equal((await get(`/api/parlay-alert?id=${id}`, cookie)).status, 404);
+  assert.equal((await get(`/api/parlay-alert?id=${id}`, cookie)).status, 503);
 
   const source = await readFile(join(directory, "server.mjs"), "utf8");
   const start = source.indexOf('    if (url.pathname === "/api/parlay-alert")');
@@ -115,7 +115,7 @@ test("notification tickets are account-owned and cannot be supplied by client ac
   };
   let account = "owner";
   const read = runInNewContext(`async (url, response, userKey) => { ${source.slice(start, end)} }`, {
-    parlayAlertTicketsKey: "tickets", parlayAlerts,
+    parlayAlertTicketsKey: "tickets", parlayAlerts: { ...parlayAlerts, suggestionsPaused: false },
     getUserData: async key => key === account ? { tickets: JSON.stringify([ticket]) } : {},
     sendJson: (response, status, data) => Object.assign(response, { status, data })
   });
@@ -130,22 +130,22 @@ test("notification tickets are account-owned and cannot be supplied by client ac
   assert.equal((await readFor("owner")).status, 404);
 });
 
-test("upcoming NBA/NFL suggestions return no market-based picks even without an odds key", async () => {
+test("suggestions are paused across sports, strategies and game modes without an odds key", async () => {
   for (const selection of ["sport=basketball_nba", "sport=americanfootball_nfl", "sport=all&sports=basketball_nba,americanfootball_nfl"]) {
-    const reply = await request(`/api/best-parlay?${selection}&book=fanduel&games=upcoming&strategy=smart`);
-    assert.equal(reply.status, 200);
-    const result = await reply.json();
-    assert.equal(result.rankBy, "live-performance");
-    assert.equal(result.scope, "soon");
-    assert.ok(result.contextSports.length);
-    assert.deepEqual(result.legs, []);
-    assert.deepEqual(result.alternates, []);
+    for (const games of ["live", "upcoming", "both"]) for (const strategy of ["smart", "standard"]) {
+      const reply = await request(`/api/best-parlay?${selection}&book=fanduel&games=${games}&strategy=${strategy}`);
+      assert.equal(reply.status, 200);
+      const result = await reply.json();
+      assert.equal(result.status, "paused");
+      assert.match(result.message, /paused.*validated/i);
+      assert.deepEqual(result.legs, []);
+      assert.deepEqual(result.alternates, []);
+    }
   }
-  // The player-props-only preference is accepted and the markets list drops game and team totals.
-  const propsOnly = await request("/api/best-parlay?sport=americanfootball_nfl&book=fanduel&games=upcoming&strategy=smart&totals=off");
-  assert.equal(propsOnly.status, 200);
-  const trimmed = await propsOnly.json();
-  assert.ok(!(trimmed.markets || []).some(market => market === "totals" || market === "team_totals"));
+  const expert = await request("/api/expert-picks");
+  assert.equal(expert.status, 200);
+  assert.deepEqual((await expert.json()).picks, []);
+  assert.equal((await (await request("/api/expert-picks")).json()).status, "paused");
 });
 
 function request(path, { method = "GET", body, cookie, headers = {}, redirect = "follow" } = {}) {

@@ -1,4 +1,7 @@
 (function (root) {
+  const suggestionsPaused = true;
+  const pauseMessage = "Suggestions are paused until the evidence for each leg and the sportsbook price can be validated. No pick is guaranteed to win.";
+
   // Smart pair used to be the default, so a saved "smart" counts only once it is picked from the strategy menu.
   function strategy(settings) {
     return settings?.parlayStrategy === "smart" && settings.parlayStrategyChosen === true ? "smart" : "standard";
@@ -96,7 +99,7 @@
     };
   }
 
-  const support = { strategy, legTarget, selectLegs, check, validateTicket };
+  const support = { suggestionsPaused, pauseMessage, strategy, legTarget, selectLegs, check, validateTicket };
   if (typeof module !== "undefined" && module.exports) module.exports = support;
   else root.parlayAlerts = support;
 })(globalThis);

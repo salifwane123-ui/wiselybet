@@ -2240,6 +2240,7 @@
     @keyframes bp-pulse { 50% { opacity: .35; } }
     .bp-sub { display: none; margin: 2px 0 0; overflow: hidden; color: var(--muted); font-size: .68rem; text-overflow: ellipsis; white-space: nowrap; }
     .bp-pickers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+    .best-parlay.is-paused .bp-pickers { display: none; }
     .bp-select { width: auto; max-width: 100%; height: 30px; min-height: 0; padding: 0 4px 0 8px; border: 1px solid rgba(201,239,91,.32); border-radius: 8px; background: #121611; color: #e7f7b0; font-size: .74rem; font-weight: 700; color-scheme: dark; cursor: pointer; }
     .bp-select:hover { border-color: rgba(201,239,91,.6); }
     .bp-select[hidden] { display: none; }
@@ -4946,6 +4947,13 @@
     async function loadBestParlay() {
       if (!bestParlayElement || embedMode) return;
       const state = bestParlayState;
+      if (parlayAlerts.suggestionsPaused) {
+        state.request += 1;
+        state.data = null;
+        state.loading = false;
+        renderBestParlay();
+        return;
+      }
       const sport = bestParlaySport();
       const side = bestParlaySide();
       const games = bestParlayGames();
@@ -5268,6 +5276,25 @@
 
     function drawBestParlay() {
       if (!bestParlayElement) return;
+      if (parlayAlerts.suggestionsPaused) {
+        bestParlayElement.hidden = embedMode;
+        bestParlayElement.classList.add("is-paused");
+        bestParlayElement.classList.remove("has-legs", "is-single");
+        bestParlayState.shown = null;
+        bpSportLabel.textContent = "";
+        bpScopeLabel.hidden = true;
+        bpSubText.textContent = "Suggestions paused";
+        bpSubText.title = parlayAlerts.pauseMessage;
+        bpPreviousNote.hidden = true;
+        bpViewport.replaceChildren(bestParlayMessage("Parlay suggestions are paused.", parlayAlerts.pauseMessage));
+        bpStats.replaceChildren();
+        document.getElementById("bp-legs-content").replaceChildren();
+        setBestParlayExpanded(false);
+        bpCounter.textContent = "";
+        bpProgressBar.classList.remove("run");
+        return;
+      }
+      bestParlayElement.classList.remove("is-paused");
       const sport = bestParlaySport();
       bestParlayElement.hidden = embedMode;
       if (bestParlayElement.hidden) {
@@ -5737,6 +5764,7 @@
     const pendingParlayAlertKey = "wiselybet.pendingParlayAlert.v1";
     async function openParlayNotification(id, ticket = null) {
       try {
+        if (parlayAlerts.suggestionsPaused) throw new Error(parlayAlerts.pauseMessage);
         if (!/^[\da-f-]{36}$/i.test(id || "")) throw new Error("This older notification has no saved parlay. Choose a current suggestion instead.");
         sessionStorage.setItem(pendingParlayAlertKey, JSON.stringify({ id, ticket, owner: window.wiselyUser || null }));
         if (!window.wiselyPremium) {
@@ -14432,6 +14460,14 @@
 (() => {
   const status = document.getElementById("expert-status"), list = document.getElementById("expert-cards");
   const view = document.getElementById("expert-view");
+  if (parlayAlerts.suggestionsPaused) {
+    status.textContent = parlayAlerts.pauseMessage;
+    list.replaceChildren();
+    view.hidden = true;
+    document.querySelector('label[for="expert-view"]').hidden = true;
+    document.getElementById("expert-rule").hidden = true;
+    return;
+  }
   const localTime = value => new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
   let feed, failed = false, loading = false, expiry, signature = "";
   function render() {

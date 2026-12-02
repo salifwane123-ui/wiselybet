@@ -1144,6 +1144,7 @@ async function bestParlayForAllSports(book, premium, sideFilter = "all", rankBy 
 }
 
 async function parlayForAlerts(settings) {
+  if (parlayAlerts.suggestionsPaused) return null;
   const available = Object.keys(bestParlayMarkets);
   const sports = Array.isArray(settings.parlaySports) ? available.filter(sport => settings.parlaySports.includes(sport))
     : available.includes(settings.parlaySport) ? [settings.parlaySport] : available;
@@ -1618,7 +1619,8 @@ const server = createServer(async (request, response) => {
     if (url.pathname === "/parlay-alerts.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "parlay-alerts.js")));
     if (url.pathname === "/player-search.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "player-search.js")));
     if (url.pathname === "/healthz") return sendStatic(response, "text/plain", "ok");
-    if (url.pathname === "/api/expert-picks") return await sendJson(response, 200, await readExpertFeed());
+    if (url.pathname === "/api/expert-picks") return await sendJson(response, 200,
+      parlayAlerts.suggestionsPaused ? { status: "paused", message: parlayAlerts.pauseMessage, picks: [] } : await readExpertFeed());
     if (url.pathname === "/api/auth/config") return await sendJson(response, 200, { firebase: firebaseWebConfig() });
     if (Object.hasOwn(publicPages, url.pathname)) return await sendPage(response, 200, publicPages[url.pathname]);
     if (url.pathname === "/legal.css") return sendStatic(response, "text/css; charset=utf-8", await readFile(join(directory, "legal.css")));
@@ -1705,6 +1707,7 @@ const server = createServer(async (request, response) => {
     }
 
     if (url.pathname === "/api/parlay-alert") {
+      if (parlayAlerts.suggestionsPaused) return await sendJson(response, 503, { error: parlayAlerts.pauseMessage });
       const id = url.searchParams.get("id");
       const data = await getUserData(userKey);
       const tickets = JSON.parse(data[parlayAlertTicketsKey] || "[]");
@@ -1816,6 +1819,9 @@ const server = createServer(async (request, response) => {
           await sendJson(response, 400, { error: "Select at least one supported sport." });
           return;
         }
+        if (parlayAlerts.suggestionsPaused) return await sendJson(response, 200, {
+          status: "paused", message: parlayAlerts.pauseMessage, sport: "all", book, side: sideFilter, gameFilter, smart, legs: [], alternates: []
+        });
         const result = await bestParlayForAllSports(book, premium, sideFilter, "live-performance", selectedSports, gameFilter, smart, totals);
         await sendJson(response, 200, smart ? smartTicket(result) : result);
         return;
@@ -1824,6 +1830,9 @@ const server = createServer(async (request, response) => {
         await sendJson(response, 400, { error: "Best parlays are not available for this sport." });
         return;
       }
+      if (parlayAlerts.suggestionsPaused) return await sendJson(response, 200, {
+        status: "paused", message: parlayAlerts.pauseMessage, sport, book, side: sideFilter, gameFilter, smart, legs: [], alternates: []
+      });
       const result = await bestParlayFor(sport, book, premium, { sideFilter, rankBy: "live-performance", gameFilter, smart, totals });
       await sendJson(response, 200, smart ? smartTicket(result) : result);
       return;
@@ -2220,7 +2229,7 @@ server.listen(port, host, () => {
     const reply = await fetch(`http://127.0.0.1:${port}/api/live-game?${params}`, { headers: { "x-wb-internal": internalToken } });
     if (!reply.ok) throw new Error(`live-game ${reply.status}`);
     return reply.json();
-  }, parlayForAlerts);
+  }, parlayAlerts.suggestionsPaused ? null : parlayForAlerts);
 });
 
 // Render stops the old instance with SIGTERM on every deploy: finish the requests in flight, then exit.

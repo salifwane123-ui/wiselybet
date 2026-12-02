@@ -4,6 +4,7 @@ const { readFileSync } = require("node:fs");
 const { runInNewContext } = require("node:vm");
 const soccerSupport = require("./soccer.js");
 const parlayAlerts = require("./parlay-alerts.js");
+const unpausedAlerts = { ...parlayAlerts, suggestionsPaused: false };
 const html = readFileSync("index.html", "utf8");
 const server = readFileSync("server.mjs", "utf8");
 const slice = (text, start, end) => {
@@ -102,7 +103,7 @@ test("explicit game filters use only the chosen slate and Both merges live with 
 });
 
 test("game preference defaults to Live and changes the request while invalidating old data", async () => {
-  const c = { settings: {}, parlayAlerts, rememberBestParlay() {}, announceBestParlaySuggestions: async () => {} };
+  const c = { settings: {}, parlayAlerts: unpausedAlerts, rememberBestParlay() {}, announceBestParlaySuggestions: async () => {} };
   runInNewContext(slice(html, "    function bestParlayGames(", "    function bestParlayBook("), c);
   assert.equal(c.bestParlayGames(), "live");
   c.settings.parlayGames = "both";
@@ -171,7 +172,7 @@ function setup(settings = {}) {
   const options = { children: [], append(node) { this.children.push(node); },
     querySelectorAll() { return this.children.map(label => label.children[0]); } };
   const context = {
-    settings, supportedSports, soccerSupport, isSoccer: soccerSupport.isSoccer, bestParlayGames: () => "live",
+    settings, supportedSports, soccerSupport, parlayAlerts: unpausedAlerts, isSoccer: soccerSupport.isSoccer, bestParlayGames: () => "live",
     bestParlayTotals: () => true,
     parlayLegTarget: () => 2, bestParlayLegsFor: data => parlayAlerts.selectLegs(data, 2),
     playerPropSports: {}, bpSportSelect: { querySelector: () => options },
@@ -546,7 +547,7 @@ test("one qualifying live leg from each selected sport forms a cross-sport parla
 
 test("a failed refresh clears unverified current suggestions", async () => {
   const c = {
-    bestParlayElement: {}, embedMode: false, settings: {},
+    bestParlayElement: {}, embedMode: false, settings: {}, parlayAlerts: unpausedAlerts,
     bestParlayState: { sport: "basketball_nba", side: "all", book: "fanduel", request: 0, data: { legs: [{ price: 2 }] } },
     bestParlaySport: () => "basketball_nba", bestParlaySide: () => "all", bestParlayBook: () => "fanduel", bestParlayGames: () => "live",
     bestParlayTotals: () => true,
@@ -556,6 +557,56 @@ test("a failed refresh clears unverified current suggestions", async () => {
   await c.loadBestParlay();
   assert.equal(c.bestParlayState.data, null);
   assert.equal(c.bestParlayState.error, "Feed unavailable");
+});
+
+test("pause clears in-flight and saved suggestions and renders the reason without showing old legs", async () => {
+  let resolve;
+  const alerts = { ...parlayAlerts, suggestionsPaused: false };
+  const state = { request: 0 };
+  const c = {
+    parlayAlerts: alerts, bestParlayElement: { classList: { add() {}, remove() {} } }, embedMode: false, bestParlayState: state,
+    bestParlaySport: () => "basketball_nba", bestParlaySide: () => "all", bestParlayBook: () => "fanduel",
+    bestParlayGames: () => "live", bestParlayTotals: () => true, settings: {},
+    renderBestParlay() {}, getJson: () => new Promise(done => { resolve = done; })
+  };
+  runInNewContext(slice(html, "    async function loadBestParlay(", "    function refreshBestParlayIfOld("), c);
+  const pending = c.loadBestParlay();
+  alerts.suggestionsPaused = true;
+  await c.loadBestParlay();
+  resolve({ legs: [{ player: "Old pick" }, { player: "Other pick" }] });
+  await pending;
+  assert.equal(state.data, null);
+  assert.equal(state.loading, false);
+
+  let displayed;
+  Object.assign(c, {
+    bpSportLabel: {}, bpScopeLabel: {}, bpSubText: {}, bpPreviousNote: {}, bpStats: { replaceChildren() {} },
+    bpViewport: { replaceChildren(value) { displayed = value; } },
+    bpCounter: {}, bpProgressBar: { classList: { remove() {} } },
+    document: { getElementById: () => ({ replaceChildren() {} }) },
+    bestParlayMessage: (title, text) => ({ title, text }), setBestParlayExpanded() {},
+    previousBestParlay() { throw new Error("Saved suggestions must not be shown during the pause"); }
+  });
+  state.shown = { legs: [{ player: "Old pick" }] };
+  runInNewContext(slice(html, "    function drawBestParlay(", "    function renderBestParlayStats("), c);
+  c.drawBestParlay();
+  assert.equal(state.shown, null);
+  assert.match(displayed.title, /paused/i);
+  assert.match(displayed.text, /validated/i);
+});
+
+test("expert suggestions are hidden without fetching the published feed during the pause", () => {
+  const status = {}, list = { replaceChildren() { this.cleared = true; } }, view = {}, rule = {}, label = {};
+  const nodes = { "expert-status": status, "expert-cards": list, "expert-view": view, "expert-rule": rule };
+  const c = { parlayAlerts, document: { getElementById: id => nodes[id], querySelector: () => label },
+    fetch() { throw new Error("Paused expert picks must not be fetched"); } };
+  const script = "(() => {\n" + slice(html, '  const status = document.getElementById("expert-status")', "</script>");
+  runInNewContext(script, c);
+  assert.match(status.textContent, /paused/i);
+  assert.equal(list.cleared, true);
+  assert.equal(view.hidden, true);
+  assert.equal(rule.hidden, true);
+  assert.equal(label.hidden, true);
 });
 
 test("the latest qualifying parlay survives empty and failed refreshes without becoming current data", async () => {
@@ -568,7 +619,7 @@ test("the latest qualifying parlay survives empty and failed refreshes without b
   let result = data([leg("Alpha"), leg("Bravo")]);
   const alerts = [];
   const c = {
-    settings: { parlayStrategy: "standard" }, bestParlayElement: {}, embedMode: false, bestParlayState: { request: 0 },
+    settings: { parlayStrategy: "standard" }, parlayAlerts: unpausedAlerts, bestParlayElement: {}, embedMode: false, bestParlayState: { request: 0 },
     bestParlaySport: () => "basketball_nba", bestParlayBook: () => book, bestParlaySide: () => "all", bestParlayGames: () => "live",
     bestParlayTotals: () => true,
     parlayLegTarget: () => 2, bestParlayLegsFor: value => parlayAlerts.selectLegs(value, 2, () => removed),
