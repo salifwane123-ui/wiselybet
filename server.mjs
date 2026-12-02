@@ -1706,7 +1706,8 @@ const server = createServer(async (request, response) => {
     }
     // Guests may open the main page and the live scores; the odds and everything else need an account.
     const guestAllowed = ["/", "/index.html", "/api/live-scores", "/api/matchup-insight", "/api/live-game", "/api/preview", "/api/preview-props", "/api/sports", "/api/events", "/api/player-props", "/api/player-injuries", "/api/players", "/api/best-parlay", "/api/competition", "/api/news", "/game"].includes(url.pathname) ||
-      /^\/sounds\/[\w-]+\.(mp3|wav|ogg|m4a)$/i.test(url.pathname);
+      /^\/sounds\/[\w-]+\.(mp3|wav|ogg|m4a)$/i.test(url.pathname) ||
+      /^\/(sw|soccer|tennis|football|parlay-alerts|parlay-screenshots|player-search|player-stats|client-errors)\.js$/i.test(url.pathname);
     if (!userKey && !guestAllowed) {
       if (url.pathname.startsWith("/api/")) return await sendJson(response, 401, { error: "Sign in to see the odds." });
       // /subscribe is the only page that needs an account; any other unknown address is a missing page.
