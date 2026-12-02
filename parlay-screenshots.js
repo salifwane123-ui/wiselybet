@@ -4,10 +4,10 @@
       const ui = new ParlayScreenshotUI();
       ui.initialize();
       window.parlayScreenshotUI = ui;
-      // Retry if tracker-dock wasn't ready yet
-      if (!document.getElementById('submit-parlay-screenshot-btn')) {
+    // Retry if sidebar nav wasn't ready yet
+    if (!document.getElementById('submit-parlay-screenshot-link')) {
         setTimeout(() => {
-          if (!document.getElementById('submit-parlay-screenshot-btn')) {
+        if (!document.getElementById('submit-parlay-screenshot-link')) {
             ui.createButton();
           }
         }, 500);
@@ -17,10 +17,10 @@
     const ui = new ParlayScreenshotUI();
     ui.initialize();
     window.parlayScreenshotUI = ui;
-    // Retry if tracker-dock wasn't ready yet
-    if (!document.getElementById('submit-parlay-screenshot-btn')) {
+  // Retry if sidebar nav wasn't ready yet
+  if (!document.getElementById('submit-parlay-screenshot-link')) {
       setTimeout(() => {
-        if (!document.getElementById('submit-parlay-screenshot-btn')) {
+      if (!document.getElementById('submit-parlay-screenshot-link')) {
           ui.createButton();
         }
       }, 500);
