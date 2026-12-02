@@ -1,7 +1,9 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
-const { runInNewContext } = require("node:vm");
+const { runInNewContext: runInVm } = require("node:vm");
+const tennisSupport = require("./tennis.js");
+const runInNewContext = (code, context) => runInVm(code, Object.assign(context, { tennisSupport }));
 const soccerSupport = require("./soccer.js");
 const parlayAlerts = require("./parlay-alerts.js");
 const unpausedAlerts = { ...parlayAlerts, suggestionsPaused: false, suggestionHistoryPaused: false, suggestionAlertsPaused: false };

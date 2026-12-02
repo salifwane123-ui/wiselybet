@@ -11,6 +11,7 @@ import { createFeedReader } from "./expert-feed.mjs";
 import { loadCompetitionEvidence } from "./competition-history.mjs";
 import { createAdminService } from "./admin.mjs";
 import soccerSupport from "./soccer.js";
+import tennisSupport from "./tennis.js";
 import playerSearch from "./player-search.js";
 import parlayAlerts from "./parlay-alerts.js";
 
@@ -108,6 +109,13 @@ playerPropMarkets.americanfootball_nfl = new Set([...playerPropMarkets.americanf
   "player_pass_rush_yds", "player_rush_reception_yds", "player_anytime_td"]);
 for (const [key, league] of Object.entries(soccerSupport.leagues)) {
   if (league.props) playerPropMarkets[key] = new Set([...soccerSupport.markets.map(([market]) => market), "totals", "team_totals"]);
+}
+function registerTennisSports(sports) {
+  for (const sport of sports || []) {
+    if (!sport.active || !tennisSupport.isTennis(sport.key)) continue;
+    bestParlayMarkets[sport.key] = ["match_winner", "totals"];
+    playerPropMarkets[sport.key] = new Set(["match_winner", "totals"]);
+  }
 }
 // Game-level Over/Unders (the whole game's and one team's score) ride the same event-odds path as player props.
 const gameTotalMarkets = new Set(["totals", "team_totals"]);
@@ -375,6 +383,16 @@ function teamsMatch(eventTeam, requestedTeam, sport = "") {
 // The live box score and play-by-play for one game, as /api/live-game returns it. A game ESPN can't find on that
 // date throws an error with status 404 and `noGame` set.
 async function fetchLiveGame(sport, date, home, away) {
+  if (tennisSupport.isTennis(sport)) {
+    const url = new URL(`https://site.api.espn.com/apis/site/v2/sports/tennis/${tennisSupport.tour(sport)}/scoreboard`);
+    url.searchParams.set("dates", date.replace(/-/g, ""));
+    const game = tennisSupport.matchGame(await fetchEspnJson(url), sport, home, away);
+    if (game) return game;
+    const error = new Error("ESPN has no uniquely matched tennis game on this date.");
+    error.status = 404;
+    error.noGame = true;
+    throw error;
+  }
   const espnSport = espnScoreboardSports[sport];
   const espnDate = date.replace(/-/g, "");
   const scoreboardUrl = new URL(
@@ -746,7 +764,8 @@ async function fetchEventOdds(endpoint, parameters, load) {
 async function parlayEventOdds(sport, event, book, premium, now, rankBy = "strength", sportMarkets = bestParlayMarkets[sport]) {
   const endpoint = `sports/${encodeURIComponent(sport)}/events/${encodeURIComponent(event.id)}/odds/`;
   const load = params => fetchEventOdds(endpoint, params);
-  const withAlternates = markets => ["lowest-line", "live-positive", "live-performance", "pregame-probability"].includes(rankBy)
+  const withAlternates = markets => tennisSupport.isTennis(sport) ? markets.map(market => market === "match_winner" ? "h2h" : market)
+    : ["lowest-line", "live-positive", "live-performance", "pregame-probability"].includes(rankBy)
     ? markets.flatMap(market => marketsWithoutAlternates.has(market) ? [market] : [market, alternateMarketKey(market)])
     : markets;
   const allMarkets = withAlternates(sportMarkets).join(",");
@@ -764,13 +783,14 @@ async function parlayEventOdds(sport, event, book, premium, now, rankBy = "stren
       };
     }
   }
-  return entry;
+  return tennisSupport.isTennis(sport) ? { ...entry, data: tennisSupport.odds(entry.data) } : entry;
 }
 
 async function buildParlayResponse(sport, book, premium, { maxGames = parlayRules.maxGames, includeScore = false, sideFilter = "all", rankBy = "strength", gameFilter = "", smart = false, totals = true } = {}) {
   const liveOnly = ["live-positive", "live-performance"].includes(rankBy);
   const contextOnly = rankBy === "live-performance" && contextParlaySport(sport);
-  const injuriesTask = cached(`parlay-injuries:${sport}`, 10 * 60_000, () => fetchPlayerInjuries(sport)).catch(() => null);
+  const injuriesTask = tennisSupport.isTennis(sport) ? Promise.resolve(null)
+    : cached(`parlay-injuries:${sport}`, 10 * 60_000, () => fetchPlayerInjuries(sport)).catch(() => null);
   const now = Date.now();
   const events = await fetchOddsApi(`sports/${encodeURIComponent(sport)}/events`, {});
   // Suggestions can be limited to player props when the user turns game and team totals off.
@@ -1625,6 +1645,7 @@ const server = createServer(async (request, response) => {
     }
     if (url.pathname === "/sw.js") return sendStatic(response, "text/javascript; charset=utf-8", serviceWorker);
     if (url.pathname === "/soccer.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "soccer.js")));
+    if (url.pathname === "/tennis.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "tennis.js")));
     if (url.pathname === "/football.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "football.js")));
     if (url.pathname === "/parlay-alerts.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "parlay-alerts.js")));
     if (url.pathname === "/player-search.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "player-search.js")));
@@ -1785,6 +1806,7 @@ const server = createServer(async (request, response) => {
 
     if (url.pathname === "/api/sports") {
       const sports = await fetchOddsApi("sports/");
+      registerTennisSports(sports);
       await sendJson(response, 200, sports);
       return;
     }
@@ -1802,6 +1824,10 @@ const server = createServer(async (request, response) => {
     }
 
     if (url.pathname === "/api/best-parlay") {
+      if (tennisSupport.isTennis(url.searchParams.get("sport")) ||
+          String(url.searchParams.get("sports") || "").split(",").some(tennisSupport.isTennis)) {
+        registerTennisSports(await fetchOddsApi("sports/"));
+      }
       const strategy = url.searchParams.get("strategy") || "standard";
       if (!["smart", "standard"].includes(strategy)) return sendJson(response, 400, { error: "Choose Smart pair or a standard parlay." });
       const smart = strategy === "smart";
@@ -1881,6 +1907,9 @@ const server = createServer(async (request, response) => {
       const sport = url.searchParams.get("sport") || "";
       const eventId = url.searchParams.get("eventId") || "";
       const market = url.searchParams.get("market") || "";
+      if (tennisSupport.isTennis(sport) && !Object.hasOwn(playerPropMarkets, sport)) {
+        registerTennisSports(await fetchOddsApi("sports/"));
+      }
       if (!Object.hasOwn(playerPropMarkets, sport)) {
         await sendJson(response, 400, { error: soccerSupport.isSoccer(sport)
           ? "Champions League player props are not currently covered by the odds provider. Match odds and live match data remain available."
@@ -1912,7 +1941,12 @@ const server = createServer(async (request, response) => {
 
       const endpoint = `sports/${encodeURIComponent(sport)}/events/${encodeURIComponent(eventId)}/odds/`;
       let props;
-      if (book) {
+      if (tennisSupport.isTennis(sport)) {
+        const providerMarket = market === "match_winner" ? "h2h" : market;
+        props = await fetchOddsApi(endpoint, { ...(book ? { bookmakers: book } : { regions }),
+          markets: providerMarket, oddsFormat: "decimal", includeLinks: "true" });
+        props = tennisSupport.odds(props);
+      } else if (book) {
         // One sportsbook's main and alternate lines, so lower lines can be suggested before higher ones.
         const base = { bookmakers: book, oddsFormat: "decimal", includeLinks: "true" };
         try {
@@ -2110,7 +2144,7 @@ const server = createServer(async (request, response) => {
     if (url.pathname === "/api/live-scores") {
       const sport = url.searchParams.get("sport") || "";
       const date = url.searchParams.get("date") || "";
-      const espnSport = espnScoreboardSports[sport];
+      const espnSport = tennisSupport.isTennis(sport) ? `tennis/${tennisSupport.tour(sport)}` : espnScoreboardSports[sport];
       if (!espnSport) {
         await sendJson(response, 400, { error: "Live scores are not supported for this sport." });
         return;
@@ -2125,6 +2159,22 @@ const server = createServer(async (request, response) => {
       );
       scoreboardUrl.searchParams.set("dates", date.replace(/-/g, ""));
       const scoreboard = await fetchEspnJson(scoreboardUrl);
+      if (tennisSupport.isTennis(sport)) {
+        const oddsEvents = await fetchOddsApi(`sports/${encodeURIComponent(sport)}/events/`, {});
+        const events = tennisSupport.matches(scoreboard).flatMap(({ match }) => {
+          const names = (match.competitors || []).map(item => item.athlete?.displayName);
+          if (names.length !== 2 || names.some(name => !name)) return [];
+          const namesKey = names.map(tennisSupport.nameKey).sort().join("|");
+          const matchingOdds = oddsEvents.filter(event => [event.home_team, event.away_team].map(tennisSupport.nameKey).sort().join("|") === namesKey);
+          if (matchingOdds.length !== 1) return [];
+          const game = tennisSupport.matchGame(scoreboard, sport, matchingOdds[0].home_team, matchingOdds[0].away_team);
+          if (!game) return [];
+          const team = item => ({ name: item.name, abbreviation: "", logo: "", score: item.score ?? "" });
+          return [{ sport, id: game.id, date: game.date, state: game.state, status: game.periodLabel,
+            period: game.period, clock: "", home: team(game.teams[0]), away: team(game.teams[1]) }];
+        });
+        return sendJson(response, 200, { sport, events });
+      }
       const events = (scoreboard.events || []).map(event => {
         const competition = event.competitions?.[0];
         const competitors = competition?.competitors || [];
@@ -2159,8 +2209,8 @@ const server = createServer(async (request, response) => {
       const date = url.searchParams.get("date") || "";
       const home = url.searchParams.get("home") || "";
       const away = url.searchParams.get("away") || "";
-      const espnSport = espnScoreboardSports[sport];
-      if (!liveGameSports.has(sport) || !espnSport) {
+      const espnSport = tennisSupport.isTennis(sport) ? `tennis/${tennisSupport.tour(sport)}` : espnScoreboardSports[sport];
+      if ((!liveGameSports.has(sport) && !tennisSupport.isTennis(sport)) || !espnSport) {
         await sendJson(response, 400, {
           error: "Choose a supported basketball, hockey, baseball, football or soccer league."
         });

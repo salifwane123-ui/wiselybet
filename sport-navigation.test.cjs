@@ -43,7 +43,7 @@ function setup({ hover = true, phone = false, selected = "basketball_nba", leagu
   };
   const nav = new Node("nav");
   const select = { value: selected, changes: 0, dispatchEvent() { this.changes++; context.updateSportNavigation(); } };
-  const context = { document, window, soccerSupport, isSoccer: soccerSupport.isSoccer, sportNavigationElement: nav,
+  const context = { document, window, soccerSupport, tennisSupport: require("./tennis.js"), isSoccer: soccerSupport.isSoccer, sportNavigationElement: nav,
     sportSelect: select, Event: class {}, element: (...args) => new Node(...args) };
   runInNewContext(source, context);
   const sports = [{ key: "basketball_nba", title: "NBA" }, ...(leagues ? Object.entries(soccerSupport.leagues).map(([key, league]) => ({ key, title: league.title })) : [])];

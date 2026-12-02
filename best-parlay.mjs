@@ -3,6 +3,7 @@
 // Pure functions only; server.mjs fetches and caches provider data.
 
 import soccerSupport from "./soccer.js";
+import tennisSupport from "./tennis.js";
 import { analyzeWorkloadCompetition } from "./workload-competition.mjs";
 import parlayAlerts from "./parlay-alerts.js";
 const minute = 60_000;
@@ -25,7 +26,7 @@ for (const [key, league] of Object.entries(soccerSupport.leagues)) {
 export const scoreParlayMarkets = new Set(["totals", "team_totals"]);
 // The Odds API names game total ladders "alternate_{market}"; adapters may use "{market}_alternate".
 const alternateKeysFor = market => (scoreParlayMarkets.has(market) ? [`${market}_alternate`, `alternate_${market}`] : [`${market}_alternate`]);
-const scoreUnit = sport => (sport === "icehockey_nhl" || soccerSupport.isSoccer(sport) ? "goals" : sport === "baseball_mlb" ? "runs" : "points");
+const scoreUnit = sport => (tennisSupport.isTennis(sport) ? "games" : sport === "icehockey_nhl" || soccerSupport.isSoccer(sport) ? "goals" : sport === "baseball_mlb" ? "runs" : "points");
 
 // The sportsbooks offered in the app's sportsbook pickers.
 export const parlayBooks = new Set([
@@ -1218,6 +1219,7 @@ export function buildBestParlay({
     if (!target) continue;
     const fetchedAt = Number(entry.fetchedAt);
     const inPlay = Boolean(liveGames && event.live);
+    if (tennisSupport.isTennis(sport) && event.live) continue;
     const liveGame = inPlay ? liveGames.get(event.id) || null : null;
     if (liveOnly && (!inPlay || liveGame?.state !== "in")) continue;
     const staleLimit = inPlay ? parlayRules.liveStaleQuote : parlayRules.staleQuote;
@@ -1282,6 +1284,7 @@ export function buildBestParlay({
           }
           if (contextOnly) {
             for (const side of sides) {
+              if (market === "match_winner" && side !== "over") continue;
               if (side === "over" && competitionRisk) continue;
               if (!main[side] || !parlayAlerts.suggestionPriceAllowed(main[side].price)) continue;
               liveChecked.add(key);
@@ -1314,6 +1317,7 @@ export function buildBestParlay({
             lineBooks = chances.length;
           }
           for (const side of sides) {
+            if (market === "match_winner" && side !== "over") continue;
             if (side === "over" && competitionRisk) continue;
             const outcome = main[side];
             if (!outcome || !parlayAlerts.suggestionPriceAllowed(outcome.price)) continue;

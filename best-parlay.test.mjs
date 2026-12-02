@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import "./workload-competition.test.mjs";
+import tennisSupport from "./tennis.js";
 import {
   bestParlayMarkets, buildBestParlay, combineBestParlays, injuredPlayers, liveClock, liveRead, normalizePlayerName, parlayBooks,
   propsTtlMs, selectSlate, smartTicket, nbaRotationEvents, nflGameContext, reviewParlayLeg, reviewRules, competitionEvidenceKey, competitionFor
@@ -43,6 +44,62 @@ function game(id, start, live = false) {
   return { id, home_team: `${id} Home`, away_team: `${id} Away`, commence_time: iso(start), live };
 }
 const nba = bestParlayMarkets.basketball_nba;
+
+test("tennis quotes keep each player's win price and require both sides", () => {
+  const event = { home_team: "Player A", away_team: "Player B", bookmakers: [{ key: "book", markets: [
+    { key: "h2h", outcomes: [{ name: "Player A", price: 1.8 }, { name: "Player B", price: 2.1 }] }
+  ] }] };
+  const outcomes = tennisSupport.winnerOdds(event).bookmakers[0].markets[0].outcomes;
+  assert.deepEqual(outcomes.map(item => [item.description, item.name, item.point, item.price]), [
+    ["Player A", "Over", 0.5, 1.8], ["Player A", "Under", 0.5, 2.1],
+    ["Player B", "Over", 0.5, 2.1], ["Player B", "Under", 0.5, 1.8]
+  ]);
+  event.bookmakers[0].markets[0].outcomes.pop();
+  assert.deepEqual(tennisSupport.winnerOdds(event).bookmakers[0].markets[0].outcomes, []);
+});
+
+test("tennis pregame suggestions only offer actual winner sides and half-game totals", () => {
+  const event = { id: "tennis", home_team: "Player A", away_team: "Player B", commence_time: iso(now + hour) };
+  const book = key => ({ key, last_update: iso(now), markets: [
+    { key: "h2h", last_update: iso(now), outcomes: [{ name: "Player A", price: 1.5 }, { name: "Player B", price: 2.8 }] },
+    { key: "totals", last_update: iso(now), outcomes: [
+      { name: "Over", point: 20, price: 1.7 }, { name: "Under", point: 20, price: 2.2 },
+      { name: "Over", point: 20.5, price: 1.7 }, { name: "Under", point: 20.5, price: 2.2 }
+    ] }
+  ] });
+  const data = tennisSupport.odds({ ...event, bookmakers: [book("draftkings"), book("fanduel")] });
+  assert.ok(data.bookmakers[0].markets[1].outcomes.every(item => item.point === 20.5));
+  const run = (sideFilter, eventOverride = event) => buildBestParlay({ events: [eventOverride],
+    oddsByEvent: new Map([[event.id, { data, fetchedAt: now }]]), book: "draftkings",
+    sport: "tennis_atp_open", markets: ["match_winner", "totals"], now, sideFilter, rankBy: "pregame-probability" });
+  const winner = run("all").legs.find(leg => leg.market === "match_winner");
+  assert.equal(winner?.player, "Player A");
+  assert.equal(winner.side, "over");
+  assert.ok(run("under").legs.every(leg => leg.market !== "match_winner"));
+  assert.equal(run("all", { ...event, live: true }).legs.length, 0);
+});
+
+test("tennis scoreboard matches both players and does not settle retirements or ambiguous scores", () => {
+  const a = { id: "1", athlete: { displayName: "José Player" }, winner: true, linescores: [{ value: 6 }, { value: 7 }] };
+  const b = { id: "2", athlete: { displayName: "Other Player" }, winner: false, linescores: [{ value: 4 }, { value: 6 }] };
+  const match = { id: "m", status: { type: { state: "post", description: "Final" } }, competitors: [a, b] };
+  const feed = { events: [{ groupings: [{ competitions: [match] }] }] };
+  const result = () => tennisSupport.matchGame(feed, "tennis_atp_open", "Other Player", "Jose Player");
+  assert.equal(result().tennis.complete, true);
+  assert.equal(result().teams[0].score, 10);
+  assert.equal(result().teams[1].score, 13);
+  match.status.type.description = "Retired";
+  assert.equal(result().tennis.review, true);
+  assert.equal(result().tennis.complete, false);
+  match.status.type.description = "Final";
+  a.linescores[1].value = 5;
+  assert.equal(result().tennis.complete, false, "an unfinished set cannot settle even if the feed says Final");
+  a.linescores[1].value = 10;
+  assert.equal(result().tennis.scoresKnown, false);
+  feed.events[0].groupings[0].competitions.push(match);
+  assert.equal(result(), null);
+});
+
 function build(events, odds, options = {}) {
   const oddsByEvent = new Map(Object.entries(odds).map(([id, data]) => [id, { data, fetchedAt: now }]));
   return buildBestParlay({ events, oddsByEvent, book: "draftkings", markets: nba, now, ...options });
@@ -773,7 +830,7 @@ test("NBA live-game adapter retains ejections, report times and substitutions ol
   const from = source.indexOf("async function fetchLiveGame("), to = source.indexOf("\nconst apiCache", from);
   assert.ok(from >= 0 && to > from);
   const context = {
-    URL, Date, nbaRotationEvents, espnScoreboardSports: { basketball_nba: "basketball/nba" },
+    URL, Date, tennisSupport, nbaRotationEvents, espnScoreboardSports: { basketball_nba: "basketball/nba" },
     soccerSupport: { isSoccer: () => false }, normalizeTeamName: name => name,
     teamsMatch: (team, name) => team.displayName === name,
     fetchEspnJson: async url => url.pathname.endsWith("scoreboard")
@@ -981,7 +1038,7 @@ test("NFL live-game adapter preserves full drive signals, possession and current
   const source = readFileSync(new URL("./server.mjs", import.meta.url), "utf8");
   const from = source.indexOf("async function fetchLiveGame("), to = source.indexOf("\nconst apiCache", from);
   assert.ok(from >= 0 && to > from);
-  const context = { URL, Date, nflGameContext, espnScoreboardSports: { americanfootball_nfl: "football/nfl" },
+  const context = { URL, Date, tennisSupport, nflGameContext, espnScoreboardSports: { americanfootball_nfl: "football/nfl" },
     soccerSupport: { isSoccer: () => false }, normalizeTeamName: name => name,
     teamsMatch: (team, name) => team.displayName === name,
     fetchEspnJson: async url => url.pathname.endsWith("scoreboard")

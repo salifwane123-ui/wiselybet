@@ -20,6 +20,7 @@ async function setup({ start = initialTime + 3 * 60 * minute, empty = false, mis
   let now = initialTime;
   const requests = [];
   const context = {
+    tennisSupport: require("./tennis.js"),
     Date: class extends Date { static now() { return now; } },
     propsTtlMs, bestParlayMarkets, regions: "us", oddsProvider, marketsWithoutAlternates: new Set(),
     alternateMarketKey: market => `${market}_alternate`,

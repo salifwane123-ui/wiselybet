@@ -125,6 +125,7 @@ test("pick visuals use matching roster photos, real jersey numbers and game team
   });
   let requests = 0;
   const c = {
+    tennisSupport: require("./tennis.js"),
     element: node, document: { createElementNS: (namespace, tag) => node(tag) },
     playerSearch, soccerSupport, isSoccer: soccerSupport.isSoccer, URLSearchParams, console,
     localDateKey: () => "2026-01-01",

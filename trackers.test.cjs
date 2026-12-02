@@ -4,6 +4,7 @@ const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { runInNewContext } = require("node:vm");
+const tennisSupport = require("./tennis.js");
 
 const html = readFileSync(join(__dirname, "index.html"), "utf8");
 function slice(start, end) {
@@ -50,6 +51,7 @@ const timers = [];
 const sounds = [];
 // The page's own state; functions that reassign `trackers` or `parlays` update these properties.
 const context = {
+  tennisSupport,
   parlayAlerts: require("./parlay-alerts.js"),
   soccerSupport: require("./soccer.js"),
   isSoccer: require("./soccer.js").isSoccer,
@@ -111,6 +113,7 @@ test("failed parlay legs keep stats and history but stop score animations and no
   ]);
   const animations = [], alerts = [], history = [], characters = [];
   const c = {
+    tennisSupport,
     trackers: [loser, remaining, activeCopy, singleCopy], parlays: [{ id: "failed" }, { id: "active" }],
     trackerSnapshots: snapshots, pickOutcome: page.pickOutcome, isUnderPick: page.isUnderPick,
     normalizeTeamName: value => value, isSoccer: () => false, isFootballSport: () => false,
@@ -147,6 +150,7 @@ test("failed parlay legs keep stats and history but stop score animations and no
 test("the character reacts once to new Over and Under wins, not losses, old results or silent updates", () => {
   const snapshots = new Map(), celebrations = [], announcements = new Set();
   const c = {
+    tennisSupport,
     trackers: [], parlays: [], trackerSnapshots: snapshots, pickOutcome: page.pickOutcome, isUnderPick: page.isUnderPick,
     normalizeTeamName: value => value, isSoccer: () => false, isFootballSport: () => false,
     gameMinutesRemaining: () => 20, followedPlayers: [], pickReached: () => false, scoreTrackerStats: {},
@@ -2145,6 +2149,7 @@ test("score picks read the live game or team score instead of a player box score
     pickIdentity: tracker => tracker.key,
     recordHistory: () => {}
   };
+  scoreContext.tennisSupport = tennisSupport;
   runInNewContext(slice("    function updateTracker(", "    // Packs the tracking windows like masonry"), scoreContext);
   const game = (home, away) => ({ state: "in", period: 3, teams: [
     { homeAway: "home", score: String(home), players: [] },
@@ -2166,4 +2171,45 @@ test("score picks read the live game or team score instead of a player box score
   scoreContext.trackers.push(team);
   scoreContext.updateTracker(team, game(61, 55), "");
   assert.equal(snapshots.get("t1").current, 55, "a team total follows that team side of the score");
+});
+
+test("tennis tracker waits for an unambiguous final before recording or celebrating", () => {
+  const snapshots = new Map(), alerts = [], history = [], celebrations = [];
+  const c = {
+    tennisSupport, trackerSnapshots: snapshots, trackers: [], followedPlayers: [],
+    normalizeTeamName: value => String(value || "").toLowerCase().replace(/[^a-z]/g, ""),
+    scoreTrackerStats: { TGAMES: "game" }, isSoccer: () => false, isFootballSport: () => false,
+    gameMinutesRemaining: () => 0, trackerUpdatesEnabled: () => true,
+    pickOutcome: page.pickOutcome, isUnderPick: page.isUnderPick, pickReached: () => false,
+    pickMessage: () => ({ short: "", text: "" }), pickLine: target => target - 0.5,
+    trackerStats: { TGAMES: { label: "Match total games" }, TWIN: { label: "Match winner" } },
+    pushNotification: (...args) => alerts.push(args), recordHistory: (...args) => history.push(args),
+    showScorePop: () => { throw new Error("Tennis score should not pop"); },
+    firstAnnouncement: () => true, playCashSound: () => {}, pickIdentity: item => item.key,
+    window: { wiselyCharacter: { celebrate: value => celebrations.push(value) } }
+  };
+  runInNewContext(slice("    function updateTracker(", "    // Packs the tracking windows like masonry"), c);
+  const tracker = { key: "t", sport: "tennis_atp_open", name: "Player A vs Player B",
+    stat: "TGAMES", target: 20, side: "over", home: "Player A", away: "Player B" };
+  c.trackers.push(tracker);
+  const game = { state: "in", teams: [
+    { name: "Player A", homeAway: "home", score: 12, winner: false, players: [] },
+    { name: "Player B", homeAway: "away", score: 10, winner: false, players: [] }
+  ], tennis: { scoresKnown: true, complete: false, review: false } };
+  c.updateTracker(tracker, game, "");
+  c.updateTracker(tracker, game, "");
+  assert.equal(page.pickOutcome(tracker, snapshots.get("t")), "live");
+  assert.equal(history.length, 0);
+  assert.equal(alerts.length, 0);
+  assert.equal(celebrations.length, 0);
+  c.updateTracker(tracker, { ...game, state: "post", tennis: { ...game.tennis, review: true } }, "");
+  assert.equal(page.pickOutcome(tracker, snapshots.get("t")), "live");
+  assert.match(snapshots.get("t").error, /check your sportsbook/i);
+  assert.equal(history.length, 0);
+  c.updateTracker(tracker, { ...game, state: "post", tennis: { ...game.tennis, scoresKnown: false, complete: true } }, "");
+  assert.equal(page.pickOutcome(tracker, snapshots.get("t")), "live");
+  assert.equal(history.length, 0);
+  c.updateTracker(tracker, { ...game, state: "post", tennis: { ...game.tennis, complete: true } }, "");
+  assert.equal(page.pickOutcome(tracker, snapshots.get("t")), "won");
+  assert.equal(history.length, 1);
 });

@@ -97,6 +97,7 @@ test("browser tracker derives scored touchdowns, animates once on score and mark
     const snapshots = new Map();
     const animations = [], notifications = [], characters = [];
     const c = {
+      tennisSupport: require("./tennis.js"),
       footballSupport: football, trackerSnapshots: snapshots, trackers: [tracker], parlays: [],
       isSoccer: () => false, isFootballSport: () => true, isUnderPick: () => false, followedPlayers: [],
       normalizeTeamName: value => value, gameMinutesRemaining: () => 30, scoreTrackerStats: {},
@@ -163,6 +164,7 @@ test("phone tracking sums combined NFL yards, including negative rushing, and se
 test("browser tracker sums combined NFL yards from the live box score", () => {
   const snapshots = new Map();
   const c = {
+    tennisSupport: require("./tennis.js"),
     footballSupport: football, trackerSnapshots: snapshots, trackers: [], parlays: [],
     isSoccer: () => false, isFootballSport: () => true, isUnderPick: () => false, followedPlayers: [],
     normalizeTeamName: value => value, gameMinutesRemaining: () => 30, scoreTrackerStats: {},

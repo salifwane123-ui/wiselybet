@@ -12,6 +12,27 @@ const parlayAlerts = require("./parlay-alerts.js");
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const response = (data, ok = true) => ({ ok, status: ok ? 200 : 503, json: async () => data });
 
+test("tennis phone alerts wait for a verified final and suppress interrupted or missing results", async () => {
+  const { trackerAlerts } = await import("./push.mjs");
+  const tracker = { key: "t", sport: "tennis_atp_open", name: "Player A", stat: "TWIN", target: 1 };
+  const game = { state: "in", teams: [{ name: "Player A", score: 12, winner: false }, { name: "Player B", score: 10, winner: false }],
+    tennis: { complete: false, review: false, scoresKnown: true } };
+  const baseline = trackerAlerts(tracker, null, game).next;
+  for (const tennis of [{ complete: false, review: true, scoresKnown: true }, { complete: false, review: false, scoresKnown: false }]) {
+    const result = trackerAlerts(tracker, baseline, { ...game, state: "post", tennis });
+    assert.equal(result.next.outcome, "live");
+    assert.equal(result.messages.length, 0);
+  }
+  const final = { ...game, state: "post", teams: [{ ...game.teams[0], winner: true }, game.teams[1]],
+    tennis: { complete: true, review: false, scoresKnown: true } };
+  const result = trackerAlerts(tracker, baseline, final);
+  assert.equal(result.next.outcome, "won");
+  assert.equal(result.messages.length, 1);
+  const total = { ...tracker, stat: "TGAMES", target: 21, side: "under" };
+  assert.equal(trackerAlerts(total, baseline, { ...final, tennis: { ...final.tennis, scoresKnown: false } }).next.outcome, "live");
+  assert.equal(trackerAlerts(total, baseline, final).next.outcome, "lost");
+});
+
 test("phone alerts suppress failed parlay copies after all legs settle but retain active copies and singles", async () => {
   const delivered = [];
   const trackers = [
