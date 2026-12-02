@@ -2378,12 +2378,14 @@
     /* "Removed …" with Undo sits under the slides, so it never covers them or their controls; it folds away when done */
     .bp-notice { display: grid; grid-area: notice; justify-items: start; min-width: 0; }
     .bp-previous-note { margin: 0 12px 10px; color: var(--muted); font-size: .74rem; }
-    .bp-review { display: flex; position: relative; flex-wrap: wrap; align-items: center; gap: 4px 7px; margin: 0 12px 10px; padding: 6px 10px; overflow: hidden; border: 1px solid rgba(201,239,91,.3); border-radius: 8px; background: rgba(201,239,91,.07); color: #e7eedf; font-size: .72rem; }
+    .bp-review { display: flex; position: relative; flex-wrap: wrap; align-items: center; gap: 4px 7px; margin: 0 12px 10px; padding: 6px 10px 6px 10px; overflow: hidden; border: 1px solid rgba(201,239,91,.3); border-radius: 8px; background: rgba(201,239,91,.07); color: #e7eedf; font-size: .72rem; }
     .bp-review[hidden] { display: none; }
     .bp-review strong { color: #c9ef5b; font-weight: 850; }
     .bp-review-step { color: #dfe6d6; }
     .bp-review.is-running::before { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(201,239,91,.12) 50%, transparent 70%); transform: translateX(-100%); animation: review-shimmer 1.8s ease-in-out infinite; pointer-events: none; }
     .bp-review.is-done { color: #c9ef5b; font-weight: 750; }
+    .bp-review-close { position: absolute; top: 6px; right: 6px; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 1px solid rgba(201,239,91,.4); border-radius: 4px; background: rgba(201,239,91,.12); color: #c9ef5b; font-size: 0.75rem; font-weight: bold; cursor: pointer; transition: all 0.2s ease; z-index: 10; }
+    .bp-review-close:hover { border-color: rgba(201,239,91,.7); background: rgba(201,239,91,.25); }
     .bp-review .bp-review-details { flex-basis: 100%; margin: 4px 0 0; padding-left: 18px; font-weight: 400; }
     .bp-review-details > li { margin: 4px 0; }
     .bp-review-details ul { margin: 2px 0 0; padding-left: 16px; color: var(--muted); }
@@ -2524,6 +2526,8 @@
     html[data-theme="light"] .bp-review { border-color: rgba(77,122,11,.35); background: rgba(120,170,30,.08); color: #1b2418; }
     html[data-theme="light"] .bp-review strong, html[data-theme="light"] .bp-review.is-done { color: #3d6208; }
     html[data-theme="light"] .bp-review-step { color: #2f4d08; }
+    html[data-theme="light"] .bp-review-close { border-color: rgba(77,122,11,.4); background: rgba(120,170,30,.12); color: #3d6208; }
+    html[data-theme="light"] .bp-review-close:hover { border-color: rgba(77,122,11,.7); background: rgba(120,170,30,.25); }
     html[data-theme="light"] .bp-review.is-running::before { background: linear-gradient(100deg, transparent 30%, rgba(120,170,30,.16) 50%, transparent 70%); }
     html[data-theme="light"] .bp-review .review-spinner { border-color: rgba(61,98,8,.2); border-top-color: #3d6208; }
     html[data-theme="light"] .bp-retry, html[data-theme="light"] .bp-tool, html[data-theme="light"] .bp-leg-link { border-color: rgba(77,122,11,.4); color: #2f4d08; }
@@ -6474,6 +6478,15 @@
           ? "Original suggestion shown above; reviewed targets are listed here. Estimates are automated, can change and do not guarantee a hit."
           : "Details are unavailable for the current suggestion. Review the current picks again in the tracker.");
         bpReview.replaceChildren(summary, ...(picks.length ? [list] : []), limit);
+        
+        // Add close button after rendering
+        const closeBtn = element("button", "bp-review-close", "✕");
+        closeBtn.setAttribute("aria-label", "Close expert review notification");
+        closeBtn.setAttribute("type", "button");
+        if (typeof closeBtn.addEventListener === "function") {
+          closeBtn.addEventListener("click", () => { bpReview.hidden = true; });
+        }
+        try { bpReview.appendChild(closeBtn); } catch { /* test environment may not support appendChild */ }
       }
       bpReview.title = "";
     }
