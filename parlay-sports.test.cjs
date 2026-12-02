@@ -329,6 +329,24 @@ test("legacy sport preferences migrate without overriding an explicit empty sele
   assert.ok(!setup().context.bestParlaySports().includes("soccer_uefa_champs_league"));
 });
 
+test("tennis preference survives unavailable and changing tournaments and expands to active keys", () => {
+  const { context: c, options } = setup({ parlaySports: ["tennis"] });
+  c.supportedSports = [...supportedSports];
+  c.fillBestParlaySportCheckboxes();
+  const tennis = options.querySelectorAll().find(box => box.dataset.sport === "tennis");
+  assert.equal(tennis.checked, true);
+  assert.equal(tennis.disabled, false);
+  assert.equal(c.bestParlaySport(), "", "no nonexistent tournament reaches the API");
+  c.supportedSports.push("tennis_atp_open", "tennis_wta_open");
+  assert.equal(c.bestParlaySport(), "tennis_atp_open,tennis_wta_open");
+  c.settings.parlaySports = ["basketball_nba", "tennis"];
+  assert.equal(c.bestParlaySport(), "basketball_nba,tennis_atp_open,tennis_wta_open");
+  c.supportedSports = [...supportedSports, "tennis_wta_new"];
+  c.settings.parlaySports = ["tennis_atp_old"];
+  assert.deepEqual(Array.from(c.bestParlaySports()), ["tennis"]);
+  assert.equal(c.bestParlaySport(), "tennis_wta_new");
+});
+
 test("checkboxes enable any combination, all toggles every sport, and partial selection is indeterminate", () => {
   const { context: c, options } = setup();
   c.fillBestParlaySportCheckboxes();

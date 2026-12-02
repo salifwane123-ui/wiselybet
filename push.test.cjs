@@ -402,7 +402,7 @@ test("slow parlay odds checks do not block or overlap the live-score notificatio
 test("background suggestions use the saved sportsbook, sports, game mode and strategy", async () => {
   const calls = [];
   const c = {
-    bestParlayMarkets: { basketball_nba: [], icehockey_nhl: [] }, parlayBooks: new Set(["fanduel"]), parlayAlerts: { ...parlayAlerts, suggestionsPaused: false, suggestionAlertsPaused: false },
+    bestParlayMarkets: { basketball_nba: [], icehockey_nhl: [] }, tennisSupport: require("./tennis.js"), parlayBooks: new Set(["fanduel"]), parlayAlerts: { ...parlayAlerts, suggestionsPaused: false, suggestionAlertsPaused: false },
     bestParlayFor: async (...args) => { calls.push(args); return alertData(); },
     bestParlayForAllSports: async (...args) => { calls.push(args); return alertData(); },
     smartTicket: data => ({ ...data, smart: true })
@@ -426,6 +426,10 @@ test("background suggestions use the saved sportsbook, sports, game mode and str
   assert.equal(await c.parlayForAlerts({ ...settings, parlaySports: [] }), null);
   assert.equal(await c.parlayForAlerts({ ...settings, parlayBook: "" }), null);
   assert.equal(calls.length, 5);
+  assert.equal(await c.parlayForAlerts({ ...settings, parlaySports: ["tennis"] }), null);
+  c.bestParlayMarkets.tennis_atp_open = [];
+  await c.parlayForAlerts({ ...settings, parlaySports: ["tennis"] });
+  assert.equal(calls[5][0], "tennis_atp_open");
 });
 
 test("paused suggestions do not build background tickets or open old notification snapshots", async () => {

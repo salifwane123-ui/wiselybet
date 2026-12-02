@@ -174,7 +174,8 @@ test("sport button colors override generic hover styles and retain readable cont
           playerPropSports: {}, trackerStatsBySport: {}, marketToTrackerStatBySport: {},
           sportSelect: { replaceChildren() { options.length = 0; }, append(option) { options.push(option); } },
           document: { createElement: () => ({}) }, renderSportNavigation: items => navigation.push(...items),
-          refreshButton: {}, loadGames: async () => {}, showBanner: error => { throw new Error(error); }
+          refreshButton: {}, loadGames: async () => {}, bestParlaySports: () => [], loadBestParlay: async () => {},
+          showBanner: error => { throw new Error(error); }
         };
         runInNewContext(html.slice(start, end), c);
         await c.initialize();

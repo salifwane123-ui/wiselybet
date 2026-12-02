@@ -4854,21 +4854,27 @@
     };
     const twoWordNicknames = ["Red Sox", "White Sox", "Blue Jays", "Red Wings", "Golden Knights", "Maple Leafs", "Trail Blazers", "Blue Jackets"];
     function bestParlaySport() {
-      const sports = bestParlaySports();
-      return sports.length === availableParlaySports().length ? "all" : sports.sort().join(",");
+      const selected = bestParlaySports();
+      const available = supportedSports.filter(sport => !isSoccer(sport) || soccerSupport.leagues[sport].props);
+      const sports = available.filter(sport => selected.includes(tennisSupport.isTennis(sport) ? "tennis" : sport));
+      if (!sports.length) return "";
+      return sports.length === available.length ? "all" : sports.sort().join(",");
     }
     function availableParlaySports() {
-      return supportedSports.filter(sport => !isSoccer(sport) || soccerSupport.leagues[sport].props);
+      return [...supportedSports.filter(sport => !tennisSupport.isTennis(sport) && (!isSoccer(sport) || soccerSupport.leagues[sport].props)), "tennis"];
     }
     function bestParlaySports() {
       const available = availableParlaySports();
-      if (Array.isArray(settings.parlaySports)) return available.filter(sport => settings.parlaySports.includes(sport));
+      if (Array.isArray(settings.parlaySports)) return available.filter(sport => settings.parlaySports.includes(sport) ||
+        sport === "tennis" && settings.parlaySports.some(tennisSupport.isTennis));
+      if (tennisSupport.isTennis(settings.parlaySport)) return ["tennis"];
       return available.includes(settings.parlaySport) ? [settings.parlaySport] : available;
     }
     function parlaySportTitle(sport) {
       if (!sport) return "No sports selected";
       if (sport.includes(",")) return "Selected sports";
       if (sport === "all") return "All sports";
+      if (sport === "tennis") return "Tennis";
       if (isSoccer(sport)) return soccerSupport.leagues[sport].title;
       return (playerPropSports[sport]?.title || sport).replace(/ player prop odds$/i, "");
     }
@@ -5107,7 +5113,7 @@
       const options = bpSportSelect.querySelector(".bp-sport-options");
       const available = availableParlaySports();
       if (!options.children.length) {
-        for (const [sport, title] of [["all", "All sports"], ...supportedSports.map(sport => [sport, parlaySportTitle(sport)])]) {
+        for (const [sport, title] of [["all", "All sports"], ...supportedSports.filter(sport => !tennisSupport.isTennis(sport)).map(sport => [sport, parlaySportTitle(sport)]), ["tennis", "Tennis"]]) {
           const label = element("label", "bp-sport-option");
           const checkbox = document.createElement("input");
           checkbox.type = "checkbox";
@@ -5674,6 +5680,10 @@
         bpSubText.textContent = `${settings.parlayStrategy === "smart" ? "Smart pair · two different games" : "Standard parlay"} · NBA/NFL: live context or upcoming market estimates`;
         bpSubText.title = "Live NBA and NFL picks use game context; upcoming picks use market estimates without live performance checks. Estimates are not validated.";
       } else bpSubText.textContent += settings.parlayStrategy === "smart" ? " · +100 or higher odds" : " · 55%+ per pick";
+      if (bestParlaySports().includes("tennis")) {
+        bpSubText.textContent += " · Tennis: upcoming only";
+        bpSubText.title += " Tennis picks use upcoming matches only; choose Upcoming or Both. Availability depends on the odds provider.";
+      }
       if (data?.previous) {
         bpSubText.textContent = "Previous suggestion · saved odds, not currently verified";
         bpSubText.title = bpPreviousNote.textContent;
@@ -5683,7 +5693,9 @@
       if (!legs.length) {
         bpViewport.dataset.dir = "none";
         bpViewport.replaceChildren(!sport
-          ? bestParlayMessage("Select at least one sport", "Suggestions are paused. Enable a sport above to resume.")
+          ? bestParlaySports().includes("tennis")
+            ? bestParlayMessage("No tennis tournaments available", "Check back when the odds provider lists an active tournament. Tennis suggestions use Upcoming or Both.")
+            : bestParlayMessage("Select at least one sport", "Suggestions are paused. Enable a sport above to resume.")
           : removed.length
           ? bestParlayAllRemovedSlide(removed, ["live-positive", "live-performance"].includes(data?.rankBy), data?.smart)
           : book
@@ -13758,6 +13770,7 @@
           trackerStatsBySport[sport.key] = ["TWIN"];
           marketToTrackerStatBySport[sport.key] = { match_winner: "TWIN", totals: "TGAMES" };
         }
+        if (sports.some(sport => sport.active && tennisSupport.isTennis(sport.key)) && bestParlaySports().includes("tennis")) void loadBestParlay();
         const available = supportedSports
           .map(key => sports.find(sport => sport.key === key && sport.active))
           .filter(Boolean);

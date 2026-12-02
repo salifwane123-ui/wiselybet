@@ -1176,7 +1176,8 @@ async function bestParlayForAllSports(book, premium, sideFilter = "all", rankBy 
 async function parlayForAlerts(settings) {
   if (parlayAlerts.suggestionAlertsPaused || parlayAlerts.suggestionsPaused) return null;
   const available = Object.keys(bestParlayMarkets);
-  const sports = Array.isArray(settings.parlaySports) ? available.filter(sport => settings.parlaySports.includes(sport))
+  const sports = Array.isArray(settings.parlaySports) ? available.filter(sport => settings.parlaySports.includes(sport) ||
+    settings.parlaySports.includes("tennis") && tennisSupport.isTennis(sport))
     : available.includes(settings.parlaySport) ? [settings.parlaySport] : available;
   const book = settings.parlayBook;
   if (!parlayBooks.has(book) || !sports.length) return null;
