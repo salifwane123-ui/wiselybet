@@ -266,8 +266,10 @@ function playerDirectoryEntries(sport, teams, rosters) {
           team: team.displayName,
           teamNames,
           nickname,
+          teamColor: String(team.color || ""),
           position: String(athlete.position?.abbreviation || ""),
           jersey: String(athlete.jersey || ""),
+          headshot: String(athlete.headshot?.href || ""),
           note: grouped ? rosterGroupNotes[group.position] || "" : "",
           search: playerSearch.prepare(name)
         });

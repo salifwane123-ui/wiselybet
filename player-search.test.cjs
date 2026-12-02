@@ -77,14 +77,14 @@ runInNewContext([
 
 test("the server's player directory lists every rostered player with team names for matching games", () => {
   const teams = [
-    { id: "12", displayName: "LA Clippers", shortDisplayName: "Clippers", location: "LA", name: "Clippers" },
+    { id: "12", displayName: "LA Clippers", shortDisplayName: "Clippers", location: "LA", name: "Clippers", color: "123456" },
     { id: "1", displayName: "LSU Tigers", shortDisplayName: "LSU", location: "LSU", name: "Tigers" },
     { id: "2", displayName: "Auburn Tigers", shortDisplayName: "Auburn", location: "Auburn", name: "Tigers" },
     { id: "3", displayName: "Missing Roster", location: "Missing", name: "Roster" }
   ];
   const rosters = [
     { athletes: [
-      { id: "7", displayName: "Kawhi Leonard", position: { abbreviation: "F" }, jersey: "2" },
+      { id: "7", displayName: "Kawhi Leonard", position: { abbreviation: "F" }, jersey: "2", headshot: { href: "https://example.test/kawhi.png" } },
       { id: "7", displayName: "Kawhi Leonard" },
       { id: "8", fullName: "James Harden" },
       { id: "9" }
@@ -101,7 +101,7 @@ test("the server's player directory lists every rostered player with team names 
   const { search, ...kawhi } = players[0];
   assert.deepEqual(search.tokens, ["kawhi", "leonard"]);
   assert.deepEqual(kawhi, { name: "Kawhi Leonard", team: "LA Clippers", teamNames: ["LA Clippers", "Clippers"], nickname: "Clippers",
-    position: "F", jersey: "2", note: "" });
+    teamColor: "123456", position: "F", jersey: "2", headshot: "https://example.test/kawhi.png", note: "" });
   // Two teams are the Tigers, so neither nickname is enough to find a game.
   assert.equal(players[2].nickname, "");
   assert.deepEqual(players[2].teamNames, ["LSU Tigers", "LSU"]);
@@ -113,6 +113,50 @@ test("the server's player directory lists every rostered player with team names 
   ], [{ athletes: [{ id: "1", displayName: "Antoine Semenyo", position: { abbreviation: "F" } }] }]));
   assert.equal(soccer[0].nickname, "");
   assert.deepEqual(soccer[0].teamNames, ["AFC Bournemouth", "Bournemouth"]);
+});
+
+test("pick visuals use matching roster photos, real jersey numbers and game team logos", async () => {
+  const node = (tag, cls, text = "") => ({
+    tag, cls, textContent: text, children: [], attrs: {}, events: {}, style: {},
+    setAttribute(name, value) { this.attrs[name] = value; },
+    append(...items) { this.children.push(...items); },
+    addEventListener(name, fn) { this.events[name] = fn; },
+    remove() { this.removed = true; }
+  });
+  let requests = 0;
+  const c = {
+    element: node, document: { createElementNS: (namespace, tag) => node(tag) },
+    playerSearch, soccerSupport, isSoccer: soccerSupport.isSoccer, URLSearchParams, console,
+    localDateKey: () => "2026-01-01",
+    getJson: async () => {
+      requests += 1;
+      return { results: [
+        { name: "Alex Smith", team: "Los Angeles Clippers", teamNames: ["LA Clippers"], nickname: "Clippers",
+          jersey: "00", teamColor: "123456", headshot: "https://example.test/face.png" },
+        { name: "Alex Smith", team: "Other Team", teamNames: ["Other Team"], jersey: "12" }
+      ] };
+    },
+    fetchLiveGame: async () => ({ teams: [{ name: "LA Clippers", logo: "https://example.test/logo.png" }] })
+  };
+  runInNewContext([
+    between(html, "    function normalizeTeamName(", "    function createTeamIdentity(")
+  ].join("\n"), c);
+  const player = c.createPickVisual({ name: "Alex Smith", sport: "basketball_nba", home: "LA Clippers", away: "Lakers" });
+  const wrongGame = c.createPickVisual({ name: "Alex Smith", sport: "basketball_nba", home: "Bulls", away: "Lakers" });
+  const team = c.createPickVisual({ name: "LA Clippers", sport: "basketball_nba", home: "LA Clippers", away: "Lakers",
+    date: "2026-01-01", kind: "team" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests, 1, "copies share the roster lookup");
+  assert.equal(player.children[0].children[1].textContent, "00");
+  assert.equal(player.children[0].children[0].attrs.fill, "#123456");
+  assert.equal(player.children[1].src, "https://example.test/face.png");
+  player.children[1].events.error();
+  assert.equal(player.children[1].removed, true, "failed photos leave the numbered jersey visible");
+  assert.equal(wrongGame.children[0].children[1].textContent, "?", "a different game's player is not guessed");
+  assert.equal(wrongGame.children.length, 1);
+  assert.equal(team.children[1].src, "https://example.test/logo.png");
+  team.children[1].events.load();
+  assert.equal(team.children[0].hidden, true);
 });
 
 function pageGames({ sport = "basketball_nba", events = [], eventId = "", date = "all" } = {}) {

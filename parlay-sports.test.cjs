@@ -759,7 +759,7 @@ test("the latest qualifying parlay survives empty and failed refreshes without b
 test("historical leg cards omit live badges, current forecasts and pick actions", () => {
   const node = (tag, cls, text = "") => ({ tag, cls, text, children: [], setAttribute() {}, append(...items) { this.children.push(...items); } });
   const content = el => typeof el === "string" ? el : [el.text, ...el.children.map(content)].join(" ");
-  const c = { element: node, bestParlayOutcomeText: () => "Over 20.5 points",
+  const c = { element: node, createPickVisual: () => node("span", "pick-visual"), bestParlayOutcomeText: () => "Over 20.5 points",
     teamNickname: name => name, sportsbookTitle: () => "FanDuel", formatAmericanOdds: () => "+100", formatSlateTime: () => "Yesterday",
     liveLegRead() { throw new Error("Do not treat a saved read as live"); },
     createParlayEvidence: (leg, read, book, previous) => { assert.equal(read, null); assert.equal(previous, true); return node("dl", "", "Saved estimate"); }

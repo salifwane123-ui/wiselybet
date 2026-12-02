@@ -1421,6 +1421,12 @@
     .tracker-empty { margin: 6px; color: var(--muted); font-size: .72rem; text-align: center; }
     .tracker-card { position: relative; margin-bottom: 6px; padding: 8px 10px; overflow: hidden; border: 1px solid #2d3e50; border-radius: 8px; background: rgba(24,37,51,.95); transition: border-color .4s, background .4s, box-shadow .4s; }
     .tracker-card:last-child { margin-bottom: 0; }
+    .pick-visual { position: relative; display: inline-grid; flex: 0 0 38px; width: 38px; height: 38px; place-items: center; overflow: hidden; border: 1px solid rgba(201,239,91,.25); border-radius: 50%; background: #24352e; color: #e8f4dc; }
+    .pick-visual svg { width: 30px; height: 30px; }
+    .pick-visual img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #d7e3d3; }
+    .pick-visual.is-team img { padding: 3px; object-fit: contain; background: #edf2e8; }
+    .pick-visual-fallback { font-size: .62rem; font-weight: 800; }
+    html[data-theme="light"] .pick-visual { border-color: #9ab57d; background: #dbe8d5; color: #294631; }
     .tracker-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
     .tracker-top h3 { min-width: 0; margin: 0; overflow: hidden; font-size: .76rem; text-overflow: ellipsis; white-space: nowrap; }
     .tracker-court-dot { width: 8px; height: 8px; border-radius: 50%; background: #ff3b3b; box-shadow: 0 0 6px #ff3b3b; animation: court-dot-pulse 1.6s ease-in-out infinite; }
@@ -2299,7 +2305,8 @@
     .bp-evidence > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; }
     .bp-evidence dt, .bp-baseline { color: var(--muted); }
     .bp-evidence dd { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 4px; margin: 0; }
-    .bp-num { display: grid; grid-area: num; width: 24px; height: 24px; place-items: center; border-radius: 50%; background: rgba(201,239,91,.14); color: #d9f58a; font-size: .7rem; font-weight: 850; font-variant-numeric: tabular-nums; }
+    .bp-identity { position: relative; grid-area: num; width: 38px; height: 38px; }
+    .bp-num { position: absolute; right: -3px; bottom: -3px; display: grid; width: 16px; height: 16px; place-items: center; border-radius: 50%; background: #34451e; color: #e5f7c0; font-size: .55rem; font-weight: 850; font-variant-numeric: tabular-nums; }
     .bp-leg-main { grid-area: main; min-width: 0; }
     .bp-leg-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 7px; min-width: 0; line-height: 1.3; }
     .bp-player, .bp-pick { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -4372,6 +4379,103 @@
       return firstWords[firstWords.length - 1] === secondWords[secondWords.length - 1];
     }
 
+    const pickVisualRequests = new Map();
+    function pickVisualRequest(key, load) {
+      const cached = pickVisualRequests.get(key);
+      if (cached && cached.expires > Date.now()) return cached.promise;
+      const promise = Promise.resolve().then(load).catch(error => {
+        console.warn("Could not load pick images:", error);
+        return null;
+      });
+      if (!cached && pickVisualRequests.size >= 200) pickVisualRequests.delete(pickVisualRequests.keys().next().value);
+      pickVisualRequests.set(key, { promise, expires: Date.now() + 5 * 60_000 });
+      return promise;
+    }
+
+    function playerVisualMatchesGame(player, sport, home, away) {
+      const names = [player.team, ...(player.teamNames || [])].filter(Boolean);
+      const games = [home, away].filter(Boolean);
+      if (games.some(game => names.some(name => normalizeTeamName(name) === normalizeTeamName(game)))) return true;
+      if (isSoccer(sport) && games.some(game => {
+        const team = soccerSupport.teamName(game);
+        return team && names.some(name => soccerSupport.teamName(name) === team);
+      })) return true;
+      const nickname = normalizeTeamName(player.nickname);
+      return Boolean(nickname) && games.some(game => normalizeTeamName(game).endsWith(nickname));
+    }
+
+    function pickVisualImage(visual, fallback, url) {
+      if (typeof url !== "string" || !/^https:\/\//i.test(url)) return;
+      const image = element("img", "");
+      image.alt = "";
+      image.loading = "lazy";
+      image.referrerPolicy = "no-referrer";
+      image.style.visibility = "hidden";
+      image.addEventListener("load", () => { fallback.hidden = true; image.style.visibility = "visible"; });
+      image.addEventListener("error", () => image.remove());
+      image.src = url;
+      visual.append(image);
+    }
+
+    function createPickVisual({ name, sport, home, away, date, kind = "player", demo = false }) {
+      const visual = element("span", `pick-visual${kind === "team" ? " is-team" : ""}`);
+      visual.setAttribute("aria-hidden", "true");
+      if (kind === "player") {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 40 40");
+        const shirt = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        shirt.setAttribute("d", "M12 5 5 8 2 17l7 3 2-4v18h18V16l2 4 7-3-3-9-7-3-4 3h-8z");
+        shirt.setAttribute("fill", "#597a65");
+        shirt.setAttribute("stroke", "#dce9d5");
+        shirt.setAttribute("stroke-width", "1.5");
+        const number = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        number.setAttribute("x", "20"); number.setAttribute("y", "25");
+        number.setAttribute("text-anchor", "middle"); number.setAttribute("font-size", "12");
+        number.setAttribute("font-weight", "800"); number.setAttribute("fill", "#fff");
+        number.setAttribute("stroke", "#17241c"); number.setAttribute("stroke-width", "1.5");
+        number.setAttribute("paint-order", "stroke");
+        number.textContent = "?";
+        svg.append(shirt, number);
+        visual.append(svg);
+        visual.title = "Jersey number unavailable";
+        if (!demo && name && sport) {
+          const query = playerSearch.normalize(name);
+          const key = JSON.stringify(["player", sport, query]);
+          pickVisualRequest(key, () => getJson(`/api/players?${new URLSearchParams({ sport, q: name })}`)).then(reply => {
+            const matches = (reply?.results || []).filter(player => playerSearch.normalize(player.name) === query &&
+              playerVisualMatchesGame(player, sport, home, away));
+            if (matches.length !== 1) return;
+            const player = matches[0];
+            if (/^[0-9]{1,3}$/.test(player.jersey)) {
+              number.textContent = player.jersey;
+              visual.title = `Jersey #${player.jersey}`;
+            }
+            if (/^[0-9a-f]{6}$/i.test(player.teamColor)) shirt.setAttribute("fill", `#${player.teamColor}`);
+            pickVisualImage(visual, svg, player.headshot);
+          });
+        }
+      } else {
+        const initials = kind === "game" ? "VS" : String(name || "Team").split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+        const fallback = element("span", "pick-visual-fallback", initials || "T");
+        visual.append(fallback);
+        if (!demo && kind === "team" && sport && home && away && date) {
+          const entry = { sport, home, away, date };
+          const key = JSON.stringify(["game", sport, home, away, localDateKey(date)]);
+          pickVisualRequest(key, () => fetchLiveGame(entry)).then(game => {
+            const teams = game?.teams || [];
+            let matches = teams.filter(team => normalizeTeamName(team.name) === normalizeTeamName(name));
+            if (!matches.length && isSoccer(sport)) {
+              const teamName = soccerSupport.teamName(name);
+              if (teamName) matches = teams.filter(team => soccerSupport.teamName(team.name) === teamName);
+            }
+            if (!matches.length) matches = teams.filter(team => teamNamesMatch(team.name, name));
+            if (matches.length === 1) pickVisualImage(visual, fallback, matches[0].logo);
+          });
+        }
+      }
+      return visual;
+    }
+
     function createTeamIdentity(team, fallbackName) {
       const name = team?.name || fallbackName || "Team";
       const identity = element("span", "team-identity");
@@ -5200,11 +5304,16 @@
     }
     function createBestParlayLeg(leg, number, sport, book, detailed = false, previous = false) {
       const row = element("div", "bp-leg");
+      const legSport = leg.sport || sport;
+      const identity = element("span", "bp-identity");
       const badge = element("span", "bp-num", String(number));
       badge.setAttribute("aria-hidden", "true");
+      identity.append(createPickVisual({
+        name: leg.player, sport: legSport, home: leg.home, away: leg.away, date: leg.start,
+        kind: leg.market === "team_totals" ? "team" : leg.market === "totals" ? "game" : "player"
+      }), badge);
       const main = element("div", "bp-leg-main");
       const title = element("div", "bp-leg-title");
-      const legSport = leg.sport || sport;
       title.append(
         element("strong", "bp-player", leg.player),
         element("span", "bp-league", legSport === "all" ? "" : legSport.split("_").pop().toUpperCase()),
@@ -5239,7 +5348,7 @@
         else meta.append(element("span", "", `${formatSlateTime(leg.start)} · ${matchup}`));
         main.append(title, meta);
       }
-      row.append(badge, main, odds, createParlayEvidence(leg, read, book, previous));
+      row.append(identity, main, odds, createParlayEvidence(leg, read, book, previous));
       if (previous) return row;
       // In "All legs", each live leg lists what his read found, colored by how it bodes for the Over.
       const notes = read && detailed && Array.isArray(read.notes) ? read.notes.filter(note => note?.text) : [];
@@ -12450,7 +12559,10 @@
         remove.type = "button";
         remove.setAttribute("aria-label", `Stop tracking ${tracker.name} ${trackerStats[tracker.stat].label}${under ? ` Under ${line}` : ""}`);
         remove.addEventListener("click", () => removeTracker(tracker.key));
-        top.append(title, remove);
+        top.append(createPickVisual({
+          name: tracker.name, sport: tracker.sport, home: tracker.home, away: tracker.away, date: tracker.date,
+          kind: scoreTrackerStats[tracker.stat] || "player", demo: tracker.demo
+        }), title, remove);
 
         const score = element("div", "tracker-score");
         score.append(element("span", "tracker-score-label", "Recorded"), element("span", "tracker-current", String(snapshot.current)));
