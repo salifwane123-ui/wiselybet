@@ -3005,6 +3005,41 @@
     @keyframes peek-glint { 0%, 35%, 100% { opacity: 0; transform: scale(.4); } 55% { opacity: .8; transform: scale(1); } }
     @media (max-width: 560px) { #peek-face { bottom: calc(120px + env(safe-area-inset-bottom)); width: 126px; height: 182px; } }
     @media (prefers-reduced-motion: reduce), print { #peek-face { display: none; } }
+    
+    /* Parlay Screenshot Feature Styles */
+    #submit-parlay-screenshot-btn { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 7px 12px; margin-bottom: 6px; border: 1px solid rgba(118, 224, 189, 0.35); border-radius: 10px; background: #12202b; color: #f0eff7; font-size: 0.76rem; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); cursor: pointer; transition: all 0.3s ease; }
+    #submit-parlay-screenshot-btn:hover { border-color: rgba(118, 224, 189, 0.6); background: #1a2d3f; box-shadow: 0 8px 24px rgba(118, 224, 189, 0.2); }
+    .pending-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: auto; border-radius: 999px; background: #ff6b6b; color: #fff; font-size: 0.65rem; font-weight: 800; }
+    .screenshot-modal { position: fixed; inset: 0; z-index: 1000; display: none; align-items: flex-end; justify-content: center; }
+    .screenshot-modal-overlay { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.7); backdrop-filter: blur(4px); }
+    .screenshot-modal-content { position: relative; z-index: 2; width: 90%; max-width: 600px; max-height: 85vh; margin-bottom: 20px; border-radius: 16px; background: #0f1a24; border: 1px solid #2d3e50; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8); }
+    .screenshot-modal-header { display: flex; align-items: center; justify-content: space-between; padding: 16px; border-bottom: 1px solid #2d3e50; }
+    .screenshot-modal-header h2 { margin: 0; font-size: 1.1rem; color: #f0eff7; }
+    .screenshot-close-btn { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border: none; background: rgba(255, 255, 255, 0.05); border-radius: 8px; color: #f0eff7; font-size: 1.2rem; cursor: pointer; }
+    .screenshot-tabs { display: flex; gap: 0; border-bottom: 1px solid #2d3e50; background: rgba(0, 0, 0, 0.3); }
+    .screenshot-tab-btn { flex: 1; padding: 12px 16px; border: none; background: transparent; color: rgba(240, 239, 247, 0.6); font-size: 0.85rem; font-weight: 600; cursor: pointer; border-bottom: 2px solid transparent; }
+    .screenshot-tab-btn.active { color: #76e0bd; border-bottom-color: #76e0bd; }
+    .screenshot-tab-content { display: none; padding: 20px; overflow-y: auto; flex: 1; }
+    .screenshot-tab-content.active { display: block; }
+    .screenshot-drop-zone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 40px 20px; border: 2px dashed rgba(118, 224, 189, 0.4); border-radius: 12px; background: rgba(118, 224, 189, 0.05); cursor: pointer; text-align: center; }
+    .screenshot-drop-zone:hover { border-color: rgba(118, 224, 189, 0.8); background: rgba(118, 224, 189, 0.15); }
+    .screenshot-drop-icon { font-size: 3rem; }
+    .screenshot-drop-text { margin: 0; color: #f0eff7; font-weight: 600; font-size: 0.95rem; }
+    .screenshot-preview { margin-bottom: 16px; text-align: center; }
+    .screenshot-preview img { max-width: 100%; max-height: 300px; border-radius: 8px; margin-bottom: 12px; }
+    .screenshot-form { display: flex; flex-direction: column; gap: 16px; }
+    .form-group { display: flex; flex-direction: column; gap: 6px; }
+    .form-group label { font-size: 0.85rem; font-weight: 600; color: #f0eff7; }
+    .form-group input, .form-group select, .form-group textarea { padding: 10px 12px; border: 1px solid #2d3e50; border-radius: 6px; background: rgba(0, 0, 0, 0.3); color: #f0eff7; font-size: 0.85rem; font-family: inherit; }
+    .form-group input:focus, .form-group select:focus, .form-group textarea:focus { outline: none; border-color: #76e0bd; box-shadow: 0 0 0 2px rgba(118, 224, 189, 0.2); }
+    .form-group textarea { resize: vertical; min-height: 80px; }
+    .screenshot-submit-btn.primary { padding: 12px 20px; margin-top: 12px; border: none; border-radius: 8px; background: linear-gradient(135deg, #76e0bd, #5fc9a1); color: #0f1a24; font-weight: 700; font-size: 0.9rem; cursor: pointer; }
+    .submissions-list { display: flex; flex-direction: column; gap: 12px; }
+    .submissions-empty { text-align: center; color: rgba(240, 239, 247, 0.5); padding: 20px; font-size: 0.9rem; }
+    .submission-card { padding: 16px; border: 1px solid #2d3e50; border-radius: 8px; background: rgba(0, 0, 0, 0.3); }
+    .submission-status { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; }
+    html[data-theme="light"] #submit-parlay-screenshot-btn { border-color: rgba(77, 122, 11, 0.18); background: #f5f5f5; color: #1a1a1a; }
+    html[data-theme="light"] .screenshot-modal-content { background: #f5f5f5; border-color: #e0e0e0; }
   </style>
 </head>
 <body>
@@ -14748,5 +14783,6 @@
   motion.addEventListener("change", suspend);
 })();
 </script>
+<script src="/parlay-screenshots.js"></script>
 </body>
 </html>
