@@ -3039,6 +3039,11 @@
     .form-group input:focus, .form-group select:focus, .form-group textarea:focus { outline: none; border-color: #76e0bd; box-shadow: 0 0 0 2px rgba(118, 224, 189, 0.2); }
     .form-group textarea { resize: vertical; min-height: 80px; }
     .screenshot-submit-btn.primary { padding: 12px 20px; margin-top: 12px; border: none; border-radius: 8px; background: linear-gradient(135deg, #76e0bd, #5fc9a1); color: #0f1a24; font-weight: 700; font-size: 0.9rem; cursor: pointer; }
+    .screenshot-upload-zone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 40px 20px; border: 2px dashed rgba(118, 224, 189, 0.4); border-radius: 12px; background: rgba(118, 224, 189, 0.05); cursor: pointer; text-align: center; }
+    .screenshot-upload-zone:hover { border-color: rgba(118, 224, 189, 0.8); background: rgba(118, 224, 189, 0.15); }
+    .screenshot-upload-zone.dragover { border-color: rgba(118, 224, 189, 1); background: rgba(118, 224, 189, 0.3); }
+    .screenshot-upload-icon { font-size: 3rem; }
+    .screenshot-modal-body { display: flex; flex-direction: column; gap: 16px; padding: 20px; overflow-y: auto; flex: 1; }
     .submissions-list { display: flex; flex-direction: column; gap: 12px; }
     .submissions-empty { text-align: center; color: rgba(240, 239, 247, 0.5); padding: 20px; font-size: 0.9rem; }
     .submission-card { padding: 16px; border: 1px solid #2d3e50; border-radius: 8px; background: rgba(0, 0, 0, 0.3); }

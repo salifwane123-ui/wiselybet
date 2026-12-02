@@ -86,46 +86,46 @@ class ParlayScreenshotUI {
   createModal() {
     const modal = document.createElement('div');
     modal.id = 'parlay-screenshot-modal';
-    modal.className = 'parlay-screenshot-modal';
+    modal.className = 'screenshot-modal';
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-labelledby', 'screenshot-modal-title');
 
     modal.innerHTML = `
-      <div class="parlay-screenshot-overlay"></div>
-      <div class="parlay-screenshot-content">
-        <div class="parlay-screenshot-header">
+      <div class="screenshot-modal-overlay"></div>
+      <div class="screenshot-modal-content">
+        <div class="screenshot-modal-header">
           <h2 id="screenshot-modal-title">Submit Parlay Screenshot</h2>
-          <button class="parlay-screenshot-close" aria-label="Close modal">✕</button>
+          <button class="screenshot-close-btn" aria-label="Close modal">✕</button>
         </div>
         
-        <div class="parlay-screenshot-body">
-          <div class="parlay-screenshot-upload">
+        <div class="screenshot-modal-body">
+          <div class="screenshot-upload">
             <input type="file" id="parlay-file-input" accept="image/*" hidden>
-            <div class="parlay-upload-zone">
-              <div class="parlay-upload-icon">📸</div>
+            <div class="screenshot-upload-zone">
+              <div class="screenshot-upload-icon">📸</div>
               <p>Drop your parlay screenshot here or click to select</p>
               <small>Supports PNG, JPG, and other common image formats</small>
             </div>
           </div>
           
-          <div class="parlay-screenshot-form" hidden>
-            <div class="parlay-form-group">
+          <div class="screenshot-form" hidden>
+            <div class="form-group">
               <label for="parlay-sportsbook">Sportsbook</label>
               <input type="text" id="parlay-sportsbook" placeholder="e.g., DraftKings, FanDuel" />
             </div>
             
-            <div class="parlay-form-group">
+            <div class="form-group">
               <label for="parlay-bet-amount">Bet Amount ($)</label>
               <input type="number" id="parlay-bet-amount" placeholder="10.00" step="0.01" min="0" />
             </div>
             
-            <div class="parlay-form-group">
+            <div class="form-group">
               <label for="parlay-notes">Notes (optional)</label>
               <textarea id="parlay-notes" placeholder="Add any notes about this parlay..."></textarea>
             </div>
             
-            <button class="parlay-submit-btn" type="button">Submit for Expert Review</button>
+            <button class="screenshot-submit-btn primary" type="button">Submit for Expert Review</button>
           </div>
         </div>
       </div>
@@ -137,11 +137,11 @@ class ParlayScreenshotUI {
 
   attachEventListeners() {
     const fileInput = this.modal.querySelector('#parlay-file-input');
-    const uploadZone = this.modal.querySelector('.parlay-upload-zone');
-    const form = this.modal.querySelector('.parlay-screenshot-form');
-    const closeBtn = this.modal.querySelector('.parlay-screenshot-close');
-    const overlay = this.modal.querySelector('.parlay-screenshot-overlay');
-    const submitBtn = this.modal.querySelector('.parlay-submit-btn');
+    const uploadZone = this.modal.querySelector('.screenshot-upload-zone');
+    const form = this.modal.querySelector('.screenshot-form');
+    const closeBtn = this.modal.querySelector('.screenshot-close-btn');
+    const overlay = this.modal.querySelector('.screenshot-modal-overlay');
+    const submitBtn = this.modal.querySelector('.screenshot-submit-btn');
 
     // File upload
     uploadZone.addEventListener('click', () => fileInput.click());
@@ -186,8 +186,8 @@ class ParlayScreenshotUI {
 
     const reader = new FileReader();
     reader.onload = (e) => {
-      const uploadZone = this.modal.querySelector('.parlay-upload-zone');
-      const form = this.modal.querySelector('.parlay-screenshot-form');
+      const uploadZone = this.modal.querySelector('.screenshot-upload-zone');
+      const form = this.modal.querySelector('.screenshot-form');
       
       uploadZone.style.display = 'none';
       form.hidden = false;
@@ -235,8 +235,8 @@ class ParlayScreenshotUI {
     this.modal.querySelector('#parlay-sportsbook').value = '';
     this.modal.querySelector('#parlay-bet-amount').value = '';
     this.modal.querySelector('#parlay-notes').value = '';
-    this.modal.querySelector('.parlay-upload-zone').style.display = '';
-    this.modal.querySelector('.parlay-screenshot-form').hidden = true;
+    this.modal.querySelector('.screenshot-upload-zone').style.display = '';
+    this.modal.querySelector('.screenshot-form').hidden = true;
     this.currentImageData = null;
   }
 
@@ -250,14 +250,36 @@ class ParlayScreenshotUI {
   }
 }
 
-// Initialize when sidebar is available
-try {
-  const sidebarNav = document.querySelector('nav[aria-label="Dashboard sections"]');
-  if (sidebarNav) {
-    const ui = new ParlayScreenshotUI();
-    ui.initialize();
-    window.parlayScreenshotUI = ui;
+// Initialize when DOM is ready
+function initParlayScreenshots() {
+  try {
+    const sidebarNav = document.querySelector('nav[aria-label="Dashboard sections"]');
+    if (sidebarNav) {
+      const ui = new ParlayScreenshotUI();
+      ui.initialize();
+      window.parlayScreenshotUI = ui;
+      console.log('Parlay screenshot feature initialized');
+      return true;
+    }
+    return false;
+  } catch (err) {
+    console.error('Failed to initialize parlay screenshot feature:', err);
+    return false;
   }
-} catch (err) {
-  console.error('Failed to initialize parlay screenshot feature:', err);
+}
+
+// Try to initialize immediately in case DOM is already ready
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => {
+    if (!initParlayScreenshots()) {
+      // If still not found, try again with a small delay
+      setTimeout(initParlayScreenshots, 100);
+    }
+  });
+} else {
+  // DOM is already loaded
+  if (!initParlayScreenshots()) {
+    // If not found, try with a delay
+    setTimeout(initParlayScreenshots, 100);
+  }
 }
