@@ -1429,6 +1429,8 @@
     html[data-theme="light"] .pick-visual { border-color: #9ab57d; background: #dbe8d5; color: #294631; }
     .tracker-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
     .tracker-top h3 { min-width: 0; margin: 0; overflow: hidden; font-size: .76rem; text-overflow: ellipsis; white-space: nowrap; }
+    .tracker-jersey { margin-left: 4px; color: #b7c8b3; font-size: .72em; font-weight: 650; vertical-align: sub; }
+    html[data-theme="light"] .tracker-jersey { color: #52694a; }
     .tracker-court-dot { width: 8px; height: 8px; border-radius: 50%; background: #ff3b3b; box-shadow: 0 0 6px #ff3b3b; animation: court-dot-pulse 1.6s ease-in-out infinite; }
     .tracker-top > .tracker-court-dot { flex: 0 0 8px; }
     .tracker-top > h3 { flex: 1; }
@@ -4417,7 +4419,7 @@
       visual.append(image);
     }
 
-    function createPickVisual({ name, sport, home, away, date, kind = "player", demo = false }) {
+    function createPickVisual({ name, sport, home, away, date, kind = "player", demo = false, onJersey = null }) {
       const visual = element("span", `pick-visual${kind === "team" ? " is-team" : ""}`);
       visual.setAttribute("aria-hidden", "true");
       if (kind === "player") {
@@ -4449,6 +4451,7 @@
             if (/^[0-9]{1,3}$/.test(player.jersey)) {
               number.textContent = player.jersey;
               visual.title = `Jersey #${player.jersey}`;
+              onJersey?.(player.jersey);
             }
             if (/^[0-9a-f]{6}$/i.test(player.teamColor)) shirt.setAttribute("fill", `#${player.teamColor}`);
             pickVisualImage(visual, svg, player.headshot);
@@ -12552,6 +12555,9 @@
 
         const top = element("div", "tracker-top");
         const title = element("h3", "", tracker.name);
+        const jersey = element("small", "tracker-jersey");
+        jersey.hidden = true;
+        title.append(jersey);
         title.append(element("span", "tracker-stat-tag", trackerStats[tracker.stat].short));
         const under = isUnderPick(tracker);
         const line = pickLine(tracker.target);
@@ -12561,7 +12567,14 @@
         remove.addEventListener("click", () => removeTracker(tracker.key));
         top.append(createPickVisual({
           name: tracker.name, sport: tracker.sport, home: tracker.home, away: tracker.away, date: tracker.date,
-          kind: scoreTrackerStats[tracker.stat] || "player", demo: tracker.demo
+          kind: scoreTrackerStats[tracker.stat] || "player", demo: tracker.demo,
+          onJersey: number => {
+            jersey.textContent = ` #${number}`;
+            jersey.hidden = false;
+            title.title = title.textContent.trim();
+            title.setAttribute("aria-label", `${tracker.name}, jersey number ${number}, ${trackerStats[tracker.stat].short}`);
+            measureTrackerHeader(title);
+          }
         }), title, remove);
 
         const score = element("div", "tracker-score");
