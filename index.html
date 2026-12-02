@@ -3064,6 +3064,7 @@
             </div>
           </div>
           <div class="bp-notice">
+            <p class="bp-previous-note">Each leg must be -500 or better. Odds and estimates do not prove a pick is likely to win or a good deal.</p>
             <p id="bp-previous-note" class="bp-previous-note" aria-live="polite" hidden></p>
             <p id="bp-review" class="bp-review" role="status" hidden></p>
             <div id="bp-notice" aria-live="polite"></div>
@@ -3131,8 +3132,8 @@
                   <label class="settings-row"><span>Fouls</span><input type="checkbox" id="set-alert-foul"></label>
                   <label class="settings-row"><span>Injury reports</span><input type="checkbox" id="set-alert-injury"></label>
                   <label class="settings-row"><span>Goal reached</span><input type="checkbox" id="set-alert-score"></label>
-                  <label class="settings-row"><span>New parlay suggestions</span><input type="checkbox" id="set-alert-suggestion"></label>
-                  <p class="settings-note">Alerts follow your selected sports, sportsbook and parlay filters. Enable Push to this phone for alerts when the app is closed.</p>
+                  <label class="settings-row"><span>New parlay suggestions (paused)</span><input type="checkbox" id="set-alert-suggestion"></label>
+                  <p class="settings-note">Suggestion alerts are paused; this preference is saved. Enable Push to this phone for other alerts when the app is closed.</p>
                 </section>
                 <section>
                   <h3>Display</h3>
@@ -4893,6 +4894,7 @@
       catch (error) { console.warn("Previous parlay could not be saved:", error); }
     }
     function previousBestParlay() {
+      if (parlayAlerts.suggestionHistoryPaused) return null;
       try {
         const saved = JSON.parse(localStorage.getItem(bestParlayPreviousKey) || "null");
         if (saved) {
@@ -4910,6 +4912,7 @@
     const bestParlayAlertStorageKey = "courtside.bpAlertSeen.v1";
     let bestParlayAlertState = null;
     async function announceBestParlaySuggestions(data) {
+      if (parlayAlerts.suggestionAlertsPaused) return;
       const announce = () => {
         if (data !== bestParlayState.data || document.hidden || embedMode) return;
         if (settings.alerts.suggestion === false) {
@@ -5173,7 +5176,7 @@
 
     function bestParlayEmptySlide(data, book) {
       const title = sportsbookTitle(book);
-      const criteria = `Each pick needs at least a 55% estimated hit chance at ${title}'s current odds.`;
+      const criteria = `Each pick needs at least a 55% estimated hit chance and a price of -500 or better at ${title}. Estimates are not validated.`;
       if (!data) {
         if (bestParlayState.loading) {
           const slide = element("div", "bp-slide is-active bp-loading");
@@ -5499,7 +5502,7 @@
       }
       note("Bettors counts people on the exact pick at the selected sportsbook, not tickets, public posts or the number of books offering odds. Popularity does not change the estimate.");
       if (legs.some(leg => leg.selectionBasis === "live-context")) {
-        note("NBA and NFL picks are chosen and ordered by live evidence, not odds. The listed price is for the betslip. No hit percentage is estimated for a ticket containing these picks.");
+        note("NBA and NFL picks are chosen and ordered by live evidence, not odds. The price must be -500 or better but does not rank them. No hit percentage is estimated for a ticket containing these picks.");
       } else note("The parlay estimate multiplies the leg estimates as if they were independent. Related picks can hit or miss together. These estimates are not validated predictions.");
       note("When building suggestions, prices with missing, inconsistent or outdated timestamps are excluded. Cached suggestions can age; check the betslip. A recent price does not guarantee a pick will win.");
       note("Check the sportsbook betslip before placing the bet; it may reject combinations or correlated picks.", true);
@@ -5757,7 +5760,7 @@
     const pendingParlayAlertKey = "wiselybet.pendingParlayAlert.v1";
     async function openParlayNotification(id, ticket = null) {
       try {
-        if (parlayAlerts.suggestionsPaused) throw new Error(parlayAlerts.pauseMessage);
+        if (parlayAlerts.suggestionAlertsPaused || parlayAlerts.suggestionsPaused) throw new Error(parlayAlerts.alertPauseMessage);
         if (!/^[\da-f-]{36}$/i.test(id || "")) throw new Error("This older notification has no saved parlay. Choose a current suggestion instead.");
         sessionStorage.setItem(pendingParlayAlertKey, JSON.stringify({ id, ticket, owner: window.wiselyUser || null }));
         if (!window.wiselyPremium) {
@@ -14089,8 +14092,8 @@
 (() => {
   const status = document.getElementById("expert-status"), list = document.getElementById("expert-cards");
   const view = document.getElementById("expert-view");
-  if (parlayAlerts.suggestionsPaused) {
-    status.textContent = parlayAlerts.pauseMessage;
+  if (parlayAlerts.expertSuggestionsPaused) {
+    status.textContent = parlayAlerts.expertPauseMessage;
     list.replaceChildren();
     view.hidden = true;
     document.querySelector('label[for="expert-view"]').hidden = true;

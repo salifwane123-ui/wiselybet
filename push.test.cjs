@@ -204,15 +204,25 @@ test("suggestion alerts require a new eligible ticket, not first load, odds upda
   assert.ok(check(ready.state, replacement, leg => leg.player === "Bravo").message);
 });
 
-test("the board and notifications admit live context pairs without price or probability thresholds", () => {
+test("the board admits live context pairs at -500 without a probability threshold", () => {
   const make = player => alertLeg(player, { live: true, read: { clock: "Q3" }, selectionBasis: "live-context",
-    contextScore: .03, probability: undefined, price: 1.15 });
+    contextScore: .03, probability: undefined, price: 1.2 });
   const data = alertData([make("Alpha"), make("Beta")], { gameFilter: "live", smart: true });
   const initial = parlayAlerts.check(null, { ...data, legs: [] }, 2);
   assert.equal(parlayAlerts.selectLegs(data, 2).legs.length, 2);
-  assert.deepEqual(parlayAlerts.check(initial.state, data, 2).ticket.legs.map(leg => leg.price), [1.15, 1.15]);
+  assert.deepEqual(parlayAlerts.check(initial.state, data, 2).ticket.legs.map(leg => leg.price), [1.2, 1.2]);
   data.legs[0].read = null;
   assert.deepEqual(parlayAlerts.selectLegs(data, 2).legs, []);
+});
+
+test("displayed legs and replacements exclude prices shorter than -500", () => {
+  const data = alertData([
+    alertLeg("Too short", { price: 1.1999 }),
+    alertLeg("Boundary", { price: 1.2 }),
+    alertLeg("Better", { price: 1.25 })
+  ], { alternates: [alertLeg("Plus", { price: 2 })] });
+  assert.deepEqual(parlayAlerts.selectLegs(data, 2).legs.map(leg => leg.player), ["Boundary", "Better"]);
+  assert.deepEqual(parlayAlerts.selectLegs(data, 2, leg => leg.player === "Boundary").legs.map(leg => leg.player), ["Better", "Plus"]);
 });
 
 test("new suggestions use a distinct rising sound while other alerts keep the bell", () => {
@@ -244,7 +254,7 @@ test("in-app suggestion alerts persist seen picks, respect the toggle and use th
   const alerts = [];
   let locks = 0;
   const c = {
-    parlayAlerts, settings: { alerts: { suggestion: true } }, bestParlayState: { data: alertData() },
+    parlayAlerts: { ...parlayAlerts, suggestionAlertsPaused: false }, settings: { alerts: { suggestion: true } }, bestParlayState: { data: alertData() },
     document: { hidden: false }, embedMode: false, parlayLegTarget: () => 2, isBestParlayRemoved: () => false,
     navigator: { locks: { async request(name, callback) { locks++; return callback(); } } },
     localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
@@ -371,7 +381,7 @@ test("slow parlay odds checks do not block or overlap the live-score notificatio
 test("background suggestions use the saved sportsbook, sports, game mode and strategy", async () => {
   const calls = [];
   const c = {
-    bestParlayMarkets: { basketball_nba: [], icehockey_nhl: [] }, parlayBooks: new Set(["fanduel"]), parlayAlerts: { ...parlayAlerts, suggestionsPaused: false },
+    bestParlayMarkets: { basketball_nba: [], icehockey_nhl: [] }, parlayBooks: new Set(["fanduel"]), parlayAlerts: { ...parlayAlerts, suggestionsPaused: false, suggestionAlertsPaused: false },
     bestParlayFor: async (...args) => { calls.push(args); return alertData(); },
     bestParlayForAllSports: async (...args) => { calls.push(args); return alertData(); },
     smartTicket: data => ({ ...data, smart: true })
@@ -443,7 +453,7 @@ test("notification clicks use saved picks, persist tracking, and keep the ticket
   const ticket = { id, createdAt: Date.now(), sport: "basketball_nba", book: "fanduel",
     legs: [alertLeg("Alpha", { sport: "basketball_nba" }), alertLeg("Bravo", { sport: "basketball_nba", side: "under", price: 1.8 })] };
   const c = {
-    parlayAlerts: { ...parlayAlerts, suggestionsPaused: false }, URL, URLSearchParams, location: { href: `https://example.test/?parlayAlert=${id}`, search: "" },
+    parlayAlerts: { ...parlayAlerts, suggestionsPaused: false, suggestionAlertsPaused: false }, URL, URLSearchParams, location: { href: `https://example.test/?parlayAlert=${id}`, search: "" },
     history: { replaceState() {} }, navigator: { locks: { request: async (key, add) => add() } },
     window: { wiselyPremium: false, location: { assign: url => redirects.push(url) } },
     sessionStorage: { getItem: key => session.get(key), setItem: (key, value) => session.set(key, value), removeItem: key => session.delete(key) },

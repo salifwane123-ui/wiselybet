@@ -4,7 +4,7 @@ const { readFileSync } = require("node:fs");
 const { runInNewContext } = require("node:vm");
 const soccerSupport = require("./soccer.js");
 const parlayAlerts = require("./parlay-alerts.js");
-const unpausedAlerts = { ...parlayAlerts, suggestionsPaused: false };
+const unpausedAlerts = { ...parlayAlerts, suggestionsPaused: false, suggestionHistoryPaused: false, suggestionAlertsPaused: false };
 const html = readFileSync("index.html", "utf8");
 const server = readFileSync("server.mjs", "utf8");
 const slice = (text, start, end) => {
@@ -446,7 +446,7 @@ test("client shows pre-game fallback legs without a live read and explains an em
   const empty = e.bestParlayEmptySlide({ rankBy: "pregame-probability", sport: "basketball_nba", legs: [], games: 3, bookGames: 3 }, "fanduel");
   assert.match(empty.title, /pre-game/i);
   assert.match(empty.text, /No game is live/);
-  assert.match(empty.text, /55% estimated hit chance at FanDuel's current odds/);
+  assert.match(empty.text, /55% estimated hit chance and a price of -500 or better at FanDuel/);
   assert.doesNotMatch(empty.text, /\+100/);
 });
 
@@ -607,6 +607,12 @@ test("expert suggestions are hidden without fetching the published feed during t
   assert.equal(view.hidden, true);
   assert.equal(rule.hidden, true);
   assert.equal(label.hidden, true);
+});
+
+test("previous suggestions remain hidden while automated suggestions resume", () => {
+  const c = { parlayAlerts, localStorage: { getItem() { throw new Error("Historical picks must remain hidden"); } } };
+  runInNewContext(slice(html, '    const bestParlayPreviousKey =', '    const bestParlayAlertStorageKey ='), c);
+  assert.equal(c.previousBestParlay(), null);
 });
 
 test("the latest qualifying parlay survives empty and failed refreshes without becoming current data", async () => {

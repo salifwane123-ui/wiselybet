@@ -4,6 +4,7 @@
 
 import soccerSupport from "./soccer.js";
 import { analyzeWorkloadCompetition } from "./workload-competition.mjs";
+import parlayAlerts from "./parlay-alerts.js";
 const minute = 60_000;
 const hour = 60 * minute;
 
@@ -48,7 +49,7 @@ export const parlayRules = {
   minLiveLegs: 2,
   minProbability: 0.5,
   minSuggestionProbability: 0.55,
-  // Standard suggestions take any odds; Smart pair and live-positive picks need +100 or higher.
+  // Standard suggestions require -500 or better; Smart pair and live-positive picks need +100 or higher.
   smartMinPrice: 2,
   smartMinProbability: 0.75,
   minPrice: 1.25,
@@ -1117,7 +1118,7 @@ function offeredLeg(event, target, marketLinkMarket, player, market, main, side)
 // "pregame-probability" (used while no game is live) ranks every line the book offers, main or alternate, by the
 // percentages the Player Props page shows (the best Over and best Under main-line price across books at a point,
 // normalized): its own line's, or that of a harder line it beats. Suggestions require an estimated chance of at
-// least 55% per pick at any odds (Smart pair and live-positive also need +100 or higher), highest first across all games.
+// least 55% per pick at -500 or better (Smart pair and live-positive also need +100 or higher), highest first across all games.
 export function buildBestParlay({
   events = [], oddsByEvent = new Map(), book, markets = [], injured = new Set(), maxLegs = parlayRules.maxLegs,
   alternateLegs = parlayRules.alternateLegs, sport = "", liveGames = null, includeScore = false, sideFilter = "all", rankBy = "strength",
@@ -1197,7 +1198,7 @@ export function buildBestParlay({
           if (contextOnly) {
             for (const side of sides) {
               if (side === "over" && competitionRisk) continue;
-              if (!main[side] || !Number.isFinite(main[side].price)) continue;
+              if (!main[side] || !parlayAlerts.suggestionPriceAllowed(main[side].price)) continue;
               liveChecked.add(key);
               const signal = liveRead({ sport, market, line: main.point, player, game: liveGame, side, performance: true });
               if (signal.skip || !(signal.bonus > 0)) {
@@ -1229,7 +1230,7 @@ export function buildBestParlay({
           for (const side of sides) {
             if (side === "over" && competitionRisk) continue;
             const outcome = main[side];
-            if (!outcome) continue;
+            if (!outcome || !parlayAlerts.suggestionPriceAllowed(outcome.price)) continue;
             const support = pregame && !smart ? percentageFor(percentages, main.point, side) : null;
             if (pregame && !smart && !support) continue;
             if (smart && chances.some(p => (side === "over" ? p : 1 - p) < parlayRules.smartMinProbability)) continue;

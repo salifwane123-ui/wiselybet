@@ -115,7 +115,7 @@ test("notification tickets are account-owned and cannot be supplied by client ac
   };
   let account = "owner";
   const read = runInNewContext(`async (url, response, userKey) => { ${source.slice(start, end)} }`, {
-    parlayAlertTicketsKey: "tickets", parlayAlerts: { ...parlayAlerts, suggestionsPaused: false },
+    parlayAlertTicketsKey: "tickets", parlayAlerts: { ...parlayAlerts, suggestionsPaused: false, suggestionAlertsPaused: false },
     getUserData: async key => key === account ? { tickets: JSON.stringify([ticket]) } : {},
     sendJson: (response, status, data) => Object.assign(response, { status, data })
   });
@@ -130,14 +130,13 @@ test("notification tickets are account-owned and cannot be supplied by client ac
   assert.equal((await readFor("owner")).status, 404);
 });
 
-test("suggestions are paused across sports, strategies and game modes without an odds key", async () => {
+test("automated upcoming NBA and NFL remain empty without live evidence; expert picks stay paused", async () => {
   for (const selection of ["sport=basketball_nba", "sport=americanfootball_nfl", "sport=all&sports=basketball_nba,americanfootball_nfl"]) {
-    for (const games of ["live", "upcoming", "both"]) for (const strategy of ["smart", "standard"]) {
-      const reply = await request(`/api/best-parlay?${selection}&book=fanduel&games=${games}&strategy=${strategy}`);
+    for (const strategy of ["smart", "standard"]) {
+      const reply = await request(`/api/best-parlay?${selection}&book=fanduel&games=upcoming&strategy=${strategy}`);
       assert.equal(reply.status, 200);
       const result = await reply.json();
-      assert.equal(result.status, "paused");
-      assert.match(result.message, /paused.*validated/i);
+      assert.notEqual(result.status, "paused");
       assert.deepEqual(result.legs, []);
       assert.deepEqual(result.alternates, []);
     }
