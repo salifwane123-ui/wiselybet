@@ -2950,10 +2950,15 @@
     }
     @keyframes bird-flap { from { transform: scaleY(.55); } to { transform: scaleY(1.2); } }
     @media (prefers-reduced-motion: reduce) { .background-bird { display: none; } }
-    #peek-face { position: fixed; z-index: 19; bottom: 0; left: calc(12px + env(safe-area-inset-left)); width: 110px; height: 140px; overflow: hidden; pointer-events: none; }
-    #peek-face svg { display: block; width: 100%; height: auto; transform: translateY(110%); transition: transform .6s cubic-bezier(.2,.8,.2,1); }
-    #peek-face.is-visible svg { transform: translateY(8%); }
-    #peek-face.is-visible .peek-counting { animation: peek-count-money .65s ease-in-out infinite alternate; }
+    #peek-face { position: fixed; z-index: 19; bottom: 0; left: calc(12px + env(safe-area-inset-left)); width: 110px; height: 190px; overflow: hidden; pointer-events: none; transform: translateX(calc(-100% - 12px - env(safe-area-inset-left))); }
+    #peek-face svg { display: block; width: 100%; height: auto; }
+    #peek-face.is-entering, #peek-face.is-counting, #peek-face.is-leaving { transition: transform 2s linear; }
+    #peek-face.is-entering, #peek-face.is-counting { transform: translateX(0); }
+    #peek-face .peek-leg { transform-box: fill-box; transform-origin: 50% 0; }
+    #peek-face.is-entering .peek-leg, #peek-face.is-leaving .peek-leg { animation: peek-step .4s ease-in-out infinite alternate; }
+    #peek-face.is-entering .peek-leg-right, #peek-face.is-leaving .peek-leg-right { animation-direction: alternate-reverse; }
+    #peek-face.is-counting .peek-counting { animation: peek-count-money .65s ease-in-out infinite alternate; }
+    @keyframes peek-step { from { transform: rotate(-18deg); } to { transform: rotate(18deg); } }
     @keyframes peek-count-money { from { transform: translate(0, 0); } to { transform: translate(4px, -6px); } }
     @media (max-width: 560px) { #peek-face { bottom: calc(120px + env(safe-area-inset-bottom)); } }
     @media (prefers-reduced-motion: reduce), print { #peek-face { display: none; } }
@@ -3363,7 +3368,15 @@
   </div>
 
   <div id="peek-face" aria-hidden="true">
-    <svg viewBox="0 0 110 140" focusable="false">
+    <svg viewBox="0 0 110 190" focusable="false">
+      <g class="peek-leg">
+        <path d="M33 126h22l-2 48H34z" fill="#303c45"/>
+        <path d="M34 170h19v10H27c-4 0-5-4-1-6z" fill="#252c32"/>
+      </g>
+      <g class="peek-leg peek-leg-right">
+        <path d="M56 126h21l-1 48H57z" fill="#394951"/>
+        <path d="M57 170h19l7 4c4 2 3 6-1 6H57z" fill="#252c32"/>
+      </g>
       <path d="M12 140l5-61c1-15 10-24 28-28h20c18 4 27 13 28 28l5 61z" fill="#5a7549"/>
       <path d="M45 45v10c2 6 18 6 20 0V45" fill="#b87953"/>
       <g transform="translate(27 2) scale(.56)">
@@ -14169,11 +14182,19 @@
   let timer;
   function schedule() {
     clearTimeout(timer);
-    face.classList.remove("is-visible");
+    face.classList.remove("is-entering", "is-counting", "is-leaving");
     if (document.hidden || motion.matches) return;
     timer = setTimeout(() => {
-      face.classList.add("is-visible");
-      timer = setTimeout(schedule, 4000);
+      face.classList.add("is-entering");
+      timer = setTimeout(() => {
+        face.classList.remove("is-entering");
+        face.classList.add("is-counting");
+        timer = setTimeout(() => {
+          face.classList.remove("is-counting");
+          face.classList.add("is-leaving");
+          timer = setTimeout(schedule, 2000);
+        }, 4000);
+      }, 2000);
     }, 10000 + Math.random() * 15000);
   }
   document.addEventListener("visibilitychange", schedule);

@@ -24,7 +24,7 @@ test("the checker finds the site's pages and scripts", () => {
   assert.ok(inlineScripts(readFileSync(join(__dirname, "index.html"), "utf8")).length >= 5, "index.html's inline scripts were not found");
 });
 
-test("the decorative face appears briefly and pauses for hidden pages or reduced motion", () => {
+test("the decorative character walks in, counts, walks out and pauses for hidden pages or reduced motion", () => {
   const html = readFileSync(join(__dirname, "index.html"), "utf8");
   const script = /<script id="peek-face-script">([\s\S]*?)<\/script>/.exec(html);
   assert.ok(script);
@@ -34,7 +34,7 @@ test("the decorative face appears briefly and pauses for hidden pages or reduced
   const document = {
     hidden: false,
     documentElement: { classList: { contains: () => false } },
-    getElementById: () => ({ classList: { add: name => classes.add(name), remove: name => classes.delete(name) } }),
+    getElementById: () => ({ classList: { add: name => classes.add(name), remove: (...names) => names.forEach(name => classes.delete(name)) } }),
     addEventListener: (event, fn) => { listeners[event] = fn; }
   };
   const math = Object.create(Math);
@@ -52,22 +52,34 @@ test("the decorative face appears briefly and pauses for hidden pages or reduced
     timer.fn();
   };
   runTimer(17500);
-  assert.ok(classes.has("is-visible"));
+  assert.deepEqual([...classes], ["is-entering"]);
+  runTimer(2000);
+  assert.deepEqual([...classes], ["is-counting"]);
   runTimer(4000);
-  assert.equal(classes.has("is-visible"), false);
+  assert.deepEqual([...classes], ["is-leaving"]);
+  runTimer(2000);
+  assert.equal(classes.size, 0);
   document.hidden = true;
   listeners.visibilitychange();
   assert.equal(timers.size, 0);
   document.hidden = false;
   listeners.visibilitychange();
   runTimer(17500);
+  assert.deepEqual([...classes], ["is-entering"]);
   motion.matches = true;
   listeners.motion();
-  assert.equal(classes.has("is-visible"), false);
+  assert.equal(classes.size, 0);
   assert.equal(timers.size, 0);
   motion.matches = false;
   listeners.motion();
   assert.equal(timers.size, 1);
+  runTimer(17500);
+  runTimer(2000);
+  assert.deepEqual([...classes], ["is-counting"]);
+  document.hidden = true;
+  listeners.visibilitychange();
+  assert.equal(classes.size, 0);
+  assert.equal(timers.size, 0);
 });
 
 test("background bird flies occasionally and stops for reduced motion or hidden pages", () => {
