@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import "./workload-competition.test.mjs";
 import {
   bestParlayMarkets, buildBestParlay, combineBestParlays, injuredPlayers, liveClock, liveRead, normalizePlayerName, parlayBooks,
-  propsTtlMs, selectSlate, smartTicket, nbaRotationEvents, nflGameContext, reviewParlayLeg, reviewRules, competitionEvidenceKey
+  propsTtlMs, selectSlate, smartTicket, nbaRotationEvents, nflGameContext, reviewParlayLeg, reviewRules, competitionEvidenceKey, competitionFor
 } from "./best-parlay.mjs";
 
 const now = Date.parse("2025-01-15T20:00:00Z");
@@ -177,6 +177,50 @@ test("legs use the chosen book's main line and the consensus for their Over or U
   assert.equal(result.bookGames, 1);
   assert.equal(result.pricesAt, iso(now));
   assert.ok(!("score" in leg));
+});
+
+test("suggestions compare only fresh exact-line quotes, surface reports and use price as a strength tie-breaker", () => {
+  const event = game("g1", now + hour);
+  const fresh = eventOdds({
+    draftkings: { player_points: [["Alpha", 20.5, 1.6, 2.4], ["Bravo", 20.5, 1.8, 2.4]] },
+    fanduel: { player_points: [["Alpha", 20.5, 1.8, 2.4], ["Bravo", 20.5, 1.7, 2.4]] },
+    betmgm: { player_points: [["Alpha", 21.5, 5, 2], ["Bravo", 21.5, 5, 2]] }
+  });
+  const stale = eventOdds({ old: { player_points: [["Alpha", 20.5, 10, 2.4]] } }, now - 30 * minute);
+  fresh.bookmakers.push(...stale.bookmakers);
+  const report = { injuries: [
+    { name: "Teammate", team: "g1 Home", status: "Out" },
+    { name: "Opponent", team: "g1 Away", status: "Questionable" },
+    { name: "Other", team: "Another Team", status: "Out" }
+  ] };
+  const result = build([event], { g1: fresh }, { rankBy: "pregame-probability", sideFilter: "over", injuryReport: report });
+  assert.deepEqual(result.legs.map(leg => leg.player), ["Bravo", "Alpha"]);
+  const alpha = result.legs.find(leg => leg.player === "Alpha");
+  assert.equal(alpha.marketCheck.books, 2);
+  assert.equal(alpha.marketCheck.bestBook, "fanduel");
+  assert.equal(alpha.marketCheck.bestPrice, 1.8);
+  assert.ok(Math.abs(alpha.marketCheck.medianPrice - 1.7) < 1e-9);
+  assert.equal(alpha.marketCheck.medianLine, 20.5);
+  assert.equal(alpha.marketCheck.lineBooks, 3);
+  assert.equal(alpha.marketCheck.probabilityBooks, 2);
+  assert.deepEqual(alpha.availability.map(item => item.name), ["Teammate", "Opponent"]);
+});
+
+test("missing comparisons and push-prone lines do not invent a fair probability or reject an otherwise eligible pick", () => {
+  const event = game("g1", now + hour);
+  const single = eventOdds({ draftkings: { player_points: [["Example", 20.5, 1.7, 2.8]] } });
+  const [leg] = build([event], { g1: single }, { rankBy: "pregame-probability", sideFilter: "over" }).legs;
+  assert.ok(leg);
+  assert.equal(leg.marketCheck, null);
+  assert.equal(leg.availability, undefined);
+  const integer = eventOdds({
+    draftkings: { player_points: [["Example", 20, 1.7, 2.8]] },
+    fanduel: { player_points: [["Example", 20, 1.8, 2.6]] }
+  });
+  const [integerLeg] = build([event], { g1: integer }, { rankBy: "pregame-probability", sideFilter: "over" }).legs;
+  assert.ok(integerLeg);
+  assert.equal(integerLeg.marketCheck.books, 2);
+  assert.equal(integerLeg.marketCheck.marketProbability, undefined);
 });
 
 test("long shots, heavy favourites and prices far below fair are left out", () => {
@@ -439,6 +483,8 @@ test("pre-game probability takes the book's alternate lines at another book's tw
   assert.equal(result.legs[0].probability, rounded(chance(2.1, 5.8)));
   assert.equal(result.legs[0].books, 1);
   assert.equal(result.legs[1].probability, rounded(chance(1.4, 2.9)));
+  assert.equal(result.legs[0].probabilitySupportLine, 10.5);
+  assert.equal(result.legs[1].probabilitySupportLine, 229.5);
 });
 
 test("suggested picks and replacements clear 55% at any odds before rounding without hiding eligible alternate lines", () => {
@@ -1425,6 +1471,7 @@ test("expert review takes the best-paying line likely to hit, and keeps a leg th
   assert.deepEqual([moved.status, moved.line, moved.target, moved.price, moved.link], ["updated", 23.5, 24, 1.7, "https://book.example/slip/Role%20Player/23.5"]);
   assert.ok(moved.estimate >= reviewRules.safeChance && moved.from.estimate < moved.estimate, JSON.stringify(moved));
   assert.deepEqual([moved.from.line, moved.current], [25.5, 18]);
+  assert.deepEqual(moved.basis, { source: "live-blend", books: 1 });
   // 23.5 is the highest price that still rates safe; the safer 21.5 and 22.5 pay less.
   assert.ok(review(reviewBox(), { line: 24.5 }).from.estimate < reviewRules.safeChance);
   assert.match(moved.notes[0].text, /^Moved to Over 23\.5: about 77% to hit, up from 60% at 25\.5$/);
@@ -1482,6 +1529,7 @@ test("expert review settles legs already decided and leaves alone what it can't 
     fanduel: { player_points: [["Role Player", 25.5, ...prices(.52)]] }
   }), fetchedAt: now } });
   assert.deepEqual([pregame.status, pregame.line, pregame.current], ["updated", 21.5, null]);
+  assert.deepEqual(pregame.basis, { source: "pregame-market", books: 2 });
   assert.ok(pregame.price >= reviewRules.minPrice);
   assert.equal(pregame.notes[1].text, "Before the game: 2 sportsbooks' prices put him near 26.3 PTS");
   // Without a safer line at the book, the pick stays.
@@ -1515,6 +1563,22 @@ function competitionFixture(event, { sport = "basketball_nba", player = "Role Pl
 const competitionMap = (event, data, sport = "basketball_nba", player = "Role Player") =>
   new Map([[competitionEvidenceKey(sport, event.id, player), data]]);
 
+test("workload comparisons distinguish partial evidence from an unassessed or flagged pick", () => {
+  const event = game("g1", now - hour);
+  const data = competitionFixture(event, { athleteWorkloads: [30, 30, 30, 29, 29, 29] });
+  const check = (source = competitionMap(event, data), overrides = {}) => competitionFor({
+    source, event, sport: "basketball_nba", player: "Role Player", market: "player_points", now, ...overrides
+  });
+  assert.equal(check().status, "limited");
+  assert.match(check().text, /30 to 29.*other teammates may be unassessed/i);
+  assert.equal(check(competitionMap(event, competitionFixture(event))).status, "risk");
+  data.games[5].teams[0].players[1].stats.pop();
+  assert.equal(check().status, "unavailable", "incomplete comparisons cannot establish even a partial result");
+  assert.match(check(new Map(), { injured: new Set([normalizePlayerName("Role Player")]) }).text, /injury report/);
+  assert.match(check(new Map()).text, /live roster.*box scores/);
+  assert.match(check(new Map(), { market: "player_assists" }).text, /not have a supported workload comparison/);
+});
+
 test("only verified recent competition removes Over suggestions, not Under picks or other events", () => {
   const event = game("g1", now + hour), other = game("g2", now + hour);
   const odds = eventOdds({ draftkings: { player_points: [["Role Player", 25.5, ...prices(.7)]] },
@@ -1529,6 +1593,12 @@ test("only verified recent competition removes Over suggestions, not Under picks
     fanduel: { player_points: [["Role Player", 25.5, ...prices(.3)]] } });
   assert.deepEqual(build([event], { g1: underOdds }, { ...options, sideFilter: "under" }).legs.map(leg => leg.side), ["under"]);
   assert.equal(build([event], { g1: odds }, { ...options, rankBy: "pregame-probability" }).legs.length, 0);
+  const historical = structuredClone(data);
+  historical.currentGame.phase = "pre";
+  assert.equal(competitionFor({ source: competitionMap(event, historical), sport: "basketball_nba", event,
+    player: "Role Player", market: "player_points", now }).status, "limited");
+  assert.equal(build([event], { g1: odds }, { ...options, competitionByPlayer: competitionMap(event, historical),
+    rankBy: "pregame-probability" }).legs.length, 1, "historical-only evidence must not filter suggestions");
 });
 
 test("risk labels alone, missing identities, stale availability and incomplete samples never exclude", () => {

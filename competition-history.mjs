@@ -35,13 +35,14 @@ export function normalizeCompetitionBoxScore(summary, sport, date) {
   };
 }
 
-// The provider accepts only an unambiguous live ESPN fixture with active box-score entries.
-// Historical schedules and summaries are fetched through the caller's bounded cache.
+// Pregame basketball uses roster identities only; current participation remains unverified.
 export async function loadCompetitionEvidence({ sport, league, event, players, now, fetchJson }) {
   const result = new Map();
   const start = Date.parse(event?.commence_time);
+  const pregame = start > now;
   if (!league || !event?.id || !Number.isFinite(start) || !Number.isFinite(now) ||
-      start > now || now - start > 6 * 60 * 60_000 || !Array.isArray(players)) return result;
+      (pregame && (!["basketball_nba", "basketball_wnba"].includes(sport) || start - now > 7 * dayMs)) ||
+      (!pregame && now - start > 6 * 60 * 60_000) || !Array.isArray(players)) return result;
   const base = `https://site.api.espn.com/apis/site/v2/sports/${league}`;
   const days = new Set([new Date(start).toISOString().slice(0, 10),
     new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(start)]);
@@ -60,10 +61,17 @@ export async function loadCompetitionEvidence({ sport, league, event, players, n
   if (fixtures.size !== 1) return result;
   const fixture = [...fixtures.values()][0];
   const summary = await fetchJson(`${base}/summary?event=${fixture.id}`, "live");
-  if (summary?.header?.competitions?.[0]?.status?.type?.state !== "in") return result;
+  if (summary?.header?.competitions?.[0]?.status?.type?.state !== (pregame ? "pre" : "in")) return result;
   const competitors = fixture.competitions?.[0]?.competitors || [];
   if (competitors.length !== 2 || competitors.some(team => !validId(String(team.team?.id || "")))) return result;
-  const currentTeams = competitors.map(team => {
+  const currentTeams = await Promise.all(competitors.map(async team => {
+    if (pregame) {
+      const roster = await fetchJson(`${base}/teams/${team.team.id}/roster`, "live");
+      if (!Array.isArray(roster?.athletes)) return { id: String(team.team.id), name: team.team.displayName, players: [] };
+      return { id: String(team.team.id), name: team.team.displayName,
+        players: roster.athletes.filter(player => validId(String(player?.id || "")) && player.displayName)
+          .map(player => ({ id: String(player.id), name: player.displayName, position: player.position?.abbreviation || "" })) };
+    }
     const box = (summary.boxscore?.players || []).find(item => String(item.team?.id) === String(team.team.id));
     const found = new Map();
     for (const group of box?.statistics || []) {
@@ -79,12 +87,12 @@ export async function loadCompetitionEvidence({ sport, league, event, players, n
       }
     }
     return { id: String(team.team.id), name: team.team.displayName, players: [...found.values()] };
-  });
+  }));
   const currentPlayers = currentTeams.flatMap(team => team.players);
   const requests = [];
   for (const name of new Set(players)) {
     const matches = currentPlayers.filter(player => nameKey(player.name) === nameKey(name));
-    if (matches.length !== 1 || !matches[0].available) continue;
+    if (matches.length !== 1 || (!pregame && !matches[0].available)) continue;
     const team = currentTeams.find(item => item.players.includes(matches[0]));
     requests.push({ name, athlete: matches[0], team });
   }
@@ -112,7 +120,7 @@ export async function loadCompetitionEvidence({ sport, league, event, players, n
     if (!games) continue;
     result.set(competitionEvidenceKey(sport, event.id, name), {
       status: "risk", athleteId: athlete.id, teamId: team.id, scheduleComplete: true,
-      currentGame: { eventId: event.id, verifiedAt: new Date(now).toISOString(), teams: currentTeams },
+      currentGame: { eventId: event.id, verifiedAt: new Date(now).toISOString(), ...(pregame ? { phase: "pre" } : {}), teams: currentTeams },
       games
     });
   }

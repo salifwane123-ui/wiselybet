@@ -839,7 +839,7 @@ async function buildParlayResponse(sport, book, premium, { maxGames = parlayRule
         for (const [key, value] of evidence) competitionByPlayer.set(key, value);
       }));
       liveResult = buildBestParlay({
-        events: liveEvents, oddsByEvent: liveOdds, book, markets, injured: injured || new Set(), sport, liveGames, competitionByPlayer,
+        events: liveEvents, oddsByEvent: liveOdds, book, markets, injured: injured || new Set(), injuryReport, sport, liveGames, competitionByPlayer,
         includeScore: includeScore || (!contextOnly && gameFilter === "both"), sideFilter, rankBy, smart
       });
     } catch (error) {
@@ -863,7 +863,7 @@ async function buildParlayResponse(sport, book, premium, { maxGames = parlayRule
     const slate = selectSlate(upcoming, now, maxGames, waiting);
     const upcomingResult = buildBestParlay({
       events: slate.events, oddsByEvent: await price(slate.events, "pregame-probability"), book, markets,
-      injured: injured || new Set(), sport, includeScore: includeScore || gameFilter === "both", sideFilter, rankBy: "pregame-probability", smart
+      injured: injured || new Set(), injuryReport, sport, includeScore: includeScore || gameFilter === "both", sideFilter, rankBy: "pregame-probability", smart
     });
     if (gameFilter === "upcoming") return respond(slate.scope, slate.events, upcomingResult, live, "pregame-probability");
     const combined = combineBestParlays([{ sport, ...(liveResult || empty) }, { sport, ...upcomingResult }]);
@@ -891,7 +891,7 @@ async function buildParlayResponse(sport, book, premium, { maxGames = parlayRule
   let result = null;
   try {
     result = buildBestParlay({
-      events: slate.events, oddsByEvent: await price(slate.events, mode), book, markets, injured: injured || new Set(), sport, includeScore, sideFilter, rankBy: mode
+      events: slate.events, oddsByEvent: await price(slate.events, mode), book, markets, injured: injured || new Set(), injuryReport, sport, includeScore, sideFilter, rankBy: mode
     });
   } catch (error) {
     if (gamesOn) return liveAnswer();
@@ -922,7 +922,9 @@ async function parlayLiveGame(sport, event) {
 let competitionRequests = 0;
 async function reviewCompetitionEvidence(sport, event, players, injuryReport, now) {
   const updated = Date.parse(injuryReport?.sourceUpdatedAt);
-  if (!Number.isFinite(updated) || updated > now + 60_000 || now - updated > 30 * 60_000 || !espnScoreboardSports[sport]) return new Map();
+  const pregame = Date.parse(event?.commence_time) > now;
+  if (!espnScoreboardSports[sport] || (!pregame &&
+      (!Number.isFinite(updated) || updated > now + 60_000 || now - updated > 30 * 60_000))) return new Map();
   if (competitionRequests >= 4) {
     console.warn("Competition history unavailable: request limit reached.");
     return new Map();
@@ -989,6 +991,15 @@ async function reviewParlay(request, userKey, address) {
     ]);
     return [sport, { events, injuryReport, injured: injuryReport ? injuredPlayers(injuryReport) : new Set() }];
   })));
+  const competitionLookups = new Map();
+  function competitionForReview(pick, event, slate) {
+    const key = JSON.stringify([pick.sport, event.id]);
+    if (!competitionLookups.has(key)) {
+      const players = picks.filter(item => item.sport === pick.sport && item.eventId === pick.eventId).map(item => item.player);
+      competitionLookups.set(key, reviewCompetitionEvidence(pick.sport, event, players, slate.injuryReport, now));
+    }
+    return competitionLookups.get(key);
+  }
   let failed = 0;
   const results = await Promise.all(picks.map(async pick => {
     const echo = { sport: pick.sport, eventId: pick.eventId, player: pick.player, market: pick.market };
@@ -1008,8 +1019,9 @@ async function reviewParlay(request, userKey, address) {
         parlayEventOdds(pick.sport, event, book, true, now, "live-performance"),
         started ? cached(`parlay-live:${pick.sport}:${event.id}`, 30_000, () => parlayLiveGame(pick.sport, event)).catch(() => null) : null
       ]);
-      const competitionByPlayer = game?.state === "in"
-        ? await reviewCompetitionEvidence(pick.sport, event, [pick.player], slate.injuryReport, now) : new Map();
+      const pregameHistory = !started && ["basketball_nba", "basketball_wnba"].includes(pick.sport) && pick.market === "player_points";
+      const competitionByPlayer = game?.state === "in" || pregameHistory
+        ? await competitionForReview(pick, event, slate) : new Map();
       return { ...echo, ...reviewParlayLeg({ ...pick, book, odds, game, event, competitionByPlayer,
         start: event.commence_time, injured: slate.injured, now }) };
     } catch (error) {

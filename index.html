@@ -2307,6 +2307,7 @@
     .bp-evidence > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; }
     .bp-evidence dt, .bp-baseline { color: var(--muted); }
     .bp-evidence dd { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 4px; margin: 0; }
+    .bp-evidence > .bp-evidence-reason { flex-basis: 100%; color: var(--muted); }
     .bp-identity { position: relative; grid-area: num; width: 38px; height: 38px; }
     .bp-num { position: absolute; right: -3px; bottom: -3px; display: grid; width: 16px; height: 16px; place-items: center; border-radius: 50%; background: #34451e; color: #e5f7c0; font-size: .55rem; font-weight: 850; font-variant-numeric: tabular-nums; }
     .bp-leg-main { grid-area: main; min-width: 0; }
@@ -2382,6 +2383,10 @@
     .bp-review-step { color: #dfe6d6; }
     .bp-review.is-running::before { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(201,239,91,.12) 50%, transparent 70%); transform: translateX(-100%); animation: review-shimmer 1.8s ease-in-out infinite; pointer-events: none; }
     .bp-review.is-done { color: #c9ef5b; font-weight: 750; }
+    .bp-review .bp-review-details { flex-basis: 100%; margin: 4px 0 0; padding-left: 18px; font-weight: 400; }
+    .bp-review-details > li { margin: 4px 0; }
+    .bp-review-details ul { margin: 2px 0 0; padding-left: 16px; color: var(--muted); }
+    .bp-review .bp-review-limit { flex-basis: 100%; color: var(--muted); font-weight: 400; }
     .best-parlay:not(.has-legs) .bp-notice { display: none; }
     .bp-notice .toast { gap: 10px; margin: 0 12px 10px; padding: 4px 4px 4px 14px; border-color: rgba(201,239,91,.24); border-radius: 8px; background: rgba(201,239,91,.06); box-shadow: none; color: #e7eedf; font-size: .74rem; animation: bp-notice-in .28s ease-out; }
     .bp-notice .toast.leaving { animation: bp-notice-out .3s ease-in forwards; }
@@ -3108,7 +3113,7 @@
           <div class="bp-notice">
             <p class="bp-previous-note">Each leg must be -500 or better. Odds and estimates do not prove a pick is likely to win or a good deal.</p>
             <p id="bp-previous-note" class="bp-previous-note" aria-live="polite" hidden></p>
-            <p id="bp-review" class="bp-review" role="status" hidden></p>
+            <div id="bp-review" class="bp-review" role="status" hidden></div>
             <div id="bp-notice" aria-live="polite"></div>
           </div>
           <dl id="bp-stats" class="bp-stats"></dl>
@@ -5264,10 +5269,39 @@
     function parlayBettors(leg) {
       return Number.isSafeInteger(leg.bettorCount) && leg.bettorCount >= 0 ? leg.bettorCount.toLocaleString("en-US") : "Not reported";
     }
+    function parlayChanceReason(leg, read, previous = false) {
+      if (leg.selectionBasis === "live-context") return "Selected from live game context, not a calculated hit probability.";
+      const market = parlayPercentLabel(Math.round(leg.probability * 100));
+      let reason;
+      if (Number.isFinite(leg.probabilitySupportLine)) {
+        const side = leg.side === "under" ? "Under" : "Over";
+        reason = `${market} comes from the best available Over and Under prices at ${side} ${leg.probabilitySupportLine}, with the margin removed.`;
+        if (leg.probabilitySupportLine !== Number(leg.line)) reason += " That reference line is at least as difficult as this pick.";
+        reason += " No separate player-performance or matchup model was used.";
+      } else {
+        reason = `${market} comes from sportsbook odds with the margin removed.`;
+        if (!Number.isFinite(leg.estimatedHitProbability)) reason += " No separate player-performance model was used.";
+      }
+      if (Number.isFinite(leg.estimatedHitProbability)) {
+        const change = (leg.estimatedHitProbability - leg.probability) * 100;
+        const amount = Math.abs(change).toFixed(1);
+        reason += ` A live heuristic ${change >= 0 ? "adds" : "subtracts"} ${amount} percentage points using game and performance signals.`;
+        const notes = Array.isArray(read?.notes) ? read.notes.filter(note => typeof note?.text === "string" && note.text.trim()).slice(0, 2) : [];
+        if (notes.length) reason += ` ${notes.map(note => note.text).join(" ")}`;
+        reason += " This adjustment is not a validated prediction.";
+      }
+      if (previous) reason += " These are saved, not current, inputs.";
+      return reason;
+    }
+    function parlayFitConcern(leg, ticket, sport) {
+      return leg.eventId && ticket.some(other => other !== leg && other.eventId === leg.eventId &&
+        (other.sport || sport) === (leg.sport || sport))
+        ? "Same-game legs can be correlated; the sportsbook must quote the combination." : "";
+    }
     function createParlayEvidence(leg, read, book, previous = false) {
       const evidence = element("dl", "bp-evidence");
       const field = (label, ...values) => {
-        const group = element("div");
+        const group = element("div", ["Why", "Price check", "Availability", "Live concern", "Parlay fit"].includes(label) ? "bp-evidence-reason" : "");
         const detail = element("dd");
         detail.append(...values);
         group.append(element("dt", "", `${label}:`), detail);
@@ -5285,6 +5319,27 @@
       const bettors = element("span", "", parlayBettors(leg));
       bettors.title = `Unique bettors on this side and line at ${sportsbookTitle(book)}. Odds, tickets and public picks are not counts of people.`;
       field("Bettors", bettors);
+      field("Why", parlayChanceReason(leg, read, previous));
+      const check = leg.marketCheck;
+      if (!previous && check && Number.isFinite(check.bestPrice) && Number.isFinite(check.medianPrice) &&
+          Number.isInteger(check.books) && check.books >= 2 && Number.isFinite(leg.price) && leg.price > 1) {
+        const relative = leg.price > check.medianPrice + 1e-9 ? "above" : leg.price < check.medianPrice - 1e-9 ? "below" : "at";
+        let text = `${sportsbookTitle(book)} is ${relative} the median price ${formatAmericanOdds(check.medianPrice)} for this exact line and side (${check.books} books). Best: ${formatAmericanOdds(check.bestPrice)} at ${check.bestBookTitle || sportsbookTitle(check.bestBook)}. Break-even at your book: ${parlayPercentLabel(Math.round(100 / leg.price))}.`;
+        if (Number.isFinite(check.medianLine) && Number.isInteger(check.lineBooks)) {
+          text += ` Median main line: ${check.medianLine} (${check.lineBooks} books).`;
+        }
+        if (Number.isFinite(check.marketProbability) && Number.isInteger(check.probabilityBooks)) {
+          text += ` No-vig market reference: ${parlayPercentLabel(Math.round(check.marketProbability * 100))} (${check.probabilityBooks} books). This is not an independent probability or proof of value.`;
+        } else text += " Price comparisons do not establish true probability or value.";
+        field("Price check", text);
+      }
+      if (!previous && Array.isArray(leg.availability) && leg.availability.length) {
+        const reports = leg.availability.filter(item => item && typeof item.name === "string" &&
+          typeof item.team === "string" && typeof item.status === "string").slice(0, 6);
+        if (reports.length) field("Availability", `ESPN report (up to six): ${reports.map(item => `${item.name} (${item.team}): ${item.status}`).join("; ")}. Roles and final availability are not confirmed.`);
+      }
+      const concern = Array.isArray(read?.notes) ? read.notes.find(note => note?.tone === "warn" && typeof note.text === "string" && note.text.trim()) : null;
+      if (!previous && concern) field("Live concern", concern.text);
       return evidence;
     }
     function createParlayChanceChip(leg) {
@@ -5307,7 +5362,7 @@
       chance.append(flame, value);
       return chance;
     }
-    function createBestParlayLeg(leg, number, sport, book, detailed = false, previous = false) {
+    function createBestParlayLeg(leg, number, sport, book, detailed = false, previous = false, ticket = []) {
       const row = element("div", "bp-leg");
       const legSport = leg.sport || sport;
       const identity = element("span", "bp-identity");
@@ -5353,7 +5408,14 @@
         else meta.append(element("span", "", `${formatSlateTime(leg.start)} · ${matchup}`));
         main.append(title, meta);
       }
-      row.append(identity, main, odds, createParlayEvidence(leg, read, book, previous));
+      const evidence = createParlayEvidence(leg, read, book, previous);
+      const fitConcern = previous ? "" : parlayFitConcern(leg, ticket, sport);
+      if (fitConcern) {
+        const fit = element("div", "bp-evidence-reason");
+        fit.append(element("dt", "", "Parlay fit:"), element("dd", "", fitConcern));
+        evidence.append(fit);
+      }
+      row.append(identity, main, odds, evidence);
       if (previous) return row;
       // In "All legs", each live leg lists what his read found, colored by how it bodes for the Over.
       const notes = read && detailed && Array.isArray(read.notes) ? read.notes.filter(note => note?.text) : [];
@@ -5635,7 +5697,7 @@
         slide.setAttribute("aria-roledescription", "slide");
         slide.setAttribute("aria-label", `Leg ${index + 1} of ${legs.length}`);
         slide.dataset.key = bestParlayLegKey(leg);
-        slide.append(createBestParlayLeg(leg, index + 1, sport, book, false, Boolean(data.previous)));
+        slide.append(createBestParlayLeg(leg, index + 1, sport, book, false, Boolean(data.previous), legs));
         return slide;
       });
       bpViewport.replaceChildren(...slides);
@@ -5654,7 +5716,7 @@
       const odds = legs.reduce((product, leg) => product * leg.price, 1);
       const hasContext = legs.some(leg => leg.selectionBasis === "live-context");
       const needsQuote = parlayNeedsBookQuote(legs);
-      const chance = hasContext ? null : legs.reduce((product, leg) => product * parlayPickEstimate(leg), 1);
+      const chance = hasContext || needsQuote ? null : legs.reduce((product, leg) => product * parlayPickEstimate(leg), 1);
       const stat = (className, label, value, title = "") => {
         const item = element("div", `bp-stat ${className}`);
         const detail = element("dd");
@@ -5676,7 +5738,9 @@
         stat("bp-stat-odds", data.previous ? "Saved odds" : "Est. odds", needsQuote ? "Book quote needed" : formatAmericanOdds(odds), "Same-game combinations need a sportsbook quote; other estimates multiply the displayed leg prices."),
         stat("bp-stat-pays", data.previous ? "Saved $10 return" : "$10 pays", needsQuote ? "Not quoted" : formatPayout(10 * odds), "Estimated total return if all picks win, including the stake"),
         chance === null
-          ? stat("bp-stat-chance", "Parlay chance", "Not estimated", "Live context scores rank picks; they are not win probabilities.")
+          ? stat("bp-stat-chance", "Parlay chance", "Not estimated", needsQuote
+            ? "Same-game correlation is unknown; multiplying leg estimates would not account for it."
+            : "Live context scores rank picks; they are not win probabilities.")
           : stat("bp-stat-chance", data.previous ? "Saved estimate" : "Est. parlay chance", formatParlayChance(chance), "Multiplies the leg estimates assuming independent outcomes. Same-game picks can be correlated.")
       ];
       if (data.stale) {
@@ -5699,7 +5763,7 @@
         item.dataset.key = bestParlayLegKey(leg);
         item.style.setProperty("--bp-i", String(index));
         const legSport = leg.sport || sport;
-        const row = createBestParlayLeg(leg, index + 1, legSport, book, true, Boolean(data.previous));
+        const row = createBestParlayLeg(leg, index + 1, legSport, book, true, Boolean(data.previous), legs);
         const href = direct[index] || resolveBookLink(leg.marketLink) || resolveBookLink(leg.eventLink);
         if (href && !data.previous) {
           const link = element("a", "bp-leg-link");
@@ -5763,7 +5827,9 @@
       }
       note("Bettors counts people on the exact pick at the selected sportsbook, not tickets, public posts or the number of books offering odds. Popularity does not change the estimate.");
       if (legs.some(leg => leg.selectionBasis === "live-context")) {
-        note("NBA and NFL picks are chosen and ordered by live evidence, not odds. The price must be -500 or better but does not rank them. No hit percentage is estimated for a ticket containing these picks.");
+        note("NBA and NFL picks are chosen and ordered by live evidence. The price must be -500 or better; relative price can break an otherwise equal score. No hit percentage is estimated for a ticket containing these picks.");
+      } else if (parlayNeedsBookQuote(legs)) {
+        note("Same-game correlation is unknown, so no combined hit chance is estimated.");
       } else note("The parlay estimate multiplies the leg estimates as if they were independent. Related picks can hit or miss together. These estimates are not validated predictions.");
       note("When building suggestions, prices with missing, inconsistent or outdated timestamps are excluded. Cached suggestions can age; check the betslip. A recent price does not guarantee a pick will win.");
       note("Check the sportsbook betslip before placing the bet; it may reject combinations or correlated picks.", true);
@@ -6295,8 +6361,17 @@
     function syncBestParlayReview(holder, title) {
       const review = holder?.review;
       const running = parlayReviewRunning(holder);
-      const finished = ["done", "failed"].includes(review?.status) && Date.now() - Number(review.at) < parlayReviewStaleMs;
-      const key = running ? `run:${holder.id}:${review.startedAt}` : finished ? `${review.status}:${holder.id}:${review.at}:${title}` : "";
+      const age = Date.now() - Number(review?.at);
+      const finished = ["done", "failed"].includes(review?.status) && age >= 0 && age < parlayReviewStaleMs;
+      const shown = bestParlayState.shown;
+      const picks = finished && parlayReviewIsCurrent(holder) && shown && !shown.data.previous
+        ? bestParlayPicks(shown.legs, shown.data.sport).flatMap(({ leg, identity }) => {
+          const tracker = trackers.find(item => item.parlay === holder.id && !item.demo && pickIdentity(item) === identity);
+          return tracker?.review?.parlay === holder.id && tracker.review.competitionRun === review.competitionRun && tracker.review.to === tracker.target &&
+            tracker.review.from === Math.floor(Number(leg.line)) + 1 ? [tracker] : [];
+        }) : [];
+      const key = running ? `run:${holder.id}:${review.startedAt}` : finished
+        ? `${review.status}:${holder.id}:${review.at}:${title}:${JSON.stringify(picks.map(item => [item.key, item.target, item.review]))}` : "";
       if (bpReview.dataset.key === key) return;
       bpReview.dataset.key = key;
       bpReview.hidden = !key;
@@ -6316,9 +6391,37 @@
         bpReview.title = `Rechecking each pick against the game and the ${title} lines. The ${title} links turn on when it's done.`;
         return;
       }
-      bpReview.replaceChildren(review.status === "failed"
-        ? `Expert review didn't finish: ${review.error} Picks unchanged; the ${title} links are ready.`
-        : `✓ Expert review done: ${parlayReviewOutcome(review)}. The ${title} links${review.changed ? " use the reviewed lines" : " are ready"}.`);
+      if (review.status === "failed") {
+        bpReview.replaceChildren(`Expert review didn't finish: ${review.error} Picks unchanged; the ${title} links are ready.`);
+      } else {
+        const summary = element("span", "", `✓ Expert review done: ${parlayReviewOutcome(review)}. The ${title} links${review.changed ? " use the reviewed lines" : " are ready"}.`);
+        const list = element("ul", "bp-review-details");
+        for (const tracker of picks) {
+          const result = tracker.review;
+          const short = trackerStats[tracker.stat]?.short || tracker.stat;
+          const moved = result.from !== tracker.target;
+          let text = `${tracker.name} ${short}: ${moved ? `${pickGoal(tracker, result.from)} → ` : ""}${pickGoal(tracker)}`;
+          if (["kept", "updated"].includes(result.status) && Number.isFinite(result.estimate)) {
+            text += ` · estimated ${reviewPercent(result.estimate)}`;
+            if (moved && Number.isFinite(result.fromEstimate)) text += ` (was ${reviewPercent(result.fromEstimate)})`;
+          } else if (result.status === "won") text += " · already hit";
+          else if (result.status === "out" || result.status === "lost") text += " · can't hit";
+          else text += " · no estimate available";
+          const item = element("li");
+          item.append(element("strong", "", text));
+          const reasons = element("ul");
+          const details = parlayReviewReasons(tracker);
+          for (const reason of details.length ? details : ["Detailed evidence was not available for this review."]) reasons.append(element("li", "", reason));
+          const competition = currentParlayCompetition(holder, tracker);
+          reasons.append(element("li", "", `Workload competition (${competition.status}): ${competition.text}`));
+          item.append(reasons);
+          list.append(item);
+        }
+        const limit = element("span", "bp-review-limit", picks.length
+          ? "Original suggestion shown above; reviewed targets are listed here. Estimates are automated, can change and do not guarantee a hit."
+          : "Details are unavailable for the current suggestion. Review the current picks again in the tracker.");
+        bpReview.replaceChildren(summary, ...(picks.length ? [list] : []), limit);
+      }
       bpReview.title = "";
     }
 
@@ -9196,7 +9299,7 @@
     }
     function normalizeParlayCompetition(value) {
       if (!value || typeof value !== "object" || Array.isArray(value) ||
-          !["risk", "clear", "unavailable"].includes(value.status) ||
+          !["risk", "clear", "limited", "unavailable"].includes(value.status) ||
           typeof value.text !== "string" || !value.text.trim()) {
         return { status: "unavailable", text: "Competition information is unavailable." };
       }
@@ -9224,9 +9327,42 @@
     function reviewPercent(chance) {
       return `${Math.min(99, Math.max(1, Math.round(chance * 100)))}%`;
     }
+    function parlayReviewIsCurrent(parlay) {
+      const review = parlay?.review;
+      const age = Date.now() - Number(review?.at);
+      const started = Number(review?.competitionStartedAt);
+      return review?.status === "done" && review.book === parlay.sportsbook &&
+        Number.isFinite(age) && age >= 0 && age < parlayReviewStaleMs &&
+        (!review.competitionStartedAt || Number.isFinite(started) && started > 0 &&
+          Number(review.at) >= started && Number(review.at) - started <= parlayReviewStaleMs);
+    }
+    function parlayReviewReasons(tracker) {
+      const review = tracker.review;
+      const short = trackerStats[tracker.stat]?.short || tracker.stat;
+      const reasons = [];
+      const basis = review.basis;
+      const books = Number.isSafeInteger(basis?.books) && basis.books > 0 ? countText(basis.books, "sportsbook") : "";
+      if (basis?.source === "live-blend") reasons.push(`Estimate blends a live box-score model with prices from ${books}.`);
+      else if (basis?.source === "live-model") reasons.push("Estimate uses a live box-score model; comparable sportsbook prices were unavailable.");
+      else if (basis?.source === "live-market") reasons.push(`Estimate uses live prices from ${books}; a player model was unavailable.`);
+      else if (basis?.source === "pregame-market") reasons.push(`Estimate uses prices from ${books}; no player performance or matchup model was used.`);
+      if (Number.isFinite(review.current) && Number.isFinite(review.projected)) {
+        reasons.push(`${review.current} ${short} recorded; model projects about ${review.projected} total.`);
+      } else if (Number.isFinite(review.projected)) reasons.push(`Market-implied projection: about ${review.projected} total ${short}.`);
+      if (Number.isFinite(review.current) && ["kept", "updated"].includes(review.status)) {
+        reasons.push(isUnderPick(tracker)
+          ? `The final Under must stay below ${tracker.target} ${short}.`
+          : `The final target needs ${Math.max(0, tracker.target - review.current)} more ${short}.`);
+      }
+      reasons.push(...(Array.isArray(review.notes) ? review.notes : [])
+        .filter(note => typeof note?.text === "string" && !/^Moved to |already rates|— kept/.test(note.text))
+        .map(note => note.text));
+      return reasons;
+    }
     function parlayReviewOutcome(review) {
       if (review.changed) return `${countText(review.changed, "target")} updated`;
       if (review.unread && review.unread === review.reviewed) return "these games couldn't be read right now, so the targets are unchanged";
+      if (review.unread) return `${countText(review.unread, "pick")} couldn't be estimated; other targets are unchanged`;
       return "every target held up";
     }
     // Moves the "Checking …" line along while any review runs. Renders rebuild the boxes, so this only swaps text.
@@ -9354,7 +9490,7 @@
         }
         if (sameBook && ["updated", "kept"].includes(status) && target === tracker.target && price > 1) tracker.odds = { book, target, price };
         if (status === "out") summary.out += 1;
-        if (status === "unavailable" || status === "final") summary.unread += 1;
+        if (status === "unavailable" || status === "final" || status === "kept" && !Number.isFinite(result.estimate)) summary.unread += 1;
         summary.reviewed += 1;
         const chance = value => (Number.isFinite(Number(value)) && value !== null ? Math.min(1, Math.max(0, Number(value))) : null);
         tracker.review = {
@@ -9366,6 +9502,13 @@
             .map(note => ({ tone: ["good", "warn"].includes(note?.tone) ? note.tone : "neutral", text: String(note?.text || "").slice(0, 200) }))
             .filter(note => note.text)
         };
+        if (Number.isFinite(result.current)) tracker.review.current = result.current;
+        if (Number.isFinite(result.projected)) tracker.review.projected = result.projected;
+        if (["live-blend", "live-model", "live-market", "pregame-market"].includes(result.basis?.source) &&
+            Number.isSafeInteger(result.basis.books) && result.basis.books >= 0 &&
+            (!["live-blend", "live-market", "pregame-market"].includes(result.basis.source) || result.basis.books > 0)) {
+          tracker.review.basis = { source: result.basis.source, books: result.basis.books };
+        }
       });
       return summary;
     }
@@ -9449,6 +9592,17 @@
         const { status, from, estimate, fromEstimate, notes = [] } = tracker.review;
         const competition = currentParlayCompetition(parlay, tracker);
         const short = trackerStats[tracker.stat]?.short || tracker.stat;
+        const current = tracker.review.to === tracker.target && tracker.review.competitionRun === review.competitionRun && parlayReviewIsCurrent(parlay);
+        if (!current) {
+          const item = element("li", "is-missing");
+          const row = element("div", "tracker-review-row");
+          row.append(element("span", "", `${tracker.name} ${pickGoal(tracker)} ${short}: review is out of date or no longer matches this pick. Review again.`));
+          const reasons = element("ul", "tracker-review-why");
+          reasons.append(element("li", "is-neutral", "Workload competition — unavailable: Competition information is unavailable."));
+          item.append(row, reasons);
+          list.append(item);
+          continue;
+        }
         const moved = tracker.review.to === tracker.target && from !== tracker.target;
         const item = element("li", status === "out" || status === "lost" ? "is-missing" : moved ? "is-moved" : "");
         let text = `${tracker.name} ${pickGoal(tracker)} ${short}`;
@@ -9476,11 +9630,14 @@
           row.append(drop);
         }
         item.append(row);
-        const why = notes.filter(note => !/^Moved to |already rates|— kept/.test(note.text)).slice(0, 4);
         const reasons = element("ul", "tracker-review-why");
-        for (const note of why) reasons.append(element("li", `is-${note.tone}`, note.text));
+        for (const reason of parlayReviewReasons(tracker)) {
+          const note = notes.find(item => item.text === reason);
+          reasons.append(element("li", `is-${note?.tone || "neutral"}`, reason));
+        }
         const label = competition.status === "risk" ? "⚠ Workload competition" :
-          competition.status === "clear" ? "Workload competition — clear" : "Workload competition — unavailable";
+          competition.status === "clear" ? "Workload competition — clear" :
+          competition.status === "limited" ? "Workload competition — partial" : "Workload competition — unavailable";
         reasons.append(element("li", competition.status === "risk" ? "is-warn" : "is-neutral", `${label}: ${competition.text}`));
         item.append(reasons);
         list.append(item);

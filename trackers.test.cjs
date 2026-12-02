@@ -1370,7 +1370,8 @@ test("while the expert review runs the suggestion's sportsbook links stay off, t
     fakeLegLink({ player: "Jayson Tatum", identity: second.identity, href: "https://sportsbook.draftkings.com/slip/2", direct: "true" })
   ];
   const account = { ...context.window, wiselyPremium: true, wiselyUser: { uid: "u1" } };
-  const node = (tag, className = "", text = "") => ({ tag, className, textContent: text, dataset: {}, setAttribute: noop });
+  const node = (tag, className = "", text = "") => ({ tag, className, textContent: text, dataset: {}, children: [], setAttribute: noop,
+    append(...items) { this.children.push(...items); } });
   withGlobals({
     window: account, bestParlayState: { shown: { legs: [brunson, tatum], data: draftkings } }, bpDetails: { querySelectorAll: () => links },
     bpTrackButton: button, bpTrackLabel: label, bpReview: banner, element: node, resolveBookLink: link => link
@@ -1398,7 +1399,9 @@ test("while the expert review runs the suggestion's sportsbook links stay off, t
     // Done: Brunson moved from 25+ to 23+ and links straight to that line; Tatum kept his pick and link.
     const moved = context.trackers.find(item => item.name === "Jalen Brunson");
     moved.target = 23;
-    moved.review = { parlay: parlay.id, status: "updated", from: 25, to: 23, link: "https://sportsbook.draftkings.com/slip/23" };
+    moved.review = { parlay: parlay.id, status: "updated", from: 25, to: 23, link: "https://sportsbook.draftkings.com/slip/23",
+      estimate: 0.79, fromEstimate: 0.62, current: 18, projected: 25.7,
+      basis: { source: "live-blend", books: 2 }, notes: [{ text: "Close game with 6 minutes left." }] };
     parlay.review = { status: "done", at: clock, book: "draftkings", changed: 1, out: 0, unread: 0, reviewed: 2 };
     context.syncBestParlayTracked();
     assert.equal(label.textContent, "Reviewed · in your tracker");
@@ -1407,13 +1410,23 @@ test("while the expert review runs the suggestion's sportsbook links stay off, t
       ["https://sportsbook.draftkings.com/slip/23", null, "✓ Added"], ["https://sportsbook.draftkings.com/slip/2", null, "✓ Added"]
     ]);
     assert.match(links[0].title, /moved Jalen Brunson to Over 22\.5/);
-    assert.deepEqual(banner.children, ["✓ Expert review done: 1 target updated. The DraftKings links use the reviewed lines."]);
+    assert.equal(banner.children[0].textContent, "✓ Expert review done: 1 target updated. The DraftKings links use the reviewed lines.");
+    assert.match(banner.children[1].children[0].children[0].textContent, /Jalen Brunson PTS: 25\+ → 23\+ · estimated 79% \(was 62%\)/);
+    const reasons = banner.children[1].children[0].children[1].children.map(item => item.textContent);
+    assert.ok(reasons.includes("Estimate blends a live box-score model with prices from 2 sportsbooks."));
+    assert.ok(reasons.includes("18 PTS recorded; model projects about 25.7 total."));
+    assert.ok(reasons.includes("The final target needs 5 more PTS."));
+    assert.ok(reasons.includes("Close game with 6 minutes left."));
+    assert.match(banner.children[2].textContent, /Original suggestion shown above/);
 
     // Without a direct link for the new line, the leg finds the game again.
     moved.review.link = "";
     banner.dataset.key = "";
     context.syncBestParlayTracked();
     assert.deepEqual([links[0].getAttribute("href"), links[0].textContent], ["https://sportsbook.draftkings.com/event/1", "✓ Tracking"]);
+    moved.target = 21;
+    context.syncBestParlayTracked();
+    assert.match(banner.children[1].textContent, /Details are unavailable/);
   });
 });
 
@@ -1440,7 +1453,7 @@ test("the expert review moves the new picks to likelier targets, then turns the 
     Date: Clock, parlays: [parlay], trackers: [earlier, scorer, rebounder],
     trackerSnapshots: new Map(), suggestionSeenAt: new Map(), settings: { parlayBook: "" },
     trackerStats: context.trackerStats, marketToTrackerStatBySport: context.marketToTrackerStatBySport,
-    trackerSide: page.trackerSide, pickLine: target => target - 0.5, pickGoal: page.pickGoal,
+    trackerSide: page.trackerSide, isUnderPick: page.isUnderPick, pickLine: target => target - 0.5, pickGoal: page.pickGoal,
     countText: (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`,
     sportsbookTitle: context.sportsbookTitle, sportsbooks: [], sportsbookTitles: new Map([["draftkings", "DraftKings"]]),
     Option: function Option(text, value) { this.text = text; this.value = value; },
@@ -1476,7 +1489,7 @@ test("the expert review moves the new picks to likelier targets, then turns the 
   now += 5000;
   answer({ book: "draftkings", legs: [
     { eventId: "e1", status: "updated", side: "over", line: 23.5, target: 24, price: 1.45, link: "https://sportsbook.draftkings.com/slip/24",
-      from: { line: 25.5, estimate: 0.62 }, estimate: 0.79,
+      from: { line: 25.5, estimate: 0.62 }, estimate: 0.79, current: 18, projected: 25.7, basis: { source: "live-blend", books: 2 },
       notes: [{ tone: "good", text: "Moved to Over 23.5: about 79% to hit" }, { tone: "good", text: "Close game: starters stay on the floor" }, { tone: "loud", text: "x".repeat(300) }] },
     { eventId: "e1", status: "kept", side: "under", line: 8.5, target: 9, price: 1.8, link: "javascript:alert(1)", estimate: 0.81,
       notes: [{ tone: "good", text: "Under 8.5 already rates about 81% — kept" }] }
@@ -1488,7 +1501,7 @@ test("the expert review moves the new picks to likelier targets, then turns the 
   assert.deepEqual(plain(competition), { status: "unavailable", text: "Competition information is unavailable." });
   assert.equal(competitionRun, parlay.review.competitionRun);
   assert.deepEqual(plain(scorerReview), { parlay: "p1", status: "updated", from: 26, to: 24, fromEstimate: 0.62, estimate: 0.79,
-    link: "https://sportsbook.draftkings.com/slip/24", notes: [
+    link: "https://sportsbook.draftkings.com/slip/24", current: 18, projected: 25.7, basis: { source: "live-blend", books: 2 }, notes: [
       { tone: "good", text: "Moved to Over 23.5: about 79% to hit" }, { tone: "good", text: "Close game: starters stay on the floor" },
       { tone: "neutral", text: "x".repeat(200) }] });
   assert.deepEqual([rebounder.target, rebounder.review.link], [9, ""]);
@@ -1507,11 +1520,14 @@ test("the expert review moves the new picks to likelier targets, then turns the 
   const [movedRow, keptRow] = summary.children[2].children;
   assert.equal(movedRow.children[0].children[0].textContent, "↻ Jalen Brunson PTS: 26+ → 24+ · about 79%, up from 62%");
   assert.deepEqual(movedRow.children[1].children.map(item => item.textContent),
-    ["Close game: starters stay on the floor", "x".repeat(200), "Workload competition — unavailable: Competition information is unavailable."]);
+    ["Estimate blends a live box-score model with prices from 2 sportsbooks.", "18 PTS recorded; model projects about 25.7 total.", "The final target needs 6 more PTS.",
+      "Close game: starters stay on the floor", "x".repeat(200), "Workload competition — unavailable: Competition information is unavailable."]);
   assert.equal(keptRow.children[0].children[0].textContent, "✓ Jayson Tatum Under 8.5 REB: kept · about 81%");
   assert.equal(keptRow.children[1].children[0].textContent, "Workload competition — unavailable: Competition information is unavailable.");
   assert.equal(c.parlayReviewNote(scorer).textContent, "Expert review: 26+ → 24+ · about 79% to hit, up from 62%");
   assert.equal(c.parlayReviewNote(rebounder), null);
+  rebounder.review.current = 5;
+  assert.ok(c.parlayReviewReasons(rebounder).includes("The final Under must stay below 9 REB."));
 
   // A pick the user changed meanwhile is left alone, and after a switch to another sportsbook no line moves.
   c.startParlayReview(parlay, ["k1", "k2"]);
@@ -1621,6 +1637,16 @@ test("competition text is rendered as text and does not duplicate an existing Re
   const item = h.row();
   assert.equal(item.children[0].children.length, 2);
   assert.equal(item.children[1].children[0].textContent, "⚠ Workload competition: <img src=x onerror=alert(1)>");
+});
+
+test("partial workload history is shown without a safety or removal claim", () => {
+  const h = competitionReviewHarness();
+  h.finish(h.start(), { status: "limited", text: "Historical only: five paired games; availability is unverified." });
+  const item = h.row();
+  assert.equal(item.children[1].children[0].textContent,
+    "Workload competition — partial: Historical only: five paired games; availability is unverified.");
+  assert.equal(item.children[0].children.length, 1);
+  assert.deepEqual(h.removed, []);
 });
 
 test("clear is explicit; missing, blank, malformed and unknown competition is unavailable", () => {
