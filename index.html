@@ -12171,7 +12171,8 @@
       const label = trackerStats[tracker.stat].label.toLowerCase();
       const outcome = pickOutcome(tracker, snapshot);
       if (!tracker.demo && previous && (!previous.error || previous.found === true) && outcome === "won" && pickOutcome(tracker, previous) !== "won" &&
-          (under ? !previous.wonNotified : !previous.hitNotified)) {
+          (under ? !previous.wonNotified : !previous.hitNotified) &&
+          firstAnnouncement(JSON.stringify(["character", pickIdentity(tracker), tracker.target]))) {
         window.wiselyCharacter?.celebrate("pick");
       }
       if (updatesEnabled && current >= tracker.target && !snapshot.hitNotified && previous) {
@@ -14311,10 +14312,9 @@
     clearTimeout(timer);
     if (document.hidden || motion.matches) return;
     if (pending.length) show(pending.shift());
-    else timer = setTimeout(() => show("random"), 10000 + Math.random() * 15000);
   }
   function suspend() {
-    if (current && current !== "random" && phase !== "leaving") pending.unshift(current);
+    if (current && phase !== "leaving") pending.unshift(current);
     stop();
     if (motion.matches) pending.length = 0;
     schedule();
@@ -14329,7 +14329,6 @@
   };
   document.addEventListener("visibilitychange", suspend);
   motion.addEventListener("change", suspend);
-  schedule();
 })();
 </script>
 </body>

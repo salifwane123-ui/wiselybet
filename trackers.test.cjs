@@ -119,7 +119,7 @@ test("failed parlay legs keep stats and history but stop score animations and no
     pickMessage: () => ({ short: "On track", text: "Good", tone: "hype" }),
     pushNotification: (...args) => alerts.push(args),
     showScorePop: (...args) => animations.push(args), recordHistory: (...args) => history.push(args),
-    firstAnnouncement: () => true, playCashSound: noop,
+    firstAnnouncement: () => true, playCashSound: noop, pickIdentity: item => item.key,
     window: { wiselyCharacter: { celebrate: kind => characters.push(kind) } }
   };
   runInNewContext(slice("    function trackerUpdatesEnabled(", "    // Packs the tracking windows"), c);
@@ -145,15 +145,16 @@ test("failed parlay legs keep stats and history but stop score animations and no
 });
 
 test("the character reacts once to new Over and Under wins, not losses, old results or silent updates", () => {
-  const snapshots = new Map(), celebrations = [];
+  const snapshots = new Map(), celebrations = [], announcements = new Set();
   const c = {
     trackers: [], parlays: [], trackerSnapshots: snapshots, pickOutcome: page.pickOutcome, isUnderPick: page.isUnderPick,
     normalizeTeamName: value => value, isSoccer: () => false, isFootballSport: () => false,
     gameMinutesRemaining: () => 20, followedPlayers: [], pickReached: () => false, scoreTrackerStats: {},
     trackerStats: { PTS: { label: "Points" } }, pickLine: target => target - 0.5,
     pickMessage: () => ({ short: "On track", text: "Good", tone: "hype" }),
-    pushNotification: noop, showScorePop: noop, recordHistory: noop, firstAnnouncement: () => false, playCashSound: noop,
-    pickIdentity: item => item.key,
+    pushNotification: noop, showScorePop: noop, recordHistory: noop,
+    firstAnnouncement: id => { if (announcements.has(id)) return false; announcements.add(id); return true; }, playCashSound: noop,
+    pickIdentity: item => item.identity || item.key,
     window: { wiselyCharacter: { celebrate: kind => celebrations.push(kind) } }
   };
   runInNewContext(slice("    function trackerUpdatesEnabled(", "    // Packs the tracking windows"), c);
@@ -168,6 +169,12 @@ test("the character reacts once to new Over and Under wins, not losses, old resu
   snapshots.set(over.key, prior());
   c.updateTracker(over, game("in", 8), "");
   c.updateTracker(over, game("in", 9), "");
+  const duplicate = { ...tracker("duplicate"), identity: over.key };
+  snapshots.set(duplicate.key, prior());
+  c.updateTracker(duplicate, game("in", 8), "");
+  const differentLine = { ...tracker("different-line"), identity: over.key, target: 9 };
+  snapshots.set(differentLine.key, prior());
+  c.updateTracker(differentLine, game("in", 9), "");
   const under = tracker("under", "under");
   c.trackers.push(under);
   snapshots.set(under.key, prior());
@@ -190,7 +197,7 @@ test("the character reacts once to new Over and Under wins, not losses, old resu
   const silent = tracker("silent");
   snapshots.set(silent.key, prior());
   c.updateTracker(silent, game("in", 8), "", { silent: true });
-  assert.deepEqual(celebrations, ["pick", "pick", "pick"], "a prior verified score survives a temporary feed error");
+  assert.deepEqual(celebrations, ["pick", "pick", "pick", "pick"], "duplicate picks do not replay, distinct lines still count, and a prior verified score survives a temporary feed error");
 });
 
 test("only a confirmed, visible parlay celebration requests the character's bow", () => {
