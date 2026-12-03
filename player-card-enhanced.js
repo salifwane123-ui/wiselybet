@@ -15,17 +15,28 @@ window.PlayerCardEnhanced = (() => {
     }
 
     // Create a data URI for a simple circular avatar with initials
-    const initials = playerName.split(' ').map(n => n[0]).join('').toUpperCase();
+    const initials = playerName.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
     const colors = ['#76e0bd', '#4db8a0', '#5ba88c', '#40938c', '#2a7f7e'];
     const colorIndex = playerName.charCodeAt(0) % colors.length;
     const bgColor = colors[colorIndex];
     
+    // Create SVG with proper encoding
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
       <circle cx="50" cy="50" r="50" fill="${bgColor}"/>
       <text x="50" y="60" font-size="40" font-weight="bold" text-anchor="middle" fill="white" font-family="system-ui">${initials}</text>
     </svg>`;
     
-    const dataUri = `data:image/svg+xml;base64,${btoa(svg)}`;
+    // Encode SVG for data URI - escape special characters for proper encoding
+    const encoded = svg
+      .replace(/'/g, '%27')
+      .replace(/"/g, '%22')
+      .replace(/\n/g, '')
+      .replace(/#/g, '%23')
+      .replace(/</g, '%3C')
+      .replace(/>/g, '%3E')
+      .replace(/ /g, '%20');
+    
+    const dataUri = `data:image/svg+xml,${encoded}`;
     playerPhotoCache.set(playerName, dataUri);
     return dataUri;
   }
