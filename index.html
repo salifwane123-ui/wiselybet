@@ -12023,6 +12023,31 @@
       return tracker;
     }
 
+    function addParlayScreenshotToTracker(submission) {
+      // Create a tracker entry for the parlay screenshot submission
+      const tracker = {
+        key: `screenshot_${submission.id}`,
+        name: `${submission.sportsbook} - $${submission.betAmount}`,
+        sport: "parlay_screenshot",
+        eventId: submission.id,
+        stat: "screenshot",
+        target: submission.betAmount,
+        date: submission.timestamp,
+        parlay: "",
+        isScreenshot: true,
+        screenshotData: submission,
+        status: "pending"
+      };
+      trackers.push(tracker);
+      saveTrackers();
+      syncTrackButtons();
+      setTrackerPanelOpen(true);
+      renderTrackers();
+      void pollTrackers();
+      return tracker;
+    }
+    window.addParlayScreenshotToTracker = addParlayScreenshotToTracker;
+
     function placeTrackedPick(key, parlayId, mode) {
       const source = trackers.find(item => item.key === key);
       if (!source || source.demo) throw new Error("This pick is no longer available. Reopen the Live tracker and try again.");
@@ -15015,6 +15040,7 @@
     if (motion.matches) pending.length = 0;
     schedule();
   }
+  window.addParlayScreenshotToTracker = addParlayScreenshotToTracker;
   window.wiselyCharacter = {
     celebrate(kind) {
       if (motion.matches || (kind !== "pick" && kind !== "parlay")) return;
