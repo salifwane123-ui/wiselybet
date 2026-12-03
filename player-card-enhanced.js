@@ -1,6 +1,7 @@
 /**
- * Enhanced Player Card Module - Adds player photo and 5-game stats to player prop cards
- * Layout: Photo on LEFT with stats below, keeps existing elements on RIGHT
+ * Enhanced Player Card Module - Full-screen player analytics dashboard
+ * Displays detailed player stats, performance charts, and historical data
+ * Triggered by clicking on player name in player props
  */
 
 window.PlayerCardEnhanced = (() => {
@@ -31,135 +32,316 @@ window.PlayerCardEnhanced = (() => {
   }
 
   /**
-   * Create 5-game performance bars
+   * Create performance bar chart (10+ games)
    */
-  function createPerformanceDisplay(playerName) {
+  function createPerformanceChart() {
     const container = document.createElement('div');
-    container.className = 'player-stats-compact';
+    container.className = 'player-analytics-performance';
 
-    // Sample data - in production, fetch real game data
-    const games = [
-      { label: '5G', value: 22, pct: 68 },
-      { label: '4G', value: 18, pct: 42 },
-      { label: '3G', value: 28, pct: 72 },
-      { label: '2G', value: 25, pct: 68 },
-      { label: '1G', value: 21, pct: 55 }
-    ];
+    const title = document.createElement('h3');
+    title.textContent = 'Performance';
+    container.appendChild(title);
 
-    const statsRow = document.createElement('div');
-    statsRow.className = 'stats-row';
+    // Sample data for 15 games
+    const games = Array.from({length: 15}, (_, i) => ({
+      date: new Date(Date.now() - (14 - i) * 24 * 60 * 60 * 1000).toLocaleDateString('en-US', {month: 'short', day: '2-digit'}),
+      value: Math.floor(Math.random() * 100),
+      isOver: Math.random() > 0.5,
+      opponent: ['LAL', 'BOS', 'GSW', 'MIA', 'CHI'][Math.floor(Math.random() * 5)]
+    }));
+
+    const chartContainer = document.createElement('div');
+    chartContainer.className = 'performance-chart-container';
+
+    const barsContainer = document.createElement('div');
+    barsContainer.className = 'performance-bars';
 
     games.forEach((game, idx) => {
-      const stat = document.createElement('div');
-      stat.className = 'stat-item';
+      const barWrapper = document.createElement('div');
+      barWrapper.className = 'performance-bar-item';
 
       const bar = document.createElement('div');
-      bar.className = `stat-bar ${game.pct > 50 ? 'is-over' : 'is-under'}`;
-      bar.style.height = `${Math.min(game.value / 30 * 100, 100)}%`;
-      bar.title = `${game.label}: ${game.value} pts (${game.pct}%)`;
+      bar.className = `performance-bar ${game.isOver ? 'over' : 'under'}`;
+      bar.style.height = `${Math.max(game.value / 100 * 60, 10)}px`;
+      bar.title = `${game.opponent} - ${game.value} pts`;
 
-      const label = document.createElement('span');
-      label.className = 'stat-label';
-      label.textContent = game.label;
+      const icon = document.createElement('div');
+      icon.className = `bar-opponent-icon`;
+      icon.innerHTML = '🏀';
 
-      stat.appendChild(bar);
-      stat.appendChild(label);
-      statsRow.appendChild(stat);
+      barWrapper.appendChild(bar);
+      barWrapper.appendChild(icon);
+
+      const dateLabel = document.createElement('div');
+      dateLabel.className = 'bar-date-label';
+      dateLabel.textContent = game.date;
+
+      barWrapper.appendChild(dateLabel);
+      barsContainer.appendChild(barWrapper);
     });
 
-    container.appendChild(statsRow);
-
-    // Average stats
-    const avgContainer = document.createElement('div');
-    avgContainer.className = 'avg-stats';
-
-    const avg = games.reduce((sum, g) => sum + g.value, 0) / games.length;
-    avgContainer.innerHTML = `
-      <span class="avg-label">Avg:</span>
-      <span class="avg-value">${avg.toFixed(1)}</span>
-    `;
-
-    container.appendChild(avgContainer);
+    chartContainer.appendChild(barsContainer);
+    container.appendChild(chartContainer);
 
     return container;
   }
 
   /**
-   * Enhance an existing prop-player card by inserting photo + stats before the heading
-   * Keeps existing header elements (probability, line count, buttons) intact
+   * Create price chart (simple line chart)
    */
-  function enhancePlayerCard(cardElement) {
-    if (cardElement.classList.contains('enhanced-player-card')) return;
-    
-    const header = cardElement.querySelector('.prop-player-header');
-    const playerHeadingDiv = cardElement.querySelector('.prop-player-heading');
-    const playerNameElement = playerHeadingDiv?.querySelector('h3');
-    
-    if (!header || !playerHeadingDiv || !playerNameElement) return;
+  function createPriceChart() {
+    const container = document.createElement('div');
+    container.className = 'player-analytics-price-chart';
 
-    cardElement.classList.add('enhanced-player-card');
+    const title = document.createElement('h3');
+    title.textContent = 'Price chart';
+    container.appendChild(title);
 
-    // Check if already has photo
-    if (cardElement.querySelector('.player-avatar-container')) return;
+    const chartContainer = document.createElement('div');
+    chartContainer.className = 'price-chart-container';
 
-    const playerName = playerNameElement.textContent.trim();
-    
-    // Create a wrapper that contains photo + stats BELOW it
-    const wrapper = document.createElement('div');
-    wrapper.className = 'player-avatar-container';
+    // Simple SVG line chart
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 400 150');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.style.width = '100%';
+    svg.style.height = '120px';
 
-    // Add photo
+    // Generate random price points
+    const points = Array.from({length: 20}, (_, i) => ({
+      x: (i / 19) * 400,
+      y: 150 - Math.random() * 100 - 20
+    }));
+
+    // Create path
+    const pathData = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', pathData);
+    path.setAttribute('stroke', '#76e0bd');
+    path.setAttribute('stroke-width', '2');
+    path.setAttribute('fill', 'none');
+
+    svg.appendChild(path);
+    chartContainer.appendChild(svg);
+    container.appendChild(chartContainer);
+
+    return container;
+  }
+
+  /**
+   * Create statistics panel
+   */
+  function createStatisticsPanel() {
+    const container = document.createElement('div');
+    container.className = 'player-analytics-stats';
+
+    const title = document.createElement('h3');
+    title.textContent = 'Statistics';
+    container.appendChild(title);
+
+    const stats = [
+      { label: 'Match played', value: '42', icon: '🎮' },
+      { label: 'Minutes played', value: '2562', icon: '⏱️' },
+      { label: 'Goals', value: '17', icon: '⚽' },
+      { label: 'Was replaced', value: '14', icon: '🔄' },
+      { label: 'Starting lineup', value: '38', icon: '⭐' },
+      { label: 'Yellow cards', value: '2', icon: '🟨' }
+    ];
+
+    const statsList = document.createElement('div');
+    statsList.className = 'stats-list';
+
+    stats.forEach(stat => {
+      const statItem = document.createElement('div');
+      statItem.className = 'stat-row';
+
+      const label = document.createElement('div');
+      label.className = 'stat-label';
+      label.textContent = stat.label;
+
+      const value = document.createElement('div');
+      value.className = 'stat-value';
+      value.textContent = stat.value;
+
+      statItem.appendChild(label);
+      statItem.appendChild(value);
+      statsList.appendChild(statItem);
+    });
+
+    container.appendChild(statsList);
+    return container;
+  }
+
+  /**
+   * Create the full analytics modal/panel
+   */
+  function createAnalyticsPanel(playerName, sport, event) {
+    const panel = document.createElement('div');
+    panel.className = 'player-analytics-modal';
+
+    const header = document.createElement('div');
+    header.className = 'analytics-header';
+
+    const backButton = document.createElement('button');
+    backButton.className = 'back-button';
+    backButton.textContent = '← Back to my team';
+    backButton.addEventListener('click', () => {
+      panel.remove();
+      const overlay = document.querySelector('.analytics-overlay');
+      if (overlay) overlay.remove();
+    });
+
+    const teamNav = document.createElement('div');
+    teamNav.className = 'team-navigation';
+    teamNav.innerHTML = `
+      <span>Home</span>
+      <span>My team</span>
+      <span>Tournaments</span>
+      <span>Leaderboard</span>
+      <span>How to play</span>
+    `;
+
+    header.appendChild(backButton);
+    header.appendChild(teamNav);
+    panel.appendChild(header);
+
+    // Main content
+    const content = document.createElement('div');
+    content.className = 'analytics-content';
+
+    // Left sidebar with player info
+    const leftPanel = document.createElement('div');
+    leftPanel.className = 'analytics-left-panel';
+
+    const photoContainer = document.createElement('div');
+    photoContainer.className = 'player-photo-container';
+
     const photo = document.createElement('img');
-    photo.className = 'player-avatar';
     photo.src = getPlayerPhotoUrl(playerName);
     photo.alt = playerName;
-    wrapper.appendChild(photo);
+    photo.className = 'player-photo-large';
 
-    // Add performance stats below the photo
-    const statsDisplay = createPerformanceDisplay(playerName);
-    wrapper.appendChild(statsDisplay);
+    photoContainer.appendChild(photo);
+    leftPanel.appendChild(photoContainer);
 
-    // Insert wrapper at the beginning of the header, before prop-player-heading
-    header.insertBefore(wrapper, playerHeadingDiv);
+    const playerInfo = document.createElement('div');
+    playerInfo.className = 'player-info-panel';
+    playerInfo.innerHTML = `
+      <h2>${playerName}</h2>
+      <div class="player-stats-grid">
+        <div class="info-row">
+          <span class="info-label">Position</span>
+          <span class="info-value">Forward</span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">Match played</span>
+          <span class="info-value">42</span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">Goals</span>
+          <span class="info-value">17</span>
+        </div>
+      </div>
+      <div class="player-actions">
+        <button class="btn-primary">Add to my team</button>
+        <button class="btn-secondary">$105</button>
+      </div>
+    `;
+
+    leftPanel.appendChild(playerInfo);
+    content.appendChild(leftPanel);
+
+    // Right panel with charts
+    const rightPanel = document.createElement('div');
+    rightPanel.className = 'analytics-right-panel';
+
+    rightPanel.appendChild(createPerformanceChart());
+    rightPanel.appendChild(createPriceChart());
+
+    content.appendChild(rightPanel);
+
+    // Bottom stats panel
+    const bottomPanel = document.createElement('div');
+    bottomPanel.className = 'analytics-bottom-panel';
+    bottomPanel.appendChild(createStatisticsPanel());
+
+    panel.appendChild(content);
+    panel.appendChild(bottomPanel);
+
+    return panel;
   }
 
   /**
-   * Scan and enhance all player cards
+   * Attach click listeners to player names
    */
-  function scanAndEnhanceCards() {
-    const cards = document.querySelectorAll('article.prop-player:not(.enhanced-player-card)');
-    for (const card of cards) {
-      enhancePlayerCard(card);
-    }
+  function attachPlayerClickListeners() {
+    const playerHeadings = document.querySelectorAll('.prop-player-heading h3');
+    
+    playerHeadings.forEach(heading => {
+      if (heading.dataset.enhancedListenerAttached) return;
+      
+      heading.style.cursor = 'pointer';
+      heading.dataset.enhancedListenerAttached = 'true';
+
+      heading.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const playerName = heading.textContent.trim();
+        const card = heading.closest('article.prop-player');
+        
+        if (card) {
+          // Extract sport and event from card or page context
+          const sport = document.body.dataset.sport || 'basketball';
+          const event = 'current';
+          
+          const panel = createAnalyticsPanel(playerName, sport, event);
+          document.body.appendChild(panel);
+          
+          // Add overlay
+          const overlay = document.createElement('div');
+          overlay.className = 'analytics-overlay';
+          overlay.addEventListener('click', () => {
+            panel.remove();
+            overlay.remove();
+          });
+          document.body.appendChild(overlay);
+        }
+      });
+    });
   }
 
   /**
-   * Initialize observer for dynamically added cards
+   * Scan for new player cards
+   */
+  function scanAndAttach() {
+    attachPlayerClickListeners();
+  }
+
+  /**
+   * Initialize observer for dynamic cards
    */
   function initObserver() {
     const observer = new MutationObserver(() => {
-      scanAndEnhanceCards();
+      scanAndAttach();
     });
 
     const container = document.getElementById('prop-results-element');
     if (container) {
       observer.observe(container, {
         childList: true,
-        subtree: false
+        subtree: true
       });
     }
   }
 
   return {
     init() {
-      // Wait a bit for DOM to be fully ready
       setTimeout(() => {
-        scanAndEnhanceCards();
+        scanAndAttach();
         initObserver();
       }, 100);
     },
-    enhance: enhancePlayerCard,
-    scan: scanAndEnhanceCards
+    attach: attachPlayerClickListeners,
+    scan: scanAndAttach
   };
 })();
 
