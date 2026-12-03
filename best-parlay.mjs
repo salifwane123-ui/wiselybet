@@ -61,7 +61,7 @@ export const parlayRules = {
 // Games in progress (latest start first, so games nearly over drop off first), then starts within 12 hours.
 // With nothing that close, the next slate: the first upcoming game and everything within 12 hours of it.
 // `pending` holds games past their listed start that haven't begun; they count as starting now.
-export function selectSlate(events, now = Date.now(), limit = parlayRules.maxGames, pending = new Set()) {
+export function selectSlate(events, now = Date.now(), limit = parlayRules.maxGames, pending = new Set(), fullPeriod = false, timeZone = "UTC") {
   const games = [];
   for (const event of Array.isArray(events) ? events : []) {
     const start = Date.parse(event?.commence_time);
@@ -73,7 +73,19 @@ export function selectSlate(events, now = Date.now(), limit = parlayRules.maxGam
     .filter(game => !game.waiting && game.start <= now && now - game.start < parlayRules.liveWindow)
     .sort((a, b) => b.start - a.start);
   const future = games.filter(game => game.waiting || game.start > now).sort((a, b) => a.order - b.order);
-  let upcoming = future.filter(game => game.order - now <= parlayRules.upcomingWindow);
+  let upcoming = fullPeriod ? future : future.filter(game => game.order - now <= parlayRules.upcomingWindow);
+  if (fullPeriod) {
+    const days = new Map();
+    for (const game of upcoming) {
+      const day = parlayDateKey(game.order, timeZone);
+      if (!days.has(day)) days.set(day, []);
+      days.get(day).push(game);
+    }
+    upcoming = [];
+    while ([...days.values()].some(day => day.length)) {
+      for (const day of days.values()) if (day.length) upcoming.push(day.shift());
+    }
+  }
   let scope = live.length ? "live" : "soon";
   if (!live.length && !upcoming.length) {
     if (!future.length) return { scope: "none", events: [] };
@@ -84,6 +96,29 @@ export function selectSlate(events, now = Date.now(), limit = parlayRules.maxGam
     scope,
     events: [...live, ...upcoming].slice(0, limit).map(game => ({ ...game.event, live: !game.waiting && game.start <= now }))
   };
+}
+
+function parlayDateKey(value, timeZone) {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(value);
+  const part = type => parts.find(item => item.type === type).value;
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+export function filterParlayPeriod(events, now, period, timeZone) {
+  const today = parlayDateKey(now, timeZone);
+  const current = new Date(`${today}T00:00:00Z`);
+  const start = new Date(current);
+  start.setUTCDate(start.getUTCDate() - start.getUTCDay());
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + 6);
+  const first = period === "today" ? today : start.toISOString().slice(0, 10);
+  const last = period === "today" ? today : end.toISOString().slice(0, 10);
+  return events.filter(event => {
+    const time = Date.parse(event?.commence_time);
+    if (!Number.isFinite(time)) return false;
+    const day = parlayDateKey(time, timeZone);
+    return day >= first && day <= last;
+  });
 }
 
 // Prices for games in progress or about to start move fastest; games hours away refresh less often to save quota.

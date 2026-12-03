@@ -97,6 +97,14 @@ test("best parlay rejects an unsupported game selection before requesting odds",
   assert.match((await reply.json()).error, /Live only, Upcoming only, or Both/);
 });
 
+test("best parlay validates the market, period and time zone", async () => {
+  for (const query of ["totals=invalid", "period=invalid", "period=week&tz=Not%2FAZone"]) {
+    const reply = await request(`/api/best-parlay?sport=basketball_nba&book=fanduel&${query}`);
+    assert.equal(reply.status, 400, query);
+    assert.match((await reply.json()).error, /valid/i);
+  }
+});
+
 test("notification tickets are account-owned and cannot be supplied by client account data", async () => {
   const id = "12345678-1234-1234-1234-123456789abc";
   assert.equal((await request(`/api/parlay-alert?id=${id}`)).status, 401);

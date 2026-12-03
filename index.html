@@ -2245,6 +2245,7 @@
     @keyframes bp-pulse { 50% { opacity: .35; } }
     .bp-sub { display: none; margin: 2px 0 0; overflow: hidden; color: var(--muted); font-size: .68rem; text-overflow: ellipsis; white-space: nowrap; }
     .bp-pickers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+    .bp-period-note { flex-basis: 100%; color: var(--muted); font-size: .68rem; }
     .best-parlay.is-paused .bp-pickers { display: none; }
     .bp-select { width: auto; max-width: 100%; height: 30px; min-height: 0; padding: 0 4px 0 8px; border: 1px solid rgba(201,239,91,.32); border-radius: 8px; background: #121611; color: #e7f7b0; font-size: .74rem; font-weight: 700; color-scheme: dark; cursor: pointer; }
     .bp-select:hover { border-color: rgba(201,239,91,.6); }
@@ -3821,14 +3822,21 @@
                 <option value="upcoming">Upcoming only</option>
                 <option value="both">Both</option>
               </select>
+              <select id="bp-period-select" class="bp-select bp-side-select" aria-label="Date range for parlay suggestions" title="Local time. Week runs Sunday through Saturday. Suggestions sample up to 8 games per sport, or 2 per sport when multiple sports are selected.">
+                <option value="slate">Next slate</option>
+                <option value="today">Today only</option>
+                <option value="week">This week (Sun–Sat)</option>
+              </select>
               <select id="bp-markets-select" class="bp-select bp-side-select" aria-label="Markets for parlay suggestions">
                 <option value="on">Props + totals</option>
                 <option value="off">Player props only</option>
+                <option value="only">Totals only</option>
               </select>
               <select id="bp-book" class="bp-select bp-book-select" aria-label="Your sportsbook"><option value="">Your sportsbook…</option></select>
               <select id="bp-state" class="bp-select bp-state-select" aria-label="Your state" hidden></select>
               <select id="bp-legs" class="bp-select" aria-label="Number of legs"></select>
             </div>
+            <small id="bp-period-note" class="bp-period-note" hidden>Local time; week is Sunday–Saturday. Select Upcoming or Both for future games. Samples up to 8 games per sport, or 2 per sport with multiple sports.</small>
           </div>
           <div class="bp-ticker">
             <div id="bp-viewport" class="bp-viewport" aria-live="off"></div>
@@ -4669,6 +4677,7 @@
       parlaySide: "all",
       parlayGames: "live",
       parlayTotals: true,
+      parlayPeriod: "slate",
       parlayBook: "",
       parlayState: "",
       parlayLegs: 8,
@@ -4732,6 +4741,7 @@
     const bpSportSelect = document.querySelector("#bp-sport-select");
     const bpSideSelect = document.querySelector("#bp-side-select");
     const bpGamesSelect = document.querySelector("#bp-games-select");
+    const bpPeriodSelect = document.querySelector("#bp-period-select");
     const bpMarketsSelect = document.querySelector("#bp-markets-select");
     const bpBookSelect = document.querySelector("#bp-book");
     const bpStateSelect = document.querySelector("#bp-state");
@@ -5612,9 +5622,11 @@
     function bestParlayGames() {
       return ["live", "upcoming", "both"].includes(settings.parlayGames) ? settings.parlayGames : "live";
     }
-    // Whether game and team totals can join the suggestions alongside player props.
     function bestParlayTotals() {
-      return settings.parlayTotals !== false;
+      return settings.parlayTotals === "only" ? "only" : settings.parlayTotals !== false;
+    }
+    function bestParlayPeriod() {
+      return ["today", "week"].includes(settings.parlayPeriod) ? settings.parlayPeriod : "slate";
     }
     function bestParlayBook() {
       return sportsbookTitles.has(settings.parlayBook) ? settings.parlayBook : "";
@@ -5832,7 +5844,9 @@
       fillStateOptions(bpStateSelect);
       bpSideSelect.value = bestParlaySide();
       bpGamesSelect.value = bestParlayGames();
-      bpMarketsSelect.value = bestParlayTotals() ? "on" : "off";
+      bpPeriodSelect.value = bestParlayPeriod();
+      document.getElementById("bp-period-note").hidden = bestParlayPeriod() === "slate";
+      bpMarketsSelect.value = bestParlayTotals() === "only" ? "only" : bestParlayTotals() ? "on" : "off";
       bpBookSelect.value = bestParlayBook();
       bpLegsSelect.value = settings.parlayStrategy === "smart" ? "smart" : String(parlayLegTarget());
     }
@@ -5881,7 +5895,8 @@
     let bestParlayPrevious = null;
     function bestParlaySelectionKey() {
       return JSON.stringify([bestParlaySport(), bestParlayBook(), bestParlaySide(), bestParlayGames(),
-        settings.parlayStrategy === "smart" ? "smart" : "standard", parlayLegTarget(), bestParlayTotals()]);
+        settings.parlayStrategy === "smart" ? "smart" : "standard", parlayLegTarget(), bestParlayTotals(),
+        bestParlayPeriod(), bestParlayPeriod() === "slate" ? "" : localDateKey(Date.now())]);
     }
     function rememberBestParlay(data) {
       if (!data || data.stale || data.previous) return;
@@ -5954,9 +5969,12 @@
       const sport = bestParlaySport();
       const side = bestParlaySide();
       const games = bestParlayGames();
+      const period = bestParlayPeriod();
+      const totals = bestParlayTotals();
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
       const book = bestParlayBook();
       const strategy = settings.parlayStrategy === "smart" ? "smart" : "standard";
-      if (state.sport !== sport || state.side !== side || state.book !== book || state.games !== games || state.strategy !== strategy) Object.assign(state, { sport, side, book, games, strategy, data: null, error: "", index: 0 });
+      if (state.sport !== sport || state.side !== side || state.book !== book || state.games !== games || state.strategy !== strategy || state.period !== period || state.totals !== totals || state.timeZone !== timeZone) Object.assign(state, { sport, side, book, games, strategy, period, totals, timeZone, data: null, error: "", index: 0 });
       const request = ++state.request;
       if (!sport || !book) {
         state.loading = false;
@@ -5967,7 +5985,7 @@
       if (!state.data) renderBestParlay();
       try {
         const scope = sport.includes(",") ? `sport=all&sports=${encodeURIComponent(sport)}` : `sport=${encodeURIComponent(sport)}`;
-        const data = await getJson(`/api/best-parlay?${scope}&side=${encodeURIComponent(side)}&book=${encodeURIComponent(book)}&games=${encodeURIComponent(games)}&strategy=${strategy}&totals=${bestParlayTotals() ? "on" : "off"}`);
+        const data = await getJson(`/api/best-parlay?${scope}&side=${encodeURIComponent(side)}&book=${encodeURIComponent(book)}&games=${encodeURIComponent(games)}&strategy=${strategy}&totals=${totals === "only" ? "only" : totals ? "on" : "off"}&period=${period}&tz=${encodeURIComponent(timeZone)}`);
         if (request !== state.request) return;
         if (!Array.isArray(data?.legs)) throw new Error("We couldn't build a parlay right now. Please try again in a minute.");
         state.data = data;
@@ -6428,7 +6446,7 @@
           ? bestParlayAllRemovedSlide(removed, ["live-positive", "live-performance"].includes(data?.rankBy), data?.smart)
           : book
             ? bestParlayEmptySlide(data, book)
-            : bestParlayMessage("Choose your sportsbook", settings.parlayStrategy === "smart" ? "to look for a two-game smart pair. We skip the ticket if fewer than two games qualify." : "and we'll build a player-prop parlay from your selected games at its odds, ready to add to your Live tracker."));
+            : bestParlayMessage("Choose your sportsbook", settings.parlayStrategy === "smart" ? "to look for a two-game smart pair. We skip the ticket if fewer than two games qualify." : "and we'll build a parlay from your selected games and markets at its odds, ready to add to your Live tracker."));
         bpStats.replaceChildren();
         document.getElementById("bp-legs-content").replaceChildren();
         setBestParlayExpanded(false);
@@ -7352,8 +7370,14 @@
         saveSettings();
         void loadBestParlay();
       });
+      bpPeriodSelect.addEventListener("change", () => {
+        settings.parlayPeriod = bpPeriodSelect.value;
+        settings.parlayTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+        saveSettings();
+        void loadBestParlay();
+      });
       bpMarketsSelect.addEventListener("change", () => {
-        settings.parlayTotals = bpMarketsSelect.value !== "off";
+        settings.parlayTotals = bpMarketsSelect.value === "only" ? "only" : bpMarketsSelect.value !== "off";
         saveSettings();
         void loadBestParlay();
       });
@@ -14187,7 +14211,8 @@
         if (settings.parlayBook !== previous.parlayBook || settings.parlaySport !== previous.parlaySport ||
             JSON.stringify(settings.parlaySports) !== JSON.stringify(previous.parlaySports) || settings.parlaySide !== previous.parlaySide ||
             settings.parlayGames !== previous.parlayGames || settings.parlayStrategy !== previous.parlayStrategy ||
-            settings.parlayTotals !== previous.parlayTotals) void loadBestParlay();
+            settings.parlayTotals !== previous.parlayTotals || settings.parlayPeriod !== previous.parlayPeriod ||
+            settings.parlayTimeZone !== previous.parlayTimeZone) void loadBestParlay();
         else if (["parlayState", "parlayLegs", "oddsFormat"].some(key => settings[key] !== previous[key])) renderBestParlay();
         if (settings.parlayState !== previous.parlayState) renderTrackers();
       } else if (event.key === historyKey) {

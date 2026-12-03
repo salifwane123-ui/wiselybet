@@ -6,13 +6,31 @@ import "./workload-competition.test.mjs";
 import tennisSupport from "./tennis.js";
 import {
   bestParlayMarkets, buildBestParlay, combineBestParlays, injuredPlayers, liveClock, liveRead, normalizePlayerName, parlayBooks,
-  propsTtlMs, selectSlate, smartTicket, nbaRotationEvents, nflGameContext, reviewParlayLeg, reviewRules, competitionEvidenceKey, competitionFor
+  propsTtlMs, selectSlate, filterParlayPeriod, smartTicket, nbaRotationEvents, nflGameContext, reviewParlayLeg, reviewRules, competitionEvidenceKey, competitionFor
 } from "./best-parlay.mjs";
 
 const now = Date.parse("2025-01-15T20:00:00Z");
 const minute = 60_000;
 const hour = 60 * minute;
 const iso = time => new Date(time).toISOString();
+
+test("today and calendar-week slates use local dates and cover later days without crossing the boundary", () => {
+  const at = Date.parse("2026-03-08T06:30:00Z");
+  const events = [
+    { id: "saturday", commence_time: "2026-03-08T04:30:00Z" },
+    { id: "sunday", commence_time: "2026-03-08T07:30:00Z" },
+    { id: "sunday-later", commence_time: "2026-03-08T08:30:00Z" },
+    { id: "monday", commence_time: "2026-03-09T15:00:00Z" },
+    { id: "next-sunday", commence_time: "2026-03-15T04:00:00Z" },
+    { id: "invalid", commence_time: "invalid" }
+  ];
+  const today = filterParlayPeriod(events, at, "today", "America/New_York");
+  assert.deepEqual(today.map(event => event.id), ["sunday", "sunday-later"]);
+  const week = filterParlayPeriod(events, at, "week", "America/New_York");
+  assert.deepEqual(week.map(event => event.id), ["sunday", "sunday-later", "monday"]);
+  assert.deepEqual(selectSlate(week, at, 2, new Set(), true, "America/New_York").events.map(event => event.id), ["sunday", "monday"]);
+  assert.deepEqual(selectSlate(today, at, 8, new Set(), true, "America/New_York").events.map(event => event.id), ["sunday", "sunday-later"]);
+});
 
 // Over/Under prices with a 4.5% margin whose no-vig Over chance is exactly `chance`.
 function prices(chance, margin = 0.045) {
