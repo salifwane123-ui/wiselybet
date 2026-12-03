@@ -10,17 +10,7 @@ const minute = 60_000;
 const hour = 60 * minute;
 
 // Core markets per sport. Each one has a live tracker stat, and the first is the market guests can open.
-export const bestParlayMarkets = {
-  basketball_nba: ["player_points", "player_rebounds", "player_assists", "totals", "team_totals"],
-  basketball_wnba: ["player_points", "player_rebounds", "player_assists", "totals", "team_totals"],
-  icehockey_nhl: ["player_points", "player_shots_on_goal", "player_total_saves", "totals", "team_totals"],
-  baseball_mlb: ["batter_hits", "batter_hits_runs_rbis", "pitcher_strikeouts", "totals", "team_totals"],
-  americanfootball_nfl: ["player_pass_yds", "player_rush_yds", "player_reception_yds", "totals", "team_totals"],
-  americanfootball_ncaaf: ["player_pass_yds", "player_rush_yds", "player_reception_yds", "totals", "team_totals"]
-};
-for (const [key, league] of Object.entries(soccerSupport.leagues)) {
-  if (league.props) bestParlayMarkets[key] = [...soccerSupport.markets.map(([market]) => market), "totals", "team_totals"];
-}
+export const bestParlayMarkets = parlayAlerts.supportedMarkets(soccerSupport);
 
 // Game-level Over/Unders join the parlay flow as "players": the whole game (keyed by the matchup) or one team.
 export const scoreParlayMarkets = new Set(["totals", "team_totals"]);
@@ -257,7 +247,7 @@ function liveStatValue(sport, market, stats) {
   switch (market) {
     case "player_points": return sport === "icehockey_nhl" ? sum("G", "A") : stats.number("PTS");
     case "player_rebounds": return stats.number("REB");
-    case "player_assists": return stats.number("AST");
+    case "player_assists": return stats.number(sport === "icehockey_nhl" ? "A" : "AST");
     case "player_shots_on_goal": return stats.number("S");
     case "player_total_saves": return stats.number("SV");
     case "batter_hits": return stats.number("Batting H");

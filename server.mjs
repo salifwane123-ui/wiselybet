@@ -113,7 +113,7 @@ for (const [key, league] of Object.entries(soccerSupport.leagues)) {
 function registerTennisSports(sports) {
   for (const sport of sports || []) {
     if (!sport.active || !tennisSupport.isTennis(sport.key)) continue;
-    bestParlayMarkets[sport.key] = ["match_winner", "totals"];
+    bestParlayMarkets[sport.key] = [...parlayAlerts.tennisMarkets];
     playerPropMarkets[sport.key] = new Set(["match_winner", "totals"]);
   }
 }
@@ -786,18 +786,23 @@ async function parlayEventOdds(sport, event, book, premium, now, rankBy = "stren
   return tennisSupport.isTennis(sport) ? { ...entry, data: tennisSupport.odds(entry.data) } : entry;
 }
 
-async function buildParlayResponse(sport, book, premium, { maxGames = parlayRules.maxGames, includeScore = false, sideFilter = "all", rankBy = "strength", gameFilter = "", smart = false, totals = true, period = "slate", timeZone = "UTC" } = {}) {
+async function buildParlayResponse(sport, book, premium, { maxGames = parlayRules.maxGames, includeScore = false, sideFilter = "all", rankBy = "strength", gameFilter = "", smart = false, totals = true, period = "slate", timeZone = "UTC", stat = "" } = {}) {
   const liveOnly = ["live-positive", "live-performance"].includes(rankBy);
   const contextOnly = rankBy === "live-performance" && contextParlaySport(sport);
+  const allowedMarkets = totals === "only" ? bestParlayMarkets[sport].filter(market => gameTotalMarkets.has(market))
+    : totals ? bestParlayMarkets[sport] : bestParlayMarkets[sport].filter(market => !gameTotalMarkets.has(market));
+  const sportMarkets = stat ? (premium ? allowedMarkets : allowedMarkets.slice(0, 1)).filter(market => market === stat) : allowedMarkets;
+  const markets = premium ? sportMarkets : sportMarkets.slice(0, 1);
+  if (!markets.length) return {
+    sport, book, side: sideFilter, rankBy, ...(gameFilter ? { gameFilter } : {}), scope: "none", markets: [],
+    games: 0, bookGames: 0, legs: [], alternates: [], injuryCheck: false, injuredSkipped: 0,
+    pricesAt: "", generatedAt: new Date().toISOString(), limited: !premium, stale: false, live: null
+  };
   const injuriesTask = tennisSupport.isTennis(sport) ? Promise.resolve(null)
     : cached(`parlay-injuries:${sport}`, 10 * 60_000, () => fetchPlayerInjuries(sport)).catch(() => null);
   const now = Date.now();
   const fetchedEvents = await fetchOddsApi(`sports/${encodeURIComponent(sport)}/events`, {});
   const events = period === "slate" ? fetchedEvents : filterParlayPeriod(fetchedEvents, now, period, timeZone);
-  // Suggestions can be limited to player props when the user turns game and team totals off.
-  const sportMarkets = totals === "only" ? bestParlayMarkets[sport].filter(market => gameTotalMarkets.has(market))
-    : totals ? bestParlayMarkets[sport] : bestParlayMarkets[sport].filter(market => !gameTotalMarkets.has(market));
-  const markets = premium ? sportMarkets : sportMarkets.slice(0, 1);
   const price = async (list, mode = rankBy) => {
     const settled = await Promise.allSettled(list.map(event => parlayEventOdds(sport, event, book, premium, now, mode, sportMarkets)));
     const oddsByEvent = new Map();
@@ -1062,13 +1067,14 @@ async function bestParlayFor(sport, book, premium, options = {}) {
   const totals = options.totals === "only" ? "only" : options.totals !== false;
   const period = options.period || "slate";
   const timeZone = options.timeZone || "UTC";
+  const stat = options.stat || "";
   const maxGames = Number.isInteger(options.maxGames) ? options.maxGames : parlayRules.maxGames;
   const includeScore = options.includeScore === true;
   const sideFilter = options.sideFilter === "over" || options.sideFilter === "under" ? options.sideFilter : "all";
   const rankBy = ["lowest-line", "live-positive", "live-performance"].includes(options.rankBy) ? options.rankBy : "strength";
   const extraKey = maxGames === parlayRules.maxGames && !includeScore && sideFilter === "all" && rankBy === "strength" ? "" : `|${maxGames}|${includeScore ? "ranked" : "plain"}|${sideFilter}|${rankBy}`;
   const dateKey = period === "slate" ? "" : `|${period}:${timeZone}:${new Intl.DateTimeFormat("en-CA", { timeZone }).format(Date.now())}`;
-  const key = `best-parlay:${sport}|${book}|${premium ? "full" : "guest"}${extraKey}${smart ? "|smart" : ""}${gameFilter ? `|games:${gameFilter}` : ""}${totals === "only" ? "|totals-only" : totals ? "" : "|props-only"}${dateKey}`;
+  const key = `best-parlay:${sport}|${book}|${premium ? "full" : "guest"}${extraKey}${smart ? "|smart" : ""}${gameFilter ? `|games:${gameFilter}` : ""}${totals === "only" ? "|totals-only" : totals ? "" : "|props-only"}${dateKey}${stat ? `|stat:${stat}` : ""}`;
   const lastGood = () => {
     if (gameFilter || ["live-positive", "live-performance"].includes(rankBy)) return null;
     const saved = parlayLastGood.get(key);
@@ -1079,7 +1085,7 @@ async function bestParlayFor(sport, book, premium, options = {}) {
   const fresh = cachedValue(key);
   if (fresh) return fresh;
   try {
-    const value = await cached(key, 60_000, () => buildParlayResponse(sport, book, premium, { maxGames, includeScore, sideFilter, rankBy, gameFilter, smart, totals, period, timeZone }));
+    const value = await cached(key, 60_000, () => buildParlayResponse(sport, book, premium, { maxGames, includeScore, sideFilter, rankBy, gameFilter, smart, totals, period, timeZone, stat }));
     parlayLastGood.set(key, value);
     return value;
   } catch (error) {
@@ -1092,11 +1098,11 @@ async function bestParlayFor(sport, book, premium, options = {}) {
   }
 }
 
-async function bestParlayForAllSports(book, premium, sideFilter = "all", rankBy = "strength", selectedSports = Object.keys(bestParlayMarkets), gameFilter = "", smart = false, totals = true, period = "slate", timeZone = "UTC") {
+async function bestParlayForAllSports(book, premium, sideFilter = "all", rankBy = "strength", selectedSports = Object.keys(bestParlayMarkets), gameFilter = "", smart = false, totals = true, period = "slate", timeZone = "UTC", stat = "") {
   const sports = Object.keys(bestParlayMarkets).filter(sport => selectedSports.includes(sport));
   const scope = sports.length === Object.keys(bestParlayMarkets).length ? "all" : [...sports].sort().join(",");
   const dateKey = period === "slate" ? "" : `|${period}:${timeZone}:${new Intl.DateTimeFormat("en-CA", { timeZone }).format(Date.now())}`;
-  const key = `best-parlay:${scope}|${book}|${premium ? "full" : "guest"}|${sideFilter}|${rankBy}${smart ? "|smart" : ""}${gameFilter ? `|games:${gameFilter}` : ""}${totals === "only" ? "|totals-only" : totals ? "" : "|props-only"}${dateKey}`;
+  const key = `best-parlay:${scope}|${book}|${premium ? "full" : "guest"}|${sideFilter}|${rankBy}${smart ? "|smart" : ""}${gameFilter ? `|games:${gameFilter}` : ""}${totals === "only" ? "|totals-only" : totals ? "" : "|props-only"}${dateKey}${stat ? `|stat:${stat}` : ""}`;
   const lastGood = () => {
     if (gameFilter || ["live-positive", "live-performance"].includes(rankBy)) return null;
     const saved = parlayLastGood.get(key);
@@ -1109,7 +1115,7 @@ async function bestParlayForAllSports(book, premium, sideFilter = "all", rankBy 
     const unavailable = [];
     for (const sport of sports) {
       try {
-        results.push(await bestParlayFor(sport, book, premium, { maxGames: 2, includeScore: true, sideFilter, rankBy, gameFilter, smart, totals, period, timeZone }));
+        results.push(await bestParlayFor(sport, book, premium, { maxGames: 2, includeScore: true, sideFilter, rankBy, gameFilter, smart, totals, period, timeZone, stat }));
       } catch (error) {
         unavailable.push(sport);
         console.error(`All-sports parlay skipped ${sport}:`, error.message);
@@ -1193,9 +1199,14 @@ async function parlayForAlerts(settings) {
   const totals = settings.parlayTotals === "only" ? "only" : settings.parlayTotals !== false;
   const period = ["today", "week"].includes(settings.parlayPeriod) ? settings.parlayPeriod : "slate";
   const timeZone = settings.parlayTimeZone || "UTC";
+  const stat = totals === "only" ? "" : settings.parlayStat || "";
+  if (stat && (gameTotalMarkets.has(stat) || !parlayAlerts.tennisMarkets.includes(stat) &&
+      !Object.values(bestParlayMarkets).some(markets => markets.includes(stat)))) {
+    throw new Error("Invalid saved parlay stat selection.");
+  }
   const result = sports.length === 1
-    ? await bestParlayFor(sports[0], book, true, { sideFilter, rankBy: "live-performance", gameFilter, smart, totals, period, timeZone })
-    : await bestParlayForAllSports(book, true, sideFilter, "live-performance", sports, gameFilter, smart, totals, period, timeZone);
+    ? await bestParlayFor(sports[0], book, true, { sideFilter, rankBy: "live-performance", gameFilter, smart, totals, period, timeZone, stat })
+    : await bestParlayForAllSports(book, true, sideFilter, "live-performance", sports, gameFilter, smart, totals, period, timeZone, stat);
   return smart ? smartTicket(result) : result;
 }
 
@@ -1863,6 +1874,7 @@ const server = createServer(async (request, response) => {
       const totalsChoice = url.searchParams.get("totals") || "on";
       const period = url.searchParams.get("period") || "slate";
       const timeZone = url.searchParams.get("tz") || "UTC";
+      const stat = url.searchParams.get("stat") || "";
       if (!["on", "off", "only"].includes(totalsChoice) || !["slate", "today", "week"].includes(period)) {
         return sendJson(response, 400, { error: "Choose a valid market and date range." });
       }
@@ -1873,6 +1885,10 @@ const server = createServer(async (request, response) => {
         return sendJson(response, 400, { error: "Choose a valid time zone." });
       }
       const totals = totalsChoice === "only" ? "only" : totalsChoice !== "off";
+      if (stat && (totals === "only" || gameTotalMarkets.has(stat) || !parlayAlerts.tennisMarkets.includes(stat) &&
+          !Object.values(bestParlayMarkets).some(markets => markets.includes(stat)))) {
+        return sendJson(response, 400, { error: "Choose a supported player stat for the selected market mode." });
+      }
       if (sport === "all") {
         const selectedSports = url.searchParams.has("sports") ? url.searchParams.get("sports").split(",") : Object.keys(bestParlayMarkets);
         if (!selectedSports.length || selectedSports.some(key => !Object.hasOwn(bestParlayMarkets, key))) {
@@ -1882,7 +1898,7 @@ const server = createServer(async (request, response) => {
         if (parlayAlerts.suggestionsPaused) return await sendJson(response, 200, {
           status: "paused", message: parlayAlerts.pauseMessage, sport: "all", book, side: sideFilter, gameFilter, smart, legs: [], alternates: []
         });
-        const result = await bestParlayForAllSports(book, premium, sideFilter, "live-performance", selectedSports, gameFilter, smart, totals, period, timeZone);
+        const result = await bestParlayForAllSports(book, premium, sideFilter, "live-performance", selectedSports, gameFilter, smart, totals, period, timeZone, stat);
         await sendJson(response, 200, smart ? smartTicket(result) : result);
         return;
       }
@@ -1893,7 +1909,7 @@ const server = createServer(async (request, response) => {
       if (parlayAlerts.suggestionsPaused) return await sendJson(response, 200, {
         status: "paused", message: parlayAlerts.pauseMessage, sport, book, side: sideFilter, gameFilter, smart, legs: [], alternates: []
       });
-      const result = await bestParlayFor(sport, book, premium, { sideFilter, rankBy: "live-performance", gameFilter, smart, totals, period, timeZone });
+      const result = await bestParlayFor(sport, book, premium, { sideFilter, rankBy: "live-performance", gameFilter, smart, totals, period, timeZone, stat });
       await sendJson(response, 200, smart ? smartTicket(result) : result);
       return;
     }

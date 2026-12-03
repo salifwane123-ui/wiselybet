@@ -402,7 +402,8 @@ test("slow parlay odds checks do not block or overlap the live-score notificatio
 test("background suggestions use the saved sportsbook, sports, game mode and strategy", async () => {
   const calls = [];
   const c = {
-    bestParlayMarkets: { basketball_nba: [], icehockey_nhl: [] }, tennisSupport: require("./tennis.js"), parlayBooks: new Set(["fanduel"]), parlayAlerts: { ...parlayAlerts, suggestionsPaused: false, suggestionAlertsPaused: false },
+    bestParlayMarkets: { basketball_nba: ["player_points", "player_assists"], icehockey_nhl: ["player_points", "player_assists"] },
+    gameTotalMarkets: new Set(["totals", "team_totals"]), tennisSupport: require("./tennis.js"), parlayBooks: new Set(["fanduel"]), parlayAlerts: { ...parlayAlerts, suggestionsPaused: false, suggestionAlertsPaused: false },
     bestParlayFor: async (...args) => { calls.push(args); return alertData(); },
     bestParlayForAllSports: async (...args) => { calls.push(args); return alertData(); },
     smartTicket: data => ({ ...data, smart: true })
@@ -412,7 +413,7 @@ test("background suggestions use the saved sportsbook, sports, game mode and str
   const settings = { parlayBook: "fanduel", parlaySports: ["icehockey_nhl"], parlaySide: "under", parlayGames: "upcoming", parlayStrategy: "standard" };
   await c.parlayForAlerts(settings);
   assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), ["icehockey_nhl", "fanduel", true,
-    { sideFilter: "under", rankBy: "live-performance", gameFilter: "upcoming", smart: false, totals: true, period: "slate", timeZone: "UTC" }]);
+    { sideFilter: "under", rankBy: "live-performance", gameFilter: "upcoming", smart: false, totals: true, period: "slate", timeZone: "UTC", stat: "" }]);
   assert.equal((await c.parlayForAlerts({ parlayBook: "fanduel" })).smart, undefined, "Standard is the default");
   assert.equal(calls[1][5], "live");
   assert.equal(calls[1][6], false);
@@ -427,13 +428,17 @@ test("background suggestions use the saved sportsbook, sports, game mode and str
   assert.equal(calls[5][3].totals, "only");
   assert.equal(calls[5][3].period, "week");
   assert.equal(calls[5][3].timeZone, "America/New_York");
+  await c.parlayForAlerts({ ...settings, parlayStat: "player_assists" });
+  assert.equal(calls[6][3].stat, "player_assists");
+  await c.parlayForAlerts({ ...settings, parlayStat: "player_assists", parlayTotals: "only" });
+  assert.equal(calls[7][3].stat, "", "totals-only temporarily ignores the stat selection");
   assert.equal(await c.parlayForAlerts({ ...settings, parlaySports: [] }), null);
   assert.equal(await c.parlayForAlerts({ ...settings, parlayBook: "" }), null);
-  assert.equal(calls.length, 6);
+  assert.equal(calls.length, 8);
   assert.equal(await c.parlayForAlerts({ ...settings, parlaySports: ["tennis"] }), null);
   c.bestParlayMarkets.tennis_atp_open = [];
   await c.parlayForAlerts({ ...settings, parlaySports: ["tennis"] });
-  assert.equal(calls[6][0], "tennis_atp_open");
+  assert.equal(calls[8][0], "tennis_atp_open");
 });
 
 test("paused suggestions do not build background tickets or open old notification snapshots", async () => {

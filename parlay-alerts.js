@@ -8,6 +8,22 @@
   const alertPauseMessage = "Suggestion notifications and old notification tickets are paused.";
   const suggestionPriceAllowed = price => Number.isFinite(price) && price >= 1.2;
 
+  function supportedMarkets(soccer) {
+    const markets = {
+      basketball_nba: ["player_points", "player_rebounds", "player_assists", "totals", "team_totals"],
+      basketball_wnba: ["player_points", "player_rebounds", "player_assists", "totals", "team_totals"],
+      icehockey_nhl: ["player_points", "player_shots_on_goal", "player_total_saves", "player_assists", "totals", "team_totals"],
+      baseball_mlb: ["batter_hits", "batter_hits_runs_rbis", "pitcher_strikeouts", "totals", "team_totals"],
+      americanfootball_nfl: ["player_pass_yds", "player_rush_yds", "player_reception_yds", "totals", "team_totals"],
+      americanfootball_ncaaf: ["player_pass_yds", "player_rush_yds", "player_reception_yds", "totals", "team_totals"]
+    };
+    for (const [key, league] of Object.entries(soccer.leagues)) {
+      if (league.props) markets[key] = [...soccer.markets.map(([market]) => market), "totals", "team_totals"];
+    }
+    return markets;
+  }
+  const tennisMarkets = ["match_winner", "totals"];
+
   // Smart pair used to be the default, so a saved "smart" counts only once it is picked from the strategy menu.
   function strategy(settings) {
     return settings?.parlayStrategy === "smart" && settings.parlayStrategyChosen === true ? "smart" : "standard";
@@ -106,7 +122,7 @@
   }
 
   const support = { suggestionsPaused, expertSuggestionsPaused, suggestionAlertsPaused, suggestionHistoryPaused,
-    pauseMessage, expertPauseMessage, alertPauseMessage, suggestionPriceAllowed, strategy, legTarget, selectLegs, check, validateTicket };
+    pauseMessage, expertPauseMessage, alertPauseMessage, suggestionPriceAllowed, supportedMarkets, tennisMarkets, strategy, legTarget, selectLegs, check, validateTicket };
   if (typeof module !== "undefined" && module.exports) module.exports = support;
   else root.parlayAlerts = support;
 })(globalThis);

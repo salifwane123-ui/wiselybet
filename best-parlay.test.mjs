@@ -1478,6 +1478,8 @@ test("hockey, baseball and football reads pace the line over what is left of the
   // A low line hangs on a single play, so it gets no pace verdict.
   const points = liveRead({ sport: "icehockey_nhl", market: "player_points", line: 1.5, player: "Nick Suzuki", game: hockey });
   assert.deepEqual([points.read.current, points.read.pace, points.bonus], [1, "open", 0]);
+  const assists = liveRead({ sport: "icehockey_nhl", market: "player_assists", line: 1.5, player: "Nick Suzuki", game: hockey });
+  assert.equal(assists.read.current, 1, "NHL assists use the hockey A box-score field");
   assert.equal(points.read.notes[0].text, "1 PTS so far — needs 1 more with 30 min left");
   const underPoints = liveRead({ sport: "icehockey_nhl", market: "player_points", line: 1.5, side: "under", player: "Nick Suzuki", game: hockey });
   assert.equal(underPoints.read.pace, "open");
