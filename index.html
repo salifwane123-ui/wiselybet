@@ -31,6 +31,7 @@
   <script src="/parlay-alerts.js"></script>
   <script src="/parlay-screenshots.js"></script>
   <script src="/player-stats.js"></script>
+  <script src="/player-card-enhanced.js"></script>
   <style>
     :root {
       color-scheme: dark;
@@ -3259,6 +3260,239 @@
     }
     html[data-theme="light"] .stat-value {
       color: #2f4d08;
+    }
+    /* Enhanced Player Card Styles */
+    .enhanced-player-header {
+      display: flex;
+      gap: 16px;
+      padding: 16px;
+      background: linear-gradient(135deg, rgba(118, 224, 189, 0.05) 0%, rgba(76, 184, 160, 0.03) 100%);
+      border-radius: 12px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      align-items: flex-start;
+    }
+    .enhanced-player-header:hover {
+      background: linear-gradient(135deg, rgba(118, 224, 189, 0.1) 0%, rgba(76, 184, 160, 0.06) 100%);
+    }
+    .player-photo-container {
+      flex-shrink: 0;
+      width: 90px;
+      height: 90px;
+      border-radius: 8px;
+      overflow: hidden;
+      background: linear-gradient(135deg, #76e0bd 0%, #4db8a0 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid rgba(118, 224, 189, 0.3);
+    }
+    .player-photo {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center top;
+    }
+    .player-info-container {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 0;
+    }
+    .player-name {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      color: #edf2f8;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .market-label {
+      font-size: 12px;
+      color: #76e0bd;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .quick-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-top: 4px;
+    }
+    .quick-stat {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 8px;
+      background: rgba(0, 0, 0, 0.3);
+      border-radius: 6px;
+      border: 1px solid rgba(118, 224, 189, 0.2);
+    }
+    .stat-label {
+      font-size: 11px;
+      color: #91a1b3;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+    }
+    .stat-value {
+      font-size: 14px;
+      font-weight: 700;
+      color: #76e0bd;
+    }
+    /* Enhanced Player Details */
+    .enhanced-player-details {
+      max-height: 0;
+      overflow: hidden;
+      opacity: 0;
+      transition: all 0.4s cubic-bezier(0.34, 1.4, 0.64, 1);
+      border-top: 1px solid rgba(118, 224, 189, 0.2);
+    }
+    .enhanced-player-details.open {
+      max-height: 400px;
+      opacity: 1;
+    }
+    .player-performance-chart {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .performance-bars {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-around;
+      gap: 8px;
+      height: 150px;
+      padding: 16px 8px 8px;
+      background: rgba(0, 0, 0, 0.2);
+      border-radius: 8px;
+      border: 1px solid rgba(118, 224, 189, 0.15);
+    }
+    .bar-wrapper {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      min-height: 100%;
+    }
+    .performance-bar {
+      width: 100%;
+      background: rgba(118, 224, 189, 0.3);
+      border-radius: 4px 4px 0 0;
+      transition: all 0.3s ease;
+      cursor: pointer;
+      border: 1px solid rgba(118, 224, 189, 0.5);
+      border-bottom: none;
+      position: relative;
+      min-height: 20px;
+    }
+    .performance-bar.is-over {
+      background: linear-gradient(to top, rgba(201, 239, 91, 0.6), rgba(201, 239, 91, 0.3));
+      border-color: rgba(201, 239, 91, 0.7);
+    }
+    .performance-bar.is-under {
+      background: linear-gradient(to top, rgba(255, 107, 107, 0.6), rgba(255, 107, 107, 0.3));
+      border-color: rgba(255, 107, 107, 0.7);
+    }
+    .performance-bar:hover {
+      filter: brightness(1.2);
+      box-shadow: 0 0 12px currentColor;
+    }
+    .bar-label {
+      font-size: 11px;
+      color: #91a1b3;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+      white-space: nowrap;
+      font-weight: 600;
+    }
+    .performance-summary {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+    .summary-stat {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px;
+      background: rgba(118, 224, 189, 0.08);
+      border-radius: 6px;
+      border: 1px solid rgba(118, 224, 189, 0.2);
+    }
+    .summary-label {
+      font-size: 12px;
+      color: #91a1b3;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+      font-weight: 600;
+    }
+    .summary-value {
+      font-size: 16px;
+      font-weight: 700;
+      color: #76e0bd;
+    }
+    /* Light theme overrides */
+    html[data-theme="light"] .enhanced-player-header {
+      background: linear-gradient(135deg, rgba(120, 170, 30, 0.1) 0%, rgba(120, 170, 30, 0.05) 100%);
+    }
+    html[data-theme="light"] .enhanced-player-header:hover {
+      background: linear-gradient(135deg, rgba(120, 170, 30, 0.15) 0%, rgba(120, 170, 30, 0.1) 100%);
+    }
+    html[data-theme="light"] .player-name {
+      color: #0b1019;
+    }
+    html[data-theme="light"] .market-label,
+    html[data-theme="light"] .bar-label,
+    html[data-theme="light"] .stat-label,
+    html[data-theme="light"] .summary-label {
+      color: #567a1f;
+    }
+    html[data-theme="light"] .stat-value,
+    html[data-theme="light"] .summary-value {
+      color: #3d6208;
+    }
+    html[data-theme="light"] .performance-bars,
+    html[data-theme="light"] .quick-stat,
+    html[data-theme="light"] .summary-stat {
+      background: rgba(120, 170, 30, 0.08);
+      border-color: rgba(120, 170, 30, 0.2);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .enhanced-player-details,
+      .performance-bar {
+        animation: none !important;
+        transition: none !important;
+      }
+      .enhanced-player-details.open {
+        max-height: auto;
+        opacity: 1;
+      }
+    }
+    @media (max-width: 600px) {
+      .enhanced-player-header {
+        gap: 12px;
+        padding: 12px;
+      }
+      .player-photo-container {
+        width: 70px;
+        height: 70px;
+      }
+      .quick-stats {
+        grid-template-columns: 1fr;
+        gap: 8px;
+      }
+      .performance-summary {
+        grid-template-columns: 1fr;
+      }
+      .performance-bars {
+        height: 120px;
+      }
     }
     @media (prefers-reduced-motion: reduce) {
       .player-stats-panel.is-opening,
@@ -15040,7 +15274,6 @@
     if (motion.matches) pending.length = 0;
     schedule();
   }
-  window.addParlayScreenshotToTracker = addParlayScreenshotToTracker;
   window.wiselyCharacter = {
     celebrate(kind) {
       if (motion.matches || (kind !== "pick" && kind !== "parlay")) return;

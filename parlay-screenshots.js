@@ -220,7 +220,19 @@ class ParlayScreenshotUI {
     };
 
     try {
-      this.addSubmission(this.currentImageData, parlayData);
+      const submissionId = this.addSubmission(this.currentImageData, parlayData);
+      
+      // Add to tracker via global window object if available
+      if (window.addParlayScreenshotToTracker) {
+        window.addParlayScreenshotToTracker({
+          id: submissionId,
+          sportsbook,
+          betAmount,
+          notes,
+          timestamp: new Date().toISOString()
+        });
+      }
+      
       alert('✓ Parlay submitted! Expert review pending.');
       this.resetForm();
       this.hideModal();
