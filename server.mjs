@@ -1652,6 +1652,7 @@ const server = createServer(async (request, response) => {
     if (url.pathname === "/parlay-screenshots.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "parlay-screenshots.js")));
     if (url.pathname === "/player-search.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "player-search.js")));
     if (url.pathname === "/player-stats.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "player-stats.js")));
+    if (url.pathname === "/player-card-enhanced.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "player-card-enhanced.js")));
     if (url.pathname === "/healthz") return sendStatic(response, "text/plain", "ok");
     if (url.pathname === "/api/expert-picks") return await sendJson(response, 200,
       parlayAlerts.expertSuggestionsPaused ? { status: "paused", message: parlayAlerts.expertPauseMessage, picks: [] } : await readExpertFeed());
