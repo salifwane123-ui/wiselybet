@@ -224,6 +224,19 @@ test("shared reports require an account, same-origin consent and Firebase", asyn
   assert.match((await reply.json()).error, /Firebase/);
 });
 
+test("automatic archive routes require an account, same-origin JSON and Firebase", async () => {
+  assert.equal((await get("/api/parlay-archive")).status, 401);
+  assert.equal((await post("/api/parlay-archive/enable", { consent: true })).status, 401);
+  const cookie = await signUp("archive-user");
+  assert.deepEqual(await (await get("/api/parlay-archive", cookie)).json(), { available: false, enabled: false, deleting: false, entries: [] });
+  assert.equal((await post("/api/parlay-archive/enable", { consent: false }, cookie, { Origin: server.base })).status, 400);
+  for (const path of ["/api/parlay-archive/enable", "/api/parlay-archive/delete"]) {
+    assert.equal((await post(path, { consent: true }, cookie)).status, 403);
+    assert.equal((await post(path, { consent: true }, cookie, { Origin: "https://example.test" })).status, 403);
+    assert.equal((await post(path, { consent: true }, cookie, { Origin: server.base })).status, 503);
+  }
+});
+
 test("health check, legal pages, robots.txt and shared files are public", async () => {
   const health = await get("/healthz");
   assert.equal(await health.text(), "ok");

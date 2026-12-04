@@ -11,6 +11,7 @@ import { createFeedReader } from "./expert-feed.mjs";
 import { loadCompetitionEvidence } from "./competition-history.mjs";
 import { createAdminService } from "./admin.mjs";
 import { createPickReports } from "./pick-reports.mjs";
+import { createParlayArchive } from "./parlay-archive.mjs";
 import soccerSupport from "./soccer.js";
 import tennisSupport from "./tennis.js";
 import moneylineSupport from "./moneyline.js";
@@ -1583,7 +1584,7 @@ const server = createServer(async (request, response) => {
   const requestPath = (request.url || "").split("?")[0];
   if (request.method !== "GET") {
     const adminPostRoutes = ["/api/admin/user", "/api/admin/account-status", "/api/admin/subscription", "/api/admin/notification", "/api/admin/retract", "/api/admin/parlay-proposal", "/api/admin/support-status", "/api/admin/support-open"];
-    const postRoutes = ["/api/auth/signup", "/api/auth/login", "/api/auth/logout", "/api/auth/firebase", "/api/send-parlay-email", "/api/subscription/subscribe", "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/feedback", "/api/client-error", "/api/account/delete", "/api/parlay-review", "/api/notifications/dismiss", "/api/notifications/claim", "/api/pick-reports", "/api/pick-reports/remove", ...adminPostRoutes];
+    const postRoutes = ["/api/auth/signup", "/api/auth/login", "/api/auth/logout", "/api/auth/firebase", "/api/send-parlay-email", "/api/subscription/subscribe", "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/feedback", "/api/client-error", "/api/account/delete", "/api/parlay-review", "/api/notifications/dismiss", "/api/notifications/claim", "/api/pick-reports", "/api/pick-reports/remove", "/api/parlay-archive/enable", "/api/parlay-archive/delete", ...adminPostRoutes];
     const allowed = (request.method === "POST" && postRoutes.includes(requestPath)) ||
       (request.method === "PUT" && requestPath === "/api/user-data");
     if (!allowed) {
@@ -1612,6 +1613,24 @@ const server = createServer(async (request, response) => {
       }
       const userKey = await getSessionUser(request);
       if (!userKey) return await sendJson(response, 401, { error: "Please sign in." });
+      if (requestPath === "/api/parlay-archive/enable" || requestPath === "/api/parlay-archive/delete") {
+        if (!origin || !/^application\/json(?:\s*;|$)/i.test(request.headers["content-type"] || "")) {
+          return await sendJson(response, 403, { error: "A same-origin JSON request is required." });
+        }
+        const body = await readJsonBody(request, 1000);
+        if (requestPath.endsWith("/enable") && body?.consent !== true) {
+          return await sendJson(response, 400, { error: "Consent is required to enable automatic archiving." });
+        }
+        if (!firebaseEnabled) return await sendJson(response, 503, { error: "Automatic archiving requires Firebase." });
+        if (limitReportActions(userKey)) return await sendJson(response, 429, { error: "Too many requests. Please wait a minute." });
+        const archive = createParlayArchive((await firebaseServices()).db);
+        if (requestPath.endsWith("/enable")) {
+          await archive.enable(userKey);
+        } else {
+          await archive.disableAndDelete(userKey);
+        }
+        return await sendJson(response, 200, { ok: true });
+      }
       if (requestPath === "/api/pick-reports" || requestPath === "/api/pick-reports/remove") {
         if (!origin || !/^application\/json(?:\s*;|$)/i.test(request.headers["content-type"] || "")) {
           return await sendJson(response, 403, { error: "A same-origin JSON request is required." });
@@ -1783,6 +1802,10 @@ const server = createServer(async (request, response) => {
     if (url.pathname === "/api/pick-reports") {
       if (!firebaseEnabled) return await sendJson(response, 200, { reports: [] });
       return await sendJson(response, 200, { reports: await createPickReports((await firebaseServices()).db).list(userKey) });
+    }
+    if (url.pathname === "/api/parlay-archive") {
+      if (!firebaseEnabled) return await sendJson(response, 200, { available: false, enabled: false, deleting: false, entries: [] });
+      return await sendJson(response, 200, await createParlayArchive((await firebaseServices()).db).list(userKey));
     }
     if (url.pathname === "/api/account/support-data") {
       const data = firebaseEnabled

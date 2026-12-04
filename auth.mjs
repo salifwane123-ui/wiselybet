@@ -4,6 +4,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { verifyAdminCookie } from "./admin-auth.mjs";
+import { archiveSelections } from "./parlay-archive.mjs";
 
 const dataDirectory = process.env.DATA_DIR || join(dirname(fileURLToPath(import.meta.url)), "data");
 const usersFile = join(dataDirectory, "users.json");
@@ -303,6 +304,7 @@ export async function deleteAccount(userKey, response) {
       await db.recursiveDelete(db.collection("adminNotifications").doc(userKey));
       await deleteMatches("supportRequests", "uid");
       await deleteMatches("pickReports", "uid");
+      await deleteMatches("parlayArchive", "uid");
       await deleteMatches("adminAudit", "target");
       await deleteMatches("adminAudit", "actor");
       await db.collection("adminAccess").doc(userKey).delete();
@@ -417,6 +419,10 @@ export async function updateUserData(userKey, body, internal = false) {
       }
       const email = firebaseNames.get(userKey);
       const update = { ...(email ? { email } : {}), data: next, hasPush: Boolean(next[pushDataKey]), ...readable, updatedAt: new Date().toISOString() };
+      if (snapshot.exists && snapshot.data().parlayArchiveEnabled === true &&
+          ("courtside.trackers.v1" in body.data || "courtside.parlays.v1" in body.data)) {
+        update.parlayArchiveCount = await archiveSelections(db, transaction, userKey, next, snapshot.data().parlayArchiveCount || 0);
+      }
       transaction.set(reference, update, { mergeFields: Object.keys(update) });
     });
     return;

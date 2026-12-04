@@ -4123,6 +4123,12 @@
                   <button type="button" id="reports-load" class="settings-link">Manage shared reports</button>
                   <p id="reports-status" class="settings-note" role="status"></p>
                   <ul id="reports-list"></ul>
+                  <h3>Automatic parlay archive</h3>
+                  <p class="settings-note">Optional: share your synced parlay and single-pick selections for pooled app-wide analysis. Enabling includes currently synced picks and later changes, even after removal from the tracker. Selection snapshots may be incomplete while you edit and may miss changes removed before sync. No outcomes, explanations or odds are collected automatically. Times show when first observed, not when a bet was placed. Up to 1,000 snapshots are retained until you stop and delete them or delete your account.</p>
+                  <button type="button" id="archive-load" class="settings-link">Manage automatic archive</button>
+                  <p id="archive-status" class="settings-note" role="status"></p>
+                  <button type="button" id="archive-enable" class="settings-link" hidden>Enable automatic archive</button>
+                  <button type="button" id="archive-delete" class="settings-link is-danger" hidden>Stop and delete archive</button>
                 </section>
                 <section>
                   <h3>Your data</h3>
@@ -4683,14 +4689,16 @@
           body: JSON.stringify({ data: data }),
           keepalive: JSON.stringify(data).length < 60000
         }).then(function (reply) {
-          if (!reply.ok) throw new Error("Account save failed (HTTP " + reply.status + ").");
+          if (!reply.ok) return reply.json().then(function (body) {
+            throw new Error(body.error || "Account save failed (HTTP " + reply.status + ").");
+          }, function () { throw new Error("Account save failed (HTTP " + reply.status + ")."); });
           Object.keys(data).forEach(function (key) {
             if (pending[key] === data[key]) delete pending[key];
           });
           persistPending();
           syncStatus.hidden = true;
         }).catch(function (error) {
-          reportSyncError("Your changes are saved on this device but have not synced to your account. We will retry automatically; sign in again if your session has expired.", error);
+          reportSyncError("Your changes are saved on this device but have not synced to your account. " + error.message + " We will retry automatically; sign in again if your session has expired.", error);
         }).finally(function () {
           saving = false;
           if (Object.keys(pending).length && !timer) timer = setTimeout(flush, 5000);
@@ -14527,12 +14535,61 @@
       }
       document.querySelector("#reports-load").addEventListener("click", () => void loadSharedReports());
 
+      const archiveStatus = document.querySelector("#archive-status");
+      const archiveEnable = document.querySelector("#archive-enable");
+      const archiveDelete = document.querySelector("#archive-delete");
+      async function loadArchive() {
+        archiveStatus.textContent = "Loading…";
+        archiveEnable.hidden = true;
+        archiveDelete.hidden = true;
+        try {
+          const archive = await getJson("/api/parlay-archive");
+          if (archive.available === false) {
+            archiveStatus.textContent = "Automatic archiving requires Firebase.";
+            return;
+          }
+          archiveStatus.textContent = archive.deleting
+            ? "Deletion is incomplete. Select Stop and delete archive to retry."
+            : `${archive.enabled ? "On" : "Off"} · ${archive.entries.length} snapshot(s). Export your data to view them.`;
+          archiveEnable.hidden = archive.enabled || archive.deleting;
+          archiveDelete.hidden = !archive.enabled && !archive.deleting && !archive.entries.length;
+        } catch (error) {
+          archiveStatus.textContent = `Could not load archive: ${error.message}`;
+        }
+      }
+      document.querySelector("#archive-load").addEventListener("click", () => void loadArchive());
+      archiveEnable.addEventListener("click", async () => {
+        if (!window.confirm("Share your currently synced and future tracked parlay and single-pick selections for pooled app-wide analysis? Snapshots remain after tracker removal. You can stop and delete them in Settings.")) return;
+        archiveEnable.disabled = true;
+        try {
+          await postJson("/api/parlay-archive/enable", { consent: true });
+          await loadArchive();
+        } catch (error) {
+          archiveStatus.textContent = `Could not enable archive: ${error.message}`;
+        } finally {
+          archiveEnable.disabled = false;
+        }
+      });
+      archiveDelete.addEventListener("click", async () => {
+        if (!window.confirm("Stop automatic archiving and permanently delete your archived snapshots? Your current tracker and shared outcome reports are not deleted.")) return;
+        archiveDelete.disabled = true;
+        try {
+          await postJson("/api/parlay-archive/delete", {});
+          await loadArchive();
+        } catch (error) {
+          archiveStatus.textContent = `Could not delete archive: ${error.message}. Retry Stop and delete archive.`;
+        } finally {
+          archiveDelete.disabled = false;
+        }
+      });
+
       const dataMessage = document.querySelector("#data-message");
       document.querySelector("#data-export").addEventListener("click", async () => {
         const payload = { app: "courtside", version: 1, exportedAt: new Date().toISOString(), data: {} };
         if (window.wiselyUser) {
           try {
             payload.sharedPickReports = (await getJson("/api/pick-reports")).reports;
+            payload.parlayArchive = (await getJson("/api/parlay-archive")).entries;
           } catch (error) {
             dataMessage.textContent = `Export failed: ${error.message}`;
             return;

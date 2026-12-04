@@ -77,9 +77,10 @@ test("failed HTTP saves remain pending and retry without discarding picks", asyn
   const app = setup();
   app.localStorage.setItem(trackerKey, '["pick"]');
   app.runTimer();
-  app.requests[0].resolve({ ok: false, status: 500 });
+  app.requests[0].resolve({ ok: false, status: 500, json: async () => ({ error: "Archive is full." }) });
   await settle();
   assert.equal(app.syncStatus.hidden, false);
+  assert.match(app.syncStatus.textContent, /Archive is full/);
   assert.equal(JSON.parse(app.localStorage.getItem(journalKey))[trackerKey], '["pick"]');
   app.runTimer();
   assert.equal(app.requests[1].data[trackerKey], '["pick"]');

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { createAdminService } from "./admin.mjs";
 import { createPickReports } from "./pick-reports.mjs";
+import { archiveSelections, archiveSnapshots, createParlayArchive } from "./parlay-archive.mjs";
 
 function fakeDatabase() {
   const data = new Map();
@@ -37,7 +38,7 @@ function fakeDatabase() {
   function writer() {
     const writes = [];
     return {
-      set(ref, value, options) { writes.push(() => data.set(ref.path, options?.merge ? { ...data.get(ref.path), ...copy(value) } : copy(value))); },
+      set(ref, value, options) { writes.push(() => data.set(ref.path, options?.merge || options?.mergeFields ? { ...data.get(ref.path), ...copy(value) } : copy(value))); },
       update(ref, value) { writes.push(() => data.set(ref.path, { ...data.get(ref.path), ...copy(value) })); },
       delete(ref) { writes.push(() => data.delete(ref.path)); },
       get: ref => ref.get(),
@@ -510,12 +511,82 @@ test("manual reports require consent, remain account-owned and can be corrected 
   await assert.rejects(reports.save("user1", report), { status: 409 });
 });
 
-test("account deletion removes only that account's shared reports", async () => {
+test("automatic archive captures only opted-in synced parlay selections and preserves distinct snapshots", async () => {
+  const { db, service } = fixture();
+  const trackerKey = "courtside.trackers.v1", parlayKey = "courtside.parlays.v1";
+  const tennis = { name: "Player", sport: "tennis_atp", eventId: "event1", stat: "ML", target: "1", date: "2026-12-01T00:00:00Z", parlay: "p1", odds: { price: 2 }, result: "hit" };
+  const nba = { name: "Other", sport: "basketball_nba", eventId: "event2", stat: "PTS", target: 20, side: "under", date: "2026-12-01T00:00:00Z", parlay: "p1" };
+  const data = { [trackerKey]: JSON.stringify([tennis, nba]), [parlayKey]: JSON.stringify([{ id: "p1", name: "Private name" }]) };
+  db.data.set("users/user1", { data });
+  db.data.set("users/user2", { data });
+  const archive = createParlayArchive(db);
+  const source = readFileSync(new URL("./auth.mjs", import.meta.url), "utf8");
+  const start = source.indexOf("export async function updateUserData(");
+  const end = source.indexOf("// Writes the email", start);
+  const context = {
+    firebaseEnabled: true, firebase: async () => ({ db }), firebaseNames: new Map(), archiveSelections,
+    pushDataKey: "courtside.push.v1", parlayAlertDataKey: "courtside.parlayAlerts.v1",
+    parlayAlertTicketsKey: "courtside.parlayAlertTickets.v1", maxDataBytes: 1_000_000, Buffer,
+    deletedUsers: new Set(), breakDataKey: "courtside.break.v1", breakUntil: () => 0, maxBreakMs: 31 * 86_400_000,
+    httpError: (status, message) => Object.assign(new Error(message), { status })
+  };
+  runInNewContext(source.slice(start, end).replace("export ", ""), context);
+  await context.updateUserData("user1", { data: { [trackerKey]: data[trackerKey] } });
+  assert.deepEqual((await archive.list("user1")).entries, []);
+  await archive.enable("user1");
+  const first = (await archive.list("user1")).entries;
+  assert.equal(first.length, 1);
+  assert.ok(Number.isFinite(Date.parse(first[0].firstObservedAt)));
+  assert.equal(first[0].legs.find(leg => leg.stat === "ML").target, 1);
+  assert.equal(first[0].legs.find(leg => leg.stat === "PTS").side, "under");
+  assert.equal(JSON.stringify(first).includes("odds"), false);
+  assert.equal(JSON.stringify(first).includes("result"), false);
+  assert.equal(JSON.stringify(first).includes("Private name"), false);
+  await context.updateUserData("user1", { data: { [trackerKey]: JSON.stringify([nba, tennis]) } });
+  assert.equal((await archive.list("user1")).entries.length, 1);
+  assert.equal((await archive.list("user1")).entries[0].firstObservedAt, first[0].firstObservedAt);
+  await context.updateUserData("user1", { data: { [trackerKey]: JSON.stringify([{ ...tennis, target: 2 }, nba]) } });
+  await context.updateUserData("user1", { data: { [trackerKey]: "[]", [parlayKey]: "[]" } });
+  assert.equal((await archive.list("user1")).entries.length, 2);
+  assert.equal((await archive.list("user2")).entries.length, 0);
+  await archive.enable("user2");
+  assert.equal((await service.exportAccountData("user1")).parlayArchive.length, 2);
+  assert.equal((await service.exportAccountData("user2")).parlayArchive.length, 1);
+  const runTransaction = db.runTransaction;
+  let transactionCount = 0;
+  db.runTransaction = async callback => {
+    if (++transactionCount === 2) throw new Error("Database unavailable");
+    return runTransaction(callback);
+  };
+  await assert.rejects(archive.disableAndDelete("user1"), /Database unavailable/);
+  assert.equal((await archive.list("user1")).deleting, true);
+  await assert.rejects(archive.enable("user1"), { status: 409 });
+  db.runTransaction = runTransaction;
+  await archive.disableAndDelete("user1");
+  assert.deepEqual((await archive.list("user1")).entries, []);
+  assert.equal((await archive.list("user2")).entries.length, 1);
+  await context.updateUserData("user1", { data });
+  assert.deepEqual((await archive.list("user1")).entries, []);
+  db.data.set("users/user1", { data, parlayArchiveEnabled: true, parlayArchiveCount: 1000 });
+  await assert.rejects(context.updateUserData("user1", { data: { [trackerKey]: JSON.stringify([{ ...tennis, target: 3 }]) } }), { status: 409 });
+  assert.equal(db.data.get("users/user1").data[trackerKey], data[trackerKey]);
+  db.data.get("users/user1").deleting = true;
+  await assert.rejects(archive.enable("user1"), { status: 409 });
+  assert.throws(() => archiveSnapshots({ [trackerKey]: "invalid" }), { status: 400 });
+  const singles = archiveSnapshots({ [trackerKey]: JSON.stringify([{ ...tennis, parlay: "" }, { ...nba, demo: true }]) });
+  assert.equal(singles.length, 1);
+  assert.equal(singles[0].parlayId, null);
+  assert.equal(singles[0].legs[0].stat, "ML");
+});
+
+test("account deletion removes only that account's shared reports and archive", async () => {
   const { db } = fixture();
   db.data.set("users/user1", {});
   db.data.set("users/user2", {});
   db.data.set("pickReports/one", { uid: "user1" });
   db.data.set("pickReports/two", { uid: "user2" });
+  db.data.set("parlayArchive/one", { uid: "user1" });
+  db.data.set("parlayArchive/two", { uid: "user2" });
   db.recursiveDelete = async () => {};
   const source = readFileSync(new URL("./auth.mjs", import.meta.url), "utf8");
   const start = source.indexOf("export async function deleteAccount(");
@@ -530,4 +601,6 @@ test("account deletion removes only that account's shared reports", async () => 
   await context.deleteAccount("user1", {});
   assert.equal(db.data.has("pickReports/one"), false);
   assert.equal(db.data.has("pickReports/two"), true);
+  assert.equal(db.data.has("parlayArchive/one"), false);
+  assert.equal(db.data.has("parlayArchive/two"), true);
 });

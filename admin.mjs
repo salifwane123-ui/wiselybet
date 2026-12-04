@@ -383,11 +383,12 @@ export function createAdminService({ auth, db, invalidateAccountCaches, fetchGam
   }
   async function exportAccountData(uid) {
     requireId(uid);
-    const [messages, requests, auditEntries, reports] = await Promise.all([
+    const [messages, requests, auditEntries, reports, archive] = await Promise.all([
       noticeCollection(uid).get(),
       db.collection("supportRequests").where("uid", "==", uid).get(),
       db.collection("adminAudit").where("target", "==", uid).get(),
-      db.collection("pickReports").where("uid", "==", uid).get()
+      db.collection("pickReports").where("uid", "==", uid).get(),
+      db.collection("parlayArchive").where("uid", "==", uid).get()
     ]);
     return {
       notifications: messages.docs.map(doc => ({ id: doc.id, ...doc.data() })),
@@ -395,6 +396,10 @@ export function createAdminService({ auth, db, invalidateAccountCaches, fetchGam
       pickReports: reports.docs.map(doc => {
         const { uid: owner, ...report } = doc.data();
         return { id: doc.id, ...report };
+      }),
+      parlayArchive: archive.docs.map(doc => {
+        const { uid: owner, ...entry } = doc.data();
+        return { id: doc.id, ...entry };
       }),
       accountActions: auditEntries.docs.map(doc => {
         const { actor, target, ...entry } = doc.data();
