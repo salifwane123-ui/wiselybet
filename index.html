@@ -2579,10 +2579,13 @@
     .bp-actions { justify-content: flex-start; padding: 0 18px 14px; border: 0; }
     .bp-more, .bp-track { height: 40px; border-radius: 10px; }
     .bp-details { padding: 16px 22px 20px; }
-    .bp-config { grid-area: filters; min-width: 0; padding: 14px 18px 16px; border-top: 1px solid rgba(225,233,229,.12); background: rgba(255,255,255,.025); }
-    .bp-config-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; margin-bottom: 10px; color: #edf5e9; font-size: .83rem; font-weight: 800; }
+    .bp-config { grid-area: filters; min-width: 0; padding: 0 18px; border-top: 1px solid rgba(225,233,229,.12); background: rgba(255,255,255,.025); }
+    .bp-config[open] { padding-bottom: 16px; }
+    .bp-config-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 54px; padding: 10px 0; color: #edf5e9; font-size: .83rem; font-weight: 800; list-style: none; cursor: pointer; }
+    .bp-config-title::-webkit-details-marker { display: none; }
+    .bp-config-text { display: grid; min-width: 0; gap: 4px; }
     .bp-config-number { margin-right: 8px; color: #c9ef5b; font-size: .64rem; letter-spacing: .08em; }
-    .bp-config-title small { color: #a4b7aa; font-size: .68rem; font-weight: 500; }
+    .bp-config-title small { color: #a4b7aa; font-size: .68rem; font-weight: 500; line-height: 1.4; }
     .bp-pickers, .bp-refine-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; align-items: start; }
     .bp-field { display: grid; min-width: 0; gap: 5px; }
     .bp-field:has(> select[hidden]) { display: none; }
@@ -2597,13 +2600,13 @@
     .bp-refine-text { display: grid; min-width: 0; gap: 3px; }
     .bp-refine-text strong { color: #edf5e9; font-size: .75rem; }
     .bp-refine-text span { color: #a4b7aa; font-size: .68rem; line-height: 1.4; }
-    .bp-refine-indicator { display: grid; flex: 0 0 26px; width: 26px; height: 26px; place-items: center; border-radius: 50%; background: #32493b; color: #d1edaa; font-size: 1.1rem; line-height: 1; }
-    .bp-refine-indicator::before { content: "+"; }
-    .bp-refine[open] .bp-refine-indicator::before { content: "−"; }
+    .bp-refine-indicator, .bp-config-indicator { display: grid; flex: 0 0 26px; width: 26px; height: 26px; place-items: center; border-radius: 50%; background: #32493b; color: #d1edaa; font-size: 1.1rem; line-height: 1; }
+    .bp-refine-indicator::before, .bp-config-indicator::before { content: "+"; }
+    .bp-refine[open] .bp-refine-indicator::before, .bp-config[open] > summary .bp-config-indicator::before { content: "−"; }
     .bp-refine-fields { padding: 2px 12px 12px; }
     .bp-period-note { display: block; padding: 0 12px 12px; line-height: 1.4; }
     .bp-period-note[hidden] { display: none; }
-    .bp-select:focus-visible, .bp-nav:focus-visible, .bp-more:focus-visible, .bp-track:focus-visible, .bp-refine > summary:focus-visible { outline: 2px solid #c9ef5b; outline-offset: 2px; }
+    .bp-select:focus-visible, .bp-nav:focus-visible, .bp-more:focus-visible, .bp-track:focus-visible, .bp-refine > summary:focus-visible, .bp-config > summary:focus-visible { outline: 2px solid #c9ef5b; outline-offset: 2px; }
     @container bp (max-width: 450px) {
       .bp-controls { grid-column: 1 / -1; justify-self: end; }
     }
@@ -2637,8 +2640,8 @@
     html[data-theme="light"] .bp-field label, html[data-theme="light"] .bp-field-label { color: #536c59; }
     html[data-theme="light"] .bp-field .bp-select { border-color: #c4d4c2; background-color: #fff; color: #1b2418; }
     html[data-theme="light"] .bp-refine { border-color: #d1dfce; background: #fff; }
-    html[data-theme="light"] .bp-refine-indicator { background: #e7f1df; color: #527b14; }
-    html[data-theme="light"] .bp-select:focus-visible, html[data-theme="light"] .bp-nav:focus-visible, html[data-theme="light"] .bp-more:focus-visible, html[data-theme="light"] .bp-track:focus-visible, html[data-theme="light"] .bp-refine > summary:focus-visible { outline-color: #4d7a0b; }
+    html[data-theme="light"] .bp-refine-indicator, html[data-theme="light"] .bp-config-indicator { background: #e7f1df; color: #527b14; }
+    html[data-theme="light"] .bp-select:focus-visible, html[data-theme="light"] .bp-nav:focus-visible, html[data-theme="light"] .bp-more:focus-visible, html[data-theme="light"] .bp-track:focus-visible, html[data-theme="light"] .bp-refine > summary:focus-visible, html[data-theme="light"] .bp-config > summary:focus-visible { outline-color: #4d7a0b; }
     @media (max-width: 560px) {
       .best-parlay { grid-area: deals; margin: 10px 13px 0; }
     }
@@ -3940,8 +3943,8 @@
             </section>
             <div id="bp-legs-content"></div>
           </div>
-          <div class="bp-config">
-            <div class="bp-config-title"><span><span class="bp-config-number">01</span> Set your board</span><small>Choose what goes into your suggestion</small></div>
+          <details class="bp-config">
+            <summary class="bp-config-title"><span class="bp-config-text"><span><span class="bp-config-number">01</span> Set your board</span><small id="bp-board-summary">Open to choose your filters</small></span><span class="bp-config-indicator" aria-hidden="true"></span></summary>
             <div class="bp-pickers">
               <div class="bp-field">
                 <span class="bp-field-label">Sports</span>
@@ -4001,7 +4004,7 @@
               </div>
               <small id="bp-period-note" class="bp-period-note" hidden>Local time; week is Sunday–Saturday. Select Upcoming or Both for future games. Samples up to 8 games per sport, or 2 per sport with multiple sports.</small>
             </details>
-          </div>
+          </details>
         </div>
         <div class="bp-progress" aria-hidden="true"><i id="bp-progress-bar"></i></div>
       </section>
@@ -5974,6 +5977,13 @@
       return [selected(period), stat.disabled ? "Player stat paused" : selected(stat), selected(side), selected(legs)].filter(Boolean).join(" · ");
     }
 
+    function bestParlayBoardSummary(sport, book, games, markets, state, needsState, filters) {
+      const selected = select => select.selectedOptions[0]?.textContent;
+      const stateText = needsState ? (state.value ? selected(state) : "Choose state") : "";
+      return [sport, book.value ? selected(book) : "Choose sportsbook", selected(games), selected(markets),
+        stateText, filters].filter(Boolean).join(" · ");
+    }
+
     // The book and state lists are declared further down, so the pickers fill on first render.
     function fillBestParlayPickers() {
       fillBestParlaySportCheckboxes();
@@ -5995,7 +6005,11 @@
       fillBestParlayStatOptions();
       bpBookSelect.value = bestParlayBook();
       bpLegsSelect.value = settings.parlayStrategy === "smart" ? "smart" : String(parlayLegTarget());
-      document.getElementById("bp-filter-summary").textContent = bestParlayFilterSummary(bpPeriodSelect, bpStatSelect, bpSideSelect, bpLegsSelect);
+      const filters = bestParlayFilterSummary(bpPeriodSelect, bpStatSelect, bpSideSelect, bpLegsSelect);
+      document.getElementById("bp-filter-summary").textContent = filters;
+      document.getElementById("bp-board-summary").textContent = bestParlayBoardSummary(
+        document.getElementById("bp-sport-toggle").textContent, bpBookSelect, bpGamesSelect, bpMarketsSelect,
+        bpStateSelect, stateSportsbooks.has(bpBookSelect.value), filters);
     }
 
     function fillBestParlaySportCheckboxes() {
@@ -6631,12 +6645,12 @@
         bpViewport.replaceChildren(!sport
           ? bestParlaySports().includes("tennis")
             ? bestParlayMessage("No tennis tournaments available", "Check back when the odds provider lists an active tournament. Tennis suggestions use Upcoming or Both.")
-            : bestParlayMessage("Select at least one sport", "Suggestions are paused. Enable a sport above to resume.")
+            : bestParlayMessage("Select at least one sport", "Suggestions are paused. Open Set your board and enable a sport to resume.")
           : removed.length
           ? bestParlayAllRemovedSlide(removed, ["live-positive", "live-performance"].includes(data?.rankBy), data?.smart)
           : book
             ? bestParlayEmptySlide(data, book)
-            : bestParlayMessage("Choose your sportsbook", settings.parlayStrategy === "smart" ? "to look for a two-game smart pair. We skip the ticket if fewer than two games qualify." : "and we'll build a parlay from your selected games and markets at its odds, ready to add to your Live tracker."));
+            : bestParlayMessage("Choose your sportsbook", settings.parlayStrategy === "smart" ? "Open Set your board to choose a book. A smart pair needs two qualifying games." : "Open Set your board to choose a book and build a suggestion from your selected games and markets."));
         bpStats.replaceChildren();
         document.getElementById("bp-legs-content").replaceChildren();
         setBestParlayExpanded(false);
@@ -6759,7 +6773,7 @@
         ? `Smart pair legs need +100 or higher odds at ${title} and 75% or more at every pricing book. Empty spots are never filled with weaker picks.`
         : `Only picks with at least a 55% estimated hit chance at ${title}'s current odds qualify, including replacements. Shorter odds pay less. Empty spots are never filled with weaker picks.`);
       if (stateSportsbooks.has(book) && !bettingStateName(settings.parlayState)) {
-        note(`Choose your state so ${title} links open your state's ${title} site.`, true);
+        note(`Open Set your board and choose your state so ${title} links open your state's ${title} site.`, true);
       }
       const pregame = data.rankBy === "pregame-probability";
       if (window.wiselyPremium) note(`Add to tracker follows the whole parlay live in your tracker, set to ${title}, without opening ${title}. A leg's own link opens that pick at ${title} and adds it to your tracker too.`);

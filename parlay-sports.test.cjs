@@ -28,6 +28,8 @@ test("parlay workspace keeps each filter labeled and connected to its existing c
   }
   assert.equal(workspace.find("#bp-sport-toggle").attr("popovertarget"), "bp-sport-select");
   assert.equal(workspace.find("#bp-sport-select").length, 1);
+  assert.equal(workspace.find("details.bp-config:not([open]) > summary #bp-board-summary").length, 1);
+  assert.equal(workspace.find("details.bp-config #bp-book").length, 1);
   assert.equal(workspace.find("#bp-state").is("[hidden]"), true);
   assert.equal(workspace.find(".bp-refine summary #bp-filter-summary").length, 1);
   for (const id of ["bp-period-select", "bp-stat-select", "bp-side-select", "bp-legs"]) {
@@ -38,6 +40,24 @@ test("parlay workspace keeps each filter labeled and connected to its existing c
   assert.equal(workspace.find("#bp-details").length, 1);
   assert.match(html, /\.best-parlay\.is-unavailable \.bp-config\s*\{\s*display:\s*none/);
   assert.doesNotMatch(html, /\.best-parlay\.is-paused \.bp-(?:config|pickers)\s*\{\s*display:\s*none/);
+});
+
+test("collapsed board summary reflects book, sport, filters and a required state", () => {
+  const c = {};
+  runInNewContext(slice(html, "    function bestParlayFilterSummary(", "    // The book and state lists"), c);
+  const choice = (value, text) => ({ value, selectedOptions: [{ textContent: text }] });
+  const book = choice("", "Choose a book"), games = choice("both", "Both"), markets = choice("only", "Totals only");
+  const state = choice("", "Your state");
+  const filters = "This week (Sun–Sat) · Player stat paused · Over only · Standard · 3 legs";
+  assert.equal(c.bestParlayBoardSummary("NBA", book, games, markets, state, false, filters),
+    `NBA · Choose sportsbook · Both · Totals only · ${filters}`);
+  book.value = "betmgm";
+  book.selectedOptions[0].textContent = "BetMGM";
+  assert.equal(c.bestParlayBoardSummary("NBA", book, games, markets, state, true, filters),
+    `NBA · BetMGM · Both · Totals only · Choose state · ${filters}`);
+  state.value = "NY";
+  state.selectedOptions[0].textContent = "New York";
+  assert.match(c.bestParlayBoardSummary("NBA", book, games, markets, state, true, filters), /BetMGM · Both · Totals only · New York/);
 });
 
 test("collapsed filter summary reflects selections and explains when totals pause the stat", () => {
