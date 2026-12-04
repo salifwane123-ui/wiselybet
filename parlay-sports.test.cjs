@@ -17,6 +17,22 @@ const slice = (text, start, end) => {
 const supportedSports = ["basketball_nba", "icehockey_nhl", "basketball_wnba", ...Object.keys(soccerSupport.leagues)];
 const pickEstimateCode = slice(html, "    function parlayPickEstimate(", "    function createParlayEvidence(");
 
+test("parlay workspace keeps each filter labeled and connected to its existing control", () => {
+  const $ = require("cheerio").load(html);
+  const workspace = $("#best-parlay");
+  assert.equal(workspace.length, 1);
+  for (const id of ["bp-book", "bp-games-select", "bp-period-select", "bp-markets-select",
+    "bp-stat-select", "bp-side-select", "bp-legs", "bp-state"]) {
+    assert.equal(workspace.find(`#${id}`).length, 1, id);
+    assert.equal(workspace.find(`label[for="${id}"]`).length, 1, id);
+  }
+  assert.equal(workspace.find("#bp-sport-toggle").attr("popovertarget"), "bp-sport-select");
+  assert.equal(workspace.find("#bp-sport-select").length, 1);
+  assert.equal(workspace.find("#bp-state").is("[hidden]"), true);
+  assert.equal(workspace.find("#bp-viewport").length, 1);
+  assert.equal(workspace.find("#bp-details").length, 1);
+});
+
 test("parlay evidence, totals and copied picks distinguish game context from odds estimates", async () => {
   const node = (tag, cls, text = "") => ({ tag, text, children: [], dataset: {}, style: { setProperty() {} },
     setAttribute() {}, append(...values) { this.children.push(...values); } });

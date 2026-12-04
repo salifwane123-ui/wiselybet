@@ -2545,6 +2545,56 @@
     html[data-theme="light"] .bp-leg-list > li.is-new { animation-name: bp-new-light; }
     @keyframes bp-new-light { from { background-color: rgba(120,170,30,.18); } }
     html[data-theme="light"] .bp-progress i { background: rgba(77,122,11,.65); }
+    /* A labeled workspace above a compact, ticket-like suggestion. */
+    .best-parlay { border-color: rgba(201,239,91,.18); border-radius: 18px; background: linear-gradient(145deg, #1d271d, #111a16 65%, #151b17); box-shadow: 0 14px 36px rgba(0,0,0,.2); }
+    .bp-inner { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "ticker" "notice" "stats" "actions" "details"; }
+    .bp-head { gap: 14px; padding: 18px; }
+    .bp-brand { align-items: flex-start; gap: 12px; }
+    .bp-icon { width: 40px; height: 40px; border: 1px solid rgba(201,239,91,.22); border-radius: 12px; }
+    .bp-icon svg { width: 20px; height: 20px; }
+    .bp-eyebrow { margin: 0 0 4px; color: #b6d98b; font-size: .6rem; font-weight: 800; letter-spacing: .13em; }
+    .best-parlay h2 { flex-wrap: wrap; font-size: 1rem; letter-spacing: .01em; text-transform: none; white-space: normal; }
+    .bp-sub { display: block; margin-top: 5px; overflow: visible; font-size: .72rem; line-height: 1.4; text-overflow: clip; white-space: normal; }
+    .bp-head-tag { padding: 6px 8px; border: 1px solid rgba(201,239,91,.2); border-radius: 7px; color: #bbceab; font-size: .58rem; font-weight: 800; letter-spacing: .09em; }
+    .bp-pickers { display: grid; flex: 1 0 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+    .bp-field { display: grid; min-width: 0; gap: 5px; }
+    .bp-field:has(> select[hidden]) { display: none; }
+    .bp-field label, .bp-field-label { color: #c5d0bf; font-size: .65rem; font-weight: 750; letter-spacing: .03em; }
+    .bp-field .bp-select { width: 100%; max-width: none; height: 40px; padding: 0 9px; border-color: rgba(201,239,91,.24); background-color: #111a14; color: #f0f5e9; font-size: .75rem; }
+    .bp-field .bp-select:disabled { opacity: .55; cursor: not-allowed; }
+    .bp-field #bp-sport-toggle { justify-content: space-between; text-align: left; }
+    .bp-field #bp-sport-toggle::after { flex: 0 0 6px; }
+    .bp-select:focus-visible, .bp-nav:focus-visible, .bp-more:focus-visible, .bp-track:focus-visible { outline: 2px solid #c9ef5b; outline-offset: 2px; }
+    .bp-period-note { line-height: 1.4; }
+    .bp-ticker { gap: 10px; margin: 0 18px; padding: 14px; border: 1px dashed rgba(201,239,91,.26); border-radius: 12px; background: rgba(5,12,8,.28); }
+    .bp-ticket-caption { display: flex; grid-column: 1 / -1; flex-wrap: wrap; justify-content: space-between; gap: 5px 12px; color: #a7ba9b; font-size: .6rem; font-weight: 750; letter-spacing: .08em; }
+    .bp-ticket-caption span:last-child { color: var(--muted); font-weight: 600; letter-spacing: 0; }
+    .bp-message { min-height: 48px; }
+    .bp-nav { width: 34px; height: 34px; border-color: rgba(225,233,229,.13); }
+    .bp-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 12px 18px; border: 0; }
+    .bp-stats:empty { display: none; }
+    .bp-stat { align-content: start; gap: 5px; padding: 10px; border: 1px solid rgba(225,233,229,.08); border-radius: 10px; background: rgba(255,255,255,.035); }
+    .bp-stat dt, .bp-stat dd { white-space: normal; overflow-wrap: anywhere; }
+    .bp-actions { justify-content: flex-start; padding: 0 18px 16px; border: 0; }
+    .bp-more, .bp-track { height: 40px; }
+    .bp-details { padding: 14px 18px 18px; }
+    @container bp (min-width: 560px) {
+      .bp-pickers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .bp-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .bp-track { flex: 0 1 auto; }
+    }
+    @container bp (min-width: 800px) {
+      .bp-pickers { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+    html[data-theme="light"] .best-parlay { border-color: #cbd9b9; background: linear-gradient(145deg, #f8fbf3, #fff); }
+    html[data-theme="light"] .bp-eyebrow { color: #547a2c; }
+    html[data-theme="light"] .bp-head-tag { border-color: #cbd9b9; color: #506b3b; }
+    html[data-theme="light"] .bp-field label, html[data-theme="light"] .bp-field-label { color: #53644b; }
+    html[data-theme="light"] .bp-field .bp-select { border-color: #c4d2b6; background-color: #fff; color: #1b2418; }
+    html[data-theme="light"] .bp-ticker { border-color: #b6cba3; background: #f4f8ef; }
+    html[data-theme="light"] .bp-ticket-caption { color: #4a6535; }
+    html[data-theme="light"] .bp-stat { border-color: #e0e9d8; background: #f7faf4; }
+    html[data-theme="light"] .bp-select:focus-visible, html[data-theme="light"] .bp-nav:focus-visible, html[data-theme="light"] .bp-more:focus-visible, html[data-theme="light"] .bp-track:focus-visible { outline-color: #4d7a0b; }
     @media (max-width: 560px) {
       .best-parlay { grid-area: deals; margin: 10px 13px 0; }
     }
@@ -3809,39 +3859,69 @@
             <div class="bp-brand">
               <span class="bp-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h9A1.5 1.5 0 0 1 14 4.5V6a2 2 0 0 0 0 4v1.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5V10a2 2 0 0 0 0-4z"/><path d="M6.5 6h3M6.5 8h3M6.5 10h2"/></svg></span>
               <div class="bp-heading">
+                <p class="bp-eyebrow">YOUR PARLAY WORKSPACE</p>
                 <h2 id="bp-title">Best parlay <span id="bp-sport" class="bp-sport"></span><span id="bp-scope" class="bp-scope" hidden>Live</span></h2>
                 <p id="bp-sub" class="bp-sub">Top player props from your selected games, priced at your sportsbook</p>
               </div>
             </div>
+            <span class="bp-head-tag">RESEARCH, NOT A BET</span>
             <div class="bp-pickers">
-              <button id="bp-sport-toggle" type="button" class="bp-select" popovertarget="bp-sport-select" aria-controls="bp-sport-select" aria-expanded="false">All sports</button>
-              <fieldset id="bp-sport-select" class="bp-sport-select" popover><legend>Sports for suggestions</legend><div class="bp-sport-options"></div></fieldset>
-              <select id="bp-side-select" class="bp-select bp-side-select" aria-label="Player prop side"></select>
-              <select id="bp-games-select" class="bp-select bp-side-select" aria-label="Games for parlay suggestions">
-                <option value="live">Live only</option>
-                <option value="upcoming">Upcoming only</option>
-                <option value="both">Both</option>
-              </select>
-              <select id="bp-period-select" class="bp-select bp-side-select" aria-label="Date range for parlay suggestions" title="Local time. Week runs Sunday through Saturday. Suggestions sample up to 8 games per sport, or 2 per sport when multiple sports are selected.">
-                <option value="slate">Next slate</option>
-                <option value="today">Today only</option>
-                <option value="week">This week (Sun–Sat)</option>
-              </select>
-              <select id="bp-markets-select" class="bp-select bp-side-select" aria-label="Markets for parlay suggestions">
-                <option value="on">Props + totals</option>
-                <option value="off">Player props only</option>
-                <option value="only">Totals only</option>
-              </select>
-              <select id="bp-stat-select" class="bp-select bp-side-select" aria-label="Player stat for parlay suggestions" title="Selecting one stat shows only that player market, excluding totals. Totals only temporarily disables this filter.">
-                <option value="">All stats</option>
-              </select>
-              <select id="bp-book" class="bp-select bp-book-select" aria-label="Your sportsbook"><option value="">Your sportsbook…</option></select>
-              <select id="bp-state" class="bp-select bp-state-select" aria-label="Your state" hidden></select>
-              <select id="bp-legs" class="bp-select" aria-label="Number of legs"></select>
+              <div class="bp-field">
+                <span class="bp-field-label">Sports</span>
+                <button id="bp-sport-toggle" type="button" class="bp-select" popovertarget="bp-sport-select" aria-controls="bp-sport-select" aria-expanded="false">All sports</button>
+                <fieldset id="bp-sport-select" class="bp-sport-select" popover><legend>Sports for suggestions</legend><div class="bp-sport-options"></div></fieldset>
+              </div>
+              <div class="bp-field">
+                <label for="bp-book">Sportsbook</label>
+                <select id="bp-book" class="bp-select bp-book-select" aria-label="Your sportsbook"><option value="">Choose a book…</option></select>
+              </div>
+              <div class="bp-field">
+                <label for="bp-games-select">Game status</label>
+                <select id="bp-games-select" class="bp-select bp-side-select" aria-label="Game status for parlay suggestions">
+                  <option value="live">Live only</option>
+                  <option value="upcoming">Upcoming only</option>
+                  <option value="both">Both</option>
+                </select>
+              </div>
+              <div class="bp-field">
+                <label for="bp-period-select">Date range</label>
+                <select id="bp-period-select" class="bp-select bp-side-select" aria-label="Date range for parlay suggestions" title="Local time. Week runs Sunday through Saturday. Suggestions sample up to 8 games per sport, or 2 per sport when multiple sports are selected.">
+                  <option value="slate">Next slate</option>
+                  <option value="today">Today only</option>
+                  <option value="week">This week (Sun–Sat)</option>
+                </select>
+              </div>
+              <div class="bp-field">
+                <label for="bp-markets-select">Markets</label>
+                <select id="bp-markets-select" class="bp-select bp-side-select" aria-label="Markets for parlay suggestions">
+                  <option value="on">Props + totals</option>
+                  <option value="off">Player props only</option>
+                  <option value="only">Totals only</option>
+                </select>
+              </div>
+              <div class="bp-field">
+                <label for="bp-stat-select">Player stat</label>
+                <select id="bp-stat-select" class="bp-select bp-side-select" aria-label="Player stat for parlay suggestions" title="Selecting one stat shows only that player market, excluding totals. Totals only temporarily disables this filter.">
+                  <option value="">All stats</option>
+                </select>
+              </div>
+              <div class="bp-field">
+                <label for="bp-side-select">Prop side</label>
+                <select id="bp-side-select" class="bp-select bp-side-select" aria-label="Player prop side"></select>
+              </div>
+              <div class="bp-field">
+                <label for="bp-legs">Legs</label>
+                <select id="bp-legs" class="bp-select" aria-label="Number of legs"></select>
+              </div>
+              <div class="bp-field">
+                <label for="bp-state">State</label>
+                <select id="bp-state" class="bp-select bp-state-select" aria-label="Your state" hidden></select>
+              </div>
             </div>
             <small id="bp-period-note" class="bp-period-note" hidden>Local time; week is Sunday–Saturday. Select Upcoming or Both for future games. Samples up to 8 games per sport, or 2 per sport with multiple sports.</small>
           </div>
           <div class="bp-ticker">
+            <div class="bp-ticket-caption"><span>YOUR SUGGESTION</span><span>Prices can change</span></div>
             <div id="bp-viewport" class="bp-viewport" aria-live="off"></div>
             <div class="bp-controls">
               <button type="button" id="bp-prev" class="bp-nav" aria-label="Previous leg"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5"/></svg></button>
