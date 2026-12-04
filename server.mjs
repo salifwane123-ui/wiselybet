@@ -522,10 +522,8 @@ async function fetchLiveGame(sport, date, home, away) {
       id: String(team.team?.id || ""),
       abbreviation: team.team?.abbreviation || "",
       homeAway: team.homeAway,
-      ...(sport === "americanfootball_nfl" ? {
-        possession: typeof team.possession === "boolean" ? team.possession : null,
-        scoreConfirmed: team.score !== null && team.score !== undefined && String(team.score).trim() !== ""
-      } : {}),
+      ...(sport === "americanfootball_nfl" ? { possession: typeof team.possession === "boolean" ? team.possession : null } : {}),
+      scoreConfirmed: team.score !== null && team.score !== undefined && String(team.score).trim() !== "",
       score: team.score ?? "0",
       color: team.team?.color || "",
       logo: team.team?.logo || "",

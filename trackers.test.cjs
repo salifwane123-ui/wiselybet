@@ -132,6 +132,9 @@ test("moneyline suggestions create team-winner tracker picks that settle only at
   assert.equal(page.moneylineScore(tracker, {
     teams: [{ homeAway: "home", score: "10" }, { homeAway: "away", score: null }]
   }), null);
+  assert.equal(page.moneylineScore(tracker, {
+    teams: [{ homeAway: "home", score: "0", scoreConfirmed: false }, { homeAway: "away", score: "0" }]
+  }), null);
 });
 
 test("failed parlay legs keep stats and history but stop score animations and notifications", () => {

@@ -108,7 +108,7 @@ function moneylineScore(tracker, game) {
   const teams = Array.isArray(game?.teams) ? game.teams : [];
   const home = teams.find(team => team.homeAway === "home");
   const away = teams.find(team => team.homeAway === "away");
-  if (!home || !away) return null;
+  if (!home || !away || home.scoreConfirmed === false || away.scoreConfirmed === false) return null;
   const homeScore = typeof home.score === "number" || typeof home.score === "string" && home.score.trim()
     ? Number(home.score) : NaN;
   const awayScore = typeof away.score === "number" || typeof away.score === "string" && away.score.trim()

@@ -55,6 +55,9 @@ test("moneyline tracker waits for verified final scores and voids a tied result"
   assert.equal(trackerDisplayStatus(tracker, { ...final, teams: [
     { homeAway: "home", score: "14" }, { homeAway: "away", score: null }
   ] }).outcome, "unknown");
+  assert.equal(trackerDisplayStatus(tracker, { ...final, teams: [
+    { homeAway: "home", score: "0", scoreConfirmed: false }, { homeAway: "away", score: "0" }
+  ] }).outcome, "unknown");
 });
 
 test("tennis phone alerts wait for a verified final and suppress interrupted or missing results", async () => {
