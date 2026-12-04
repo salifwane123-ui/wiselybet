@@ -21,6 +21,8 @@ test("parlay workspace keeps each filter labeled and connected to its existing c
   const $ = require("cheerio").load(html);
   const workspace = $("#best-parlay");
   assert.equal(workspace.length, 1);
+  assert.equal(workspace.find("details.bp-panel:not([open]) > summary #bp-panel-status").length, 1);
+  assert.equal(workspace.find("details.bp-panel > .bp-inner").length, 1);
   for (const id of ["bp-book", "bp-games-select", "bp-period-select", "bp-markets-select",
     "bp-stat-select", "bp-side-select", "bp-legs", "bp-state"]) {
     assert.equal(workspace.find(`#${id}`).length, 1, id);
@@ -40,6 +42,18 @@ test("parlay workspace keeps each filter labeled and connected to its existing c
   assert.equal(workspace.find("#bp-details").length, 1);
   assert.match(html, /\.best-parlay\.is-unavailable \.bp-config\s*\{\s*display:\s*none/);
   assert.doesNotMatch(html, /\.best-parlay\.is-paused \.bp-(?:config|pickers)\s*\{\s*display:\s*none/);
+});
+
+test("compact studio summary identifies the first pick and preserves empty and historical states", () => {
+  const c = { bestParlayLegText: (leg, sport) => `${leg.player} ${sport} ${leg.pick}` };
+  runInNewContext(slice(html, "    function bestParlayCompactSummary(", "    function bestParlayFocusSpot("), c);
+  const empty = { querySelector: () => ({ textContent: "Choose your sportsbook" }) };
+  assert.equal(c.bestParlayCompactSummary(null, empty, false), "Choose your sportsbook");
+  assert.equal(c.bestParlayCompactSummary(null, { querySelector: () => null }, true), "Finding suggestions…");
+  const shown = { legs: [{ player: "Player", sport: "NBA", pick: "Over 25.5" }, { player: "Other" }], data: {} };
+  assert.equal(c.bestParlayCompactSummary(shown, empty, false), "2 legs · First: Player NBA Over 25.5");
+  shown.data.previous = true;
+  assert.match(c.bestParlayCompactSummary(shown, empty, false), /^Previous · 2 legs · First:/);
 });
 
 test("collapsed board summary reflects book, sport, filters and a required state", () => {

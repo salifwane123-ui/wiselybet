@@ -2554,7 +2554,7 @@
     .bp-brand { align-items: flex-start; }
     .bp-eyebrow { margin: 0 0 8px; color: #c8ec86; font-size: .61rem; font-weight: 850; letter-spacing: .16em; }
     .bp-eyebrow span { margin-right: 5px; font-size: .9rem; }
-    .best-parlay h2 { display: block; color: #f4faef; font-size: clamp(1.7rem, 3vw, 2.45rem); font-weight: 850; letter-spacing: -.055em; line-height: .96; text-transform: none; white-space: normal; }
+    .bp-head-title { display: block; color: #f4faef; font-size: clamp(1.7rem, 3vw, 2.45rem); font-weight: 850; letter-spacing: -.055em; line-height: .96; text-transform: none; white-space: normal; }
     .bp-title-accent { display: block; color: #c9ef5b; }
     .bp-head-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
     .bp-head-badges:has(.bp-sport:empty):not(:has(.bp-scope:not([hidden]))) { display: none; }
@@ -2617,7 +2617,7 @@
       .bp-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
       .bp-eyebrow { display: none; }
       .bp-head-tag { display: none; }
-      .best-parlay h2 { font-size: 1.35rem; line-height: 1.1; }
+      .bp-head-title { font-size: 1.35rem; line-height: 1.1; }
       .bp-title-accent { display: inline; }
       .bp-head-badges { margin: 0; }
       .bp-sub { flex-basis: 100%; max-width: none; margin: 0; }
@@ -2642,7 +2642,7 @@
     html[data-theme="light"] .best-parlay { border-color: #d0dccb; background: #fff; }
     html[data-theme="light"] .bp-head { background: #e1efda; }
     html[data-theme="light"] .bp-head::after { border-color: rgba(75,115,42,.25); box-shadow: 0 0 0 25px rgba(75,115,42,.04), 0 0 0 50px rgba(75,115,42,.03); }
-    html[data-theme="light"] .best-parlay h2 { color: #203623; }
+    html[data-theme="light"] .bp-head-title { color: #203623; }
     html[data-theme="light"] .bp-title-accent { color: #527b14; }
     html[data-theme="light"] .bp-eyebrow, html[data-theme="light"] .bp-head-tag { color: #4e6d34; }
     html[data-theme="light"] .bp-head-tag span { border-color: #a8c68b; color: #527b14; }
@@ -2658,6 +2658,22 @@
     html[data-theme="light"] .bp-refine { border-color: #d1dfce; background: #fff; }
     html[data-theme="light"] .bp-refine-indicator, html[data-theme="light"] .bp-config-indicator { background: #e7f1df; color: #527b14; }
     html[data-theme="light"] .bp-select:focus-visible, html[data-theme="light"] .bp-nav:focus-visible, html[data-theme="light"] .bp-more:focus-visible, html[data-theme="light"] .bp-track:focus-visible, html[data-theme="light"] .bp-refine > summary:focus-visible, html[data-theme="light"] .bp-config > summary:focus-visible { outline-color: #4d7a0b; }
+    .bp-panel-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 58px; padding: 10px 18px; background: #263d32; cursor: pointer; list-style: none; }
+    .bp-panel-summary::-webkit-details-marker { display: none; }
+    .bp-panel-summary:focus-visible { outline: 2px solid #c9ef5b; outline-offset: -3px; }
+    .bp-panel-heading { display: grid; min-width: 0; gap: 3px; }
+    .bp-panel-title { color: #f4faef; font-size: 1.05rem; font-weight: 850; letter-spacing: -.03em; line-height: 1.1; }
+    .bp-panel-title .bp-title-accent { display: inline; }
+    .bp-panel-status { color: #c0d0c3; font-size: .7rem; line-height: 1.35; overflow-wrap: anywhere; }
+    .bp-panel-action { display: flex; flex: 0 0 auto; align-items: center; gap: 7px; color: #d3e6ba; font-size: .68rem; font-weight: 750; }
+    .bp-panel-action::after { display: grid; width: 26px; height: 26px; place-items: center; border-radius: 50%; background: #32493b; color: #d1edaa; content: "+"; font-size: 1.1rem; }
+    .bp-panel[open] > .bp-panel-summary .bp-panel-action::after { content: "−"; }
+    .best-parlay:not(:has(.bp-panel[open])) .bp-progress { display: none; }
+    html[data-theme="light"] .bp-panel-summary { background: #e1efda; }
+    html[data-theme="light"] .bp-panel-title { color: #203623; }
+    html[data-theme="light"] .bp-panel-status, html[data-theme="light"] .bp-panel-action { color: #526a54; }
+    html[data-theme="light"] .bp-panel-action::after { background: #d0e4c4; color: #527b14; }
+    html[data-theme="light"] .bp-panel-summary:focus-visible { outline-color: #4d7a0b; }
     @media (max-width: 560px) {
       .best-parlay { grid-area: deals; margin: 10px 13px 0; }
     }
@@ -3917,12 +3933,14 @@
 
     <div class="app-content">
       <section id="best-parlay" class="best-parlay is-unset" aria-roledescription="carousel" aria-labelledby="bp-title" hidden>
+        <details class="bp-panel">
+          <summary class="bp-panel-summary"><span class="bp-panel-heading"><span id="bp-title" class="bp-panel-title" role="heading" aria-level="2">Parlay <span class="bp-title-accent">studio.</span></span><span id="bp-panel-status" class="bp-panel-status" aria-live="polite">Open to view suggestions</span></span><span class="bp-panel-action">Picks &amp; filters</span></summary>
         <div class="bp-inner">
           <div class="bp-head">
             <div class="bp-brand">
               <div class="bp-heading">
                 <p class="bp-eyebrow"><span aria-hidden="true">✦</span> THE PICK DESK</p>
-                <h2 id="bp-title">Parlay <span class="bp-title-accent">studio.</span></h2>
+                <span class="bp-head-title" aria-hidden="true">Parlay <span class="bp-title-accent">studio.</span></span>
                 <div class="bp-head-badges"><span id="bp-sport" class="bp-sport"></span><span id="bp-scope" class="bp-scope" hidden>Live</span></div>
                 <p id="bp-sub" class="bp-sub">Top player props from your selected games, priced at your sportsbook</p>
               </div>
@@ -4022,6 +4040,7 @@
             </details>
           </details>
         </div>
+        </details>
         <div class="bp-progress" aria-hidden="true"><i id="bp-progress-bar"></i></div>
       </section>
       <header class="topbar">
@@ -6544,7 +6563,18 @@
     function renderBestParlay() {
       const spot = bestParlayFocusSpot();
       drawBestParlay();
+      const compact = bestParlayCompactSummary(bestParlayState.shown, bpViewport, bestParlayState.loading);
+      document.getElementById("bp-panel-status").textContent = compact;
       restoreBestParlayFocus(spot);
+    }
+
+    function bestParlayCompactSummary(shown, viewport, loading) {
+      if (shown?.legs.length) {
+        const first = shown.legs[0];
+        const label = `${shown.legs.length} ${shown.legs.length === 1 ? "leg" : "legs"}`;
+        return `${shown.data?.previous ? "Previous · " : ""}${label} · First: ${bestParlayLegText(first, first.sport || shown.data?.sport)}`;
+      }
+      return viewport.querySelector(".bp-message strong")?.textContent || (loading ? "Finding suggestions…" : "Open to view suggestions");
     }
 
     function bestParlayFocusSpot() {
