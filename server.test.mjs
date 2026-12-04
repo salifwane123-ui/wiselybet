@@ -7,6 +7,7 @@ import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import parlayAlerts from "./parlay-alerts.js";
+import { createAiGuide } from "./ai-guide.mjs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -53,6 +54,8 @@ async function startServer(extraEnv = {}) {
     SMTP_PASS: "",
     MAIL_DRY_RUN: "1",
     SUPPORT_EMAIL: "",
+    AI_GUIDE_ENABLED: "",
+    AI_GUIDE_OPENAI_API_KEY: "",
     THE_ODDS_API_KEY: "",
     TRIAL_MINUTES: "5",
     NODE_ENV: "test",
@@ -90,6 +93,55 @@ async function startServer(extraEnv = {}) {
 let server;
 before(async () => { server = await startServer(); });
 after(async () => { await server?.stop(); });
+
+test("AI guide only sends fixed public prompts and rejects extra or unknown input", async () => {
+  const calls = [];
+  const guide = createAiGuide({ enabled: true, apiKey: "test-key", request: async (url, options) => {
+    calls.push({ url, options });
+    return { ok: true, json: async () => ({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: "General information." }] }] }) };
+  } });
+  await assert.rejects(guide({ topic: "odds", message: "private account information" }), { status: 400 });
+  await assert.rejects(guide({ topic: "not-a-topic" }), { status: 400 });
+  assert.equal(calls.length, 0);
+  assert.deepEqual(await guide({ topic: "odds" }), { answer: "General information." });
+  const body = JSON.parse(calls[0].options.body);
+  assert.equal(body.store, false);
+  assert.equal(calls[0].url, "https://api.openai.com/v1/responses");
+  assert.ok(!JSON.stringify(body).includes("private account information"));
+  assert.equal((await guide({ topic: "support" })).answer, "General information.");
+});
+
+test("AI guide fails explicitly when disabled, unavailable, incomplete or over its request budget", async () => {
+  await assert.rejects(createAiGuide({ enabled: false, apiKey: "key" })({ topic: "odds" }), { status: 503 });
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    const unavailable = createAiGuide({ enabled: true, apiKey: "key", request: async () => ({ ok: false, status: 401 }) });
+    await assert.rejects(unavailable({ topic: "odds" }), { status: 502 });
+    const incomplete = createAiGuide({ enabled: true, apiKey: "key", request: async () => ({
+      ok: true, json: async () => ({ status: "incomplete", output: [{ type: "message", content: [{ type: "output_text", text: "Partial" }] }] })
+    }) });
+    await assert.rejects(incomplete({ topic: "odds" }), { status: 502 });
+    const malformed = createAiGuide({ enabled: true, apiKey: "key", request: async () => ({ ok: true, json: async () => null }) });
+    await assert.rejects(malformed({ topic: "odds" }), { status: 502 });
+    const guide = createAiGuide({ enabled: true, apiKey: "key", now: () => 1, request: async () => ({
+      ok: true, json: async () => ({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: "Answer" }] }] })
+    }) });
+    for (let i = 0; i < 20; i++) await guide({ topic: "odds" });
+    await assert.rejects(guide({ topic: "odds" }), { status: 429 });
+  } finally { console.error = originalError; }
+});
+
+test("AI guide requires a signed-in same-origin request and is disabled by default", async () => {
+  assert.equal((await request("/api/ai-guide", { method: "POST", body: { topic: "odds" } })).status, 401);
+  const cookie = await signUp("guide-user");
+  assert.equal((await request("/api/ai-guide", { method: "POST", cookie, body: { topic: "odds" } })).status, 403);
+  const headers = { Origin: server.base };
+  assert.equal((await request("/api/ai-guide", { method: "POST", cookie, headers, body: { topic: "odds", message: "private" } })).status, 400);
+  const reply = await request("/api/ai-guide", { method: "POST", cookie, headers, body: { topic: "odds" } });
+  assert.equal(reply.status, 503);
+  assert.match((await reply.json()).error, /not enabled/i);
+});
 
 test("best parlay rejects an unsupported game selection before requesting odds", async () => {
   const reply = await request("/api/best-parlay?sport=basketball_nba&book=fanduel&games=finished");

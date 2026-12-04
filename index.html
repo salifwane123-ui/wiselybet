@@ -2738,6 +2738,8 @@
     .app-dialog-error, .app-dialog-success { margin: 0; padding: 8px 12px; border-radius: 10px; font-size: .78rem; line-height: 1.45; }
     .app-dialog-error { border: 1px solid rgba(255,107,107,.4); background: rgba(255,107,107,.08); color: #ffb3b3; }
     .app-dialog-success { border: 1px solid rgba(201,239,91,.4); background: rgba(201,239,91,.08); color: #dff3a6; }
+    #ai-guide-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
+    #ai-guide-field[hidden] { display: none; }
     .app-dialog-error[hidden], .app-dialog-success[hidden], .app-dialog-note[hidden] { display: none; }
     .app-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 2px; }
     .app-dialog-actions button { width: auto; min-height: 40px; padding: 8px 16px; border-radius: 10px; font-size: .82rem; }
@@ -4128,6 +4130,7 @@
                 </section>
                 <section>
                   <h3>Help &amp; legal</h3>
+                  <button type="button" id="ai-guide-open" class="settings-link">✦ AI guide</button>
                   <button type="button" id="feedback-open" class="settings-link">✉ Send feedback</button>
                   <p class="settings-links"><a href="/responsible-gaming">Responsible gaming</a><a href="/terms">Terms of Use</a><a href="/privacy">Privacy Policy</a></p>
                 </section>
@@ -4314,7 +4317,7 @@
       <footer class="site-footer">
         <p><strong>Informational only.</strong> WiselyBet shows market odds and live stats. It is not betting advice and does not guarantee outcomes. Must be of legal betting age in your area (18+ or 21+). Gambling involves risk — only wager what you can afford to lose.</p>
         <p>Need help? Call <a href="tel:18004262537">1-800-GAMBLER</a> or visit <a href="https://www.ncpgambling.org" target="_blank" rel="noopener noreferrer">ncpgambling.org</a>.</p>
-        <nav class="footer-links" aria-label="Legal and help"><a href="/terms">Terms of Use</a><a href="/privacy">Privacy Policy</a><a href="/responsible-gaming">Responsible gaming</a><button type="button" id="footer-feedback">Send feedback</button><span class="footer-copy">© 2026 WiselyBet</span></nav>
+        <nav class="footer-links" aria-label="Legal and help"><a href="/terms">Terms of Use</a><a href="/privacy">Privacy Policy</a><a href="/responsible-gaming">Responsible gaming</a><button type="button" id="footer-ai-guide">AI guide</button><button type="button" id="footer-feedback">Send feedback</button><span class="footer-copy">© 2026 WiselyBet</span></nav>
       </footer>
     </div>
   </div>
@@ -15125,6 +15128,30 @@
       </div>
     </form>
   </dialog>
+  <dialog id="ai-guide-dialog" class="app-dialog" aria-labelledby="ai-guide-title">
+    <form id="ai-guide-form" class="app-dialog-body">
+      <div class="app-dialog-head"><span class="app-dialog-icon" aria-hidden="true">✦</span><h2 id="ai-guide-title">AI guide</h2></div>
+      <p class="app-dialog-intro">Choose a general topic. Only the preset topic is sent to OpenAI; your account, messages and saved picks are not shared.</p>
+      <label class="app-field" id="ai-guide-field"><span>Topic</span>
+        <select id="ai-guide-topic">
+          <option value="studio">Using Parlay Studio</option>
+          <option value="totals">Totals and player props</option>
+          <option value="odds">Understanding odds</option>
+          <option value="tracker">Using the tracker</option>
+          <option value="support">Contacting support</option>
+          <option value="safety">Responsible play</option>
+        </select>
+      </label>
+      <p class="app-dialog-note" id="ai-guide-guest" hidden>Please <a href="/login">sign in</a> to use the AI guide.</p>
+      <p class="app-dialog-note">AI answers can be inaccurate. They are general information, not betting advice or sportsbook settlement.</p>
+      <p class="app-dialog-error" id="ai-guide-error" role="alert" hidden></p>
+      <p class="app-dialog-success" id="ai-guide-answer" role="status" hidden></p>
+      <div class="app-dialog-actions">
+        <button type="button" class="app-dialog-cancel" data-close>Close</button>
+        <button type="submit" class="app-dialog-primary" id="ai-guide-submit">Explain topic</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="feedback-dialog" class="app-dialog" aria-labelledby="feedback-title">
     <form id="feedback-form" class="app-dialog-body" novalidate>
       <div class="app-dialog-head">
@@ -15502,6 +15529,45 @@
         location.reload();
       });
       document.querySelector("#break-open").addEventListener("click", openBreak);
+
+      const guideDialog = document.querySelector("#ai-guide-dialog");
+      const guideTopic = document.querySelector("#ai-guide-topic");
+      const guideSubmit = document.querySelector("#ai-guide-submit");
+      const guideError = document.querySelector("#ai-guide-error");
+      const guideAnswer = document.querySelector("#ai-guide-answer");
+      let guideBusy = false;
+      function openGuide() {
+        document.querySelector("#ai-guide-field").hidden = !signedIn;
+        document.querySelector("#ai-guide-guest").hidden = signedIn;
+        guideSubmit.hidden = !signedIn;
+        guideError.hidden = true;
+        guideAnswer.hidden = true;
+        openDialog(guideDialog, signedIn ? guideTopic : guideDialog.querySelector("[data-close]"));
+      }
+      document.querySelector("#ai-guide-open").addEventListener("click", openGuide);
+      document.querySelector("#footer-ai-guide").addEventListener("click", openGuide);
+      guideTopic.addEventListener("change", () => {
+        guideError.hidden = true;
+        guideAnswer.hidden = true;
+      });
+      document.querySelector("#ai-guide-form").addEventListener("submit", async event => {
+        event.preventDefault();
+        if (!signedIn || guideBusy) return;
+        guideBusy = true; guideSubmit.disabled = true; guideTopic.disabled = true;
+        guideSubmit.textContent = "Loading…"; guideError.hidden = true; guideAnswer.hidden = true;
+        try {
+          const reply = await fetch("/api/ai-guide", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ topic: guideTopic.value }) });
+          const result = await reply.json();
+          if (!reply.ok) throw new Error(result.error || "AI guide is unavailable right now.");
+          if (typeof result.answer !== "string" || !result.answer.trim()) throw new Error("AI guide returned an invalid answer.");
+          guideAnswer.textContent = result.answer; guideAnswer.hidden = false;
+        } catch (error) {
+          guideError.textContent = error.message || "AI guide is unavailable. Check your connection and try again.";
+          guideError.hidden = false;
+        } finally {
+          guideBusy = false; guideSubmit.disabled = false; guideTopic.disabled = false; guideSubmit.textContent = "Explain topic";
+        }
+      });
 
       // Feedback goes to the team by email; guests are asked to sign in first.
       const feedbackDialog = document.querySelector("#feedback-dialog");

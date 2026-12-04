@@ -10,6 +10,7 @@ import { createSportsDataIO, sportsDataIOApiKey } from "./sportsdataio.mjs";
 import { createFeedReader } from "./expert-feed.mjs";
 import { loadCompetitionEvidence } from "./competition-history.mjs";
 import { createAdminService } from "./admin.mjs";
+import { createAiGuide } from "./ai-guide.mjs";
 import soccerSupport from "./soccer.js";
 import tennisSupport from "./tennis.js";
 import playerSearch from "./player-search.js";
@@ -17,6 +18,7 @@ import parlayAlerts from "./parlay-alerts.js";
 
 const directory = dirname(fileURLToPath(import.meta.url));
 const readExpertFeed = createFeedReader();
+const aiGuide = createAiGuide({ enabled: process.env.AI_GUIDE_ENABLED === "1", apiKey: process.env.AI_GUIDE_OPENAI_API_KEY });
 async function adminService() {
   if (!adminEnabled()) throw httpError(503, "Administrator tools are not enabled.");
   return createAdminService({ ...(await firebaseServices()), invalidateAccountCaches,
@@ -1471,6 +1473,15 @@ const feedbackTopics = { idea: "Idea or request", bug: "Something isn't working"
 const feedbackLimits = new Map();
 const feedbackTotal = { count: 0, reset: 0, max: 40 };
 const adminActionLimits = new Map();
+const aiGuideLimits = new Map();
+function limitAiGuide(uid) {
+  const now = Date.now();
+  for (const [key, entry] of aiGuideLimits) if (entry.reset <= now) aiGuideLimits.delete(key);
+  let entry = aiGuideLimits.get(uid);
+  if (!entry) aiGuideLimits.set(uid, entry = { count: 0, reset: now + 60_000 });
+  entry.count += 1;
+  return entry.count > 5;
+}
 function limitAdminActions(uid) {
   const now = Date.now();
   for (const [key, entry] of adminActionLimits) if (entry.reset <= now) adminActionLimits.delete(key);
@@ -1567,7 +1578,7 @@ const server = createServer(async (request, response) => {
   const requestPath = (request.url || "").split("?")[0];
   if (request.method !== "GET") {
     const adminPostRoutes = ["/api/admin/user", "/api/admin/account-status", "/api/admin/subscription", "/api/admin/notification", "/api/admin/retract", "/api/admin/parlay-proposal", "/api/admin/support-status", "/api/admin/support-open"];
-    const postRoutes = ["/api/auth/signup", "/api/auth/login", "/api/auth/logout", "/api/auth/firebase", "/api/send-parlay-email", "/api/subscription/subscribe", "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/feedback", "/api/client-error", "/api/account/delete", "/api/parlay-review", "/api/notifications/dismiss", "/api/notifications/claim", ...adminPostRoutes];
+    const postRoutes = ["/api/auth/signup", "/api/auth/login", "/api/auth/logout", "/api/auth/firebase", "/api/send-parlay-email", "/api/subscription/subscribe", "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/feedback", "/api/client-error", "/api/account/delete", "/api/parlay-review", "/api/notifications/dismiss", "/api/notifications/claim", "/api/ai-guide", ...adminPostRoutes];
     const allowed = (request.method === "POST" && postRoutes.includes(requestPath)) ||
       (request.method === "PUT" && requestPath === "/api/user-data");
     if (!allowed) {
@@ -1596,6 +1607,18 @@ const server = createServer(async (request, response) => {
       }
       const userKey = await getSessionUser(request);
       if (!userKey) return await sendJson(response, 401, { error: "Please sign in." });
+      if (requestPath === "/api/ai-guide") {
+        if (!origin || !/^application\/json(?:\s*;|$)/i.test(request.headers["content-type"] || "")) {
+          return await sendJson(response, 403, { error: "A same-origin JSON request is required." });
+        }
+        const body = await readJsonBody(request, 500);
+        if (!body || typeof body !== "object" || Array.isArray(body) ||
+            Object.keys(body).length !== 1 || typeof body.topic !== "string") {
+          return await sendJson(response, 400, { error: "Choose one of the available guide topics." });
+        }
+        if (limitAiGuide(userKey)) return await sendJson(response, 429, { error: "Too many guide requests. Please wait a minute." });
+        return await sendJson(response, 200, await cached(`ai-guide:${body.topic}`, 24 * 3_600_000, () => aiGuide(body)));
+      }
       if (adminPostRoutes.includes(requestPath)) {
         if (!origin || !/^application\/json(?:\s*;|$)/i.test(request.headers["content-type"] || "")) {
           return await sendJson(response, 403, { error: "A same-origin JSON request is required." });
