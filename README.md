@@ -51,7 +51,6 @@ Live site: https://wiselybet.onrender.com
 - **Responsible play**: optional time-check reminders, a 24-hour, 7-day or 30-day break that locks the app on every device, and links to help lines.
 - **Privacy controls**: download my data, delete my account, and public Terms, Privacy and Responsible gaming pages.
 - **Feedback and error reports**: an in-app feedback form that emails the team, and browser errors reported to the server log.
-- **AI guide** (optional): signed-in users can choose a predefined topic in Settings or the footer for general app and betting terminology guidance. Only the server's fixed public prompt for that topic is sent to OpenAI, never free-text messages, account details, saved parlays or personalized picks. Answers can be inaccurate and do not change the parlay strategy. Customer-specific support and administrator summaries are not included.
 - **Hardening**: security headers (CSP, plus HSTS in production), rate limits, a 404 page, `robots.txt`, `/healthz` and a graceful shutdown.
 
 ## Requirements
@@ -93,8 +92,6 @@ All settings come from environment variables.
 | `FIREBASE_KEY_FILE` | `./firebase-key.json` | Service-account file, used when `FIREBASE_KEY_JSON` is empty. |
 | `FIREBASE_WEB_JSON` | `./firebase-web.json` | Firebase web config (`apiKey`, `authDomain`, `projectId`, `appId`). |
 | `ADMIN_CONSOLE_ENABLED` | off | `1` enables the Firebase administrator console and saves new feedback as support requests. Do not enable until the prerequisites below are met. |
-| `AI_GUIDE_ENABLED` | off | `1` enables the optional predefined-topic AI guide for signed-in users when its separate API key is configured. |
-| `AI_GUIDE_OPENAI_API_KEY` | (none) | Server-only OpenAI API key for the optional guide. Never put this key in browser code, source control or chat. |
 | `ADMIN_UIDS` | (none) | Comma-separated Firebase UIDs permitted to use the administrator console; each must also have an enabled Firestore access flag. |
 | `DATA_DIR` | `./data` | Folder for local accounts and sessions (local mode only). |
 | `TRIAL_MINUTES` | `5` | Free-trial length for new accounts. |
@@ -108,10 +105,6 @@ All settings come from environment variables.
 | `SUPPORT_EMAIL` | (none) | Public support address shown on the legal pages. Without it, they point to the in-app feedback form. |
 
 Keep secrets such as `firebase-key.json` and `.env` out of git; both are listed in `.gitignore`.
-
-### Optional AI guide
-
-Create a funded OpenAI API project and configure provider-side spending limits. In the server's private environment, set `AI_GUIDE_OPENAI_API_KEY` and `AI_GUIDE_ENABLED=1`, then restart or deploy. This is separate from the GitHub Actions key used by the expert-feed collector. The guide uses `gpt-4.1-mini`, requests no response storage, and accepts only fixed topic IDs; it does not accept or send user-entered messages or account data. Signed-in requests require same-origin JSON. Successful answers are cached per topic for 24 hours per server process; requests are limited to five per account per minute and 20 provider calls per hour per process. These are not a hard spending cap across restarts or instances. Provider charges apply, and a missing key or provider error is shown to users rather than replaced with a generated-looking fallback. Test with non-sensitive topics before enabling it publicly.
 
 ### Administrator console
 
