@@ -478,6 +478,17 @@ test("account export includes only the user's support records and omits administ
   assert.equal("target" in result.accountActions[0], false);
 });
 
+test("customer views identify complimentary administrator access without changing saved plans", async () => {
+  const { db, service } = fixture({ isComplimentary: async uid => uid === "user1" });
+  db.data.set("users/user1", { trialStartedAt: 1, plan: "", planUntil: 0 });
+  const directory = await service.listUsers("admin", null);
+  assert.equal(directory.users[0].subscriptionStatus, "active");
+  const user = await service.lookup("admin", "user1");
+  assert.equal(user.subscription.complimentary, true);
+  assert.equal(user.subscription.plan, "administrator");
+  assert.equal(db.data.get("users/user1").planUntil, 0);
+});
+
 test("manual reports require consent, remain account-owned and can be corrected or removed", async () => {
   const { db, service } = fixture();
   db.data.set("users/user1", {});

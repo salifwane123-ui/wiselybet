@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { verifyAdminCookie } from "./admin-auth.mjs";
+import { hasAdminAccess, verifyAdminCookie } from "./admin-auth.mjs";
 import { archiveSelections } from "./parlay-archive.mjs";
 
 const dataDirectory = process.env.DATA_DIR || join(dirname(fileURLToPath(import.meta.url)), "data");
@@ -56,10 +56,11 @@ function firebase() {
 }
 export const firebaseServices = firebase;
 export const adminEnabled = () => firebaseEnabled && process.env.ADMIN_CONSOLE_ENABLED === "1";
+const allowedAdminUids = () => new Set((process.env.ADMIN_UIDS || "").split(",").map(value => value.trim()).filter(Boolean));
 
 export async function getAdminSession(request) {
   if (!adminEnabled()) return null;
-  const allowedUids = new Set((process.env.ADMIN_UIDS || "").split(",").map(value => value.trim()).filter(Boolean));
+  const allowedUids = allowedAdminUids();
   const cookie = parseCookies(request)[cookieName];
   if (!cookie || !allowedUids.size) return null;
   try {
@@ -510,7 +511,24 @@ export function subscriptionDetails(record, now = Date.now()) {
   };
 }
 
+export function complimentarySubscription(now = Date.now()) {
+  return { status: "active", plan: "administrator", planUntil: 0, trialEndsAt: 0, remainingMs: 0, serverNow: now, complimentary: true };
+}
+
+export async function hasComplimentaryAdminAccess(userKey) {
+  if (!adminEnabled()) return false;
+  const allowedUids = allowedAdminUids();
+  if (!allowedUids.has(userKey)) return false;
+  try {
+    return await hasAdminAccess(userKey, allowedUids, (await firebase()).db);
+  } catch (error) {
+    console.error("Could not verify complimentary administrator access:", error.message);
+    throw httpError(503, "Administrator access cannot be verified right now.");
+  }
+}
+
 export async function getSubscription(userKey) {
+  if (await hasComplimentaryAdminAccess(userKey)) return complimentarySubscription();
   let record = subscriptions.get(userKey);
   if (!record) {
     try {
@@ -534,7 +552,7 @@ export async function subscribe(userKey, planKey) {
   const plan = subscriptionPlans[planKey];
   if (!plan) throw httpError(400, "Choose a plan.");
   if (!subscriptionsDemo) throw httpError(501, "Payments are not connected yet.");
-  await getSubscription(userKey);
+  if ((await getSubscription(userKey)).complimentary) throw httpError(409, "Administrators already have complimentary access.");
   const record = subscriptions.get(userKey);
   const start = Math.max(Date.now(), record.planUntil || 0);
   record.plan = planKey;

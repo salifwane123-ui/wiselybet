@@ -4833,7 +4833,7 @@
         return;
       }
       if (sub.status === "active") {
-        badge.textContent = "⭐ Pro member";
+        badge.textContent = sub.complimentary ? "⭐ Administrator · free" : "⭐ Pro member";
         badge.classList.add("pro");
         badge.hidden = false;
         return;

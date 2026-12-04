@@ -31,6 +31,7 @@
     .perks { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin: 0 0 28px; padding: 0; list-style: none; }
     .perks li { padding: 12px 14px; background: #16201e; border: 1px solid rgba(255,255,255,.08); border-radius: 4px; font-size: .92rem; }
     .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .plans[hidden] { display: none; }
     .plan { position: relative; display: grid; gap: 10px; padding: 24px 22px; background: #16201e; border: 1px solid rgba(255,255,255,.12); border-top: 3px solid #d4a72c; border-radius: 4px; }
     .plan.best { border-color: #d4a72c; box-shadow: 0 0 0 1px #d4a72c; }
     .ribbon { position: absolute; top: -12px; right: 14px; padding: 3px 10px; background: #d4a72c; color: #1b1500; font-size: .72rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; border-radius: 3px; }
@@ -179,14 +180,20 @@
     function render(sub) {
       clearInterval(timer);
       statusBox.className = "status";
-      document.querySelector("#demo").hidden = false;
+      document.querySelector("#demo").hidden = Boolean(sub.complimentary);
+      document.querySelector(".plans").hidden = Boolean(sub.complimentary);
       if (sub.status === "active") {
         statusBox.classList.add("active");
-        const until = new Date(sub.planUntil).toLocaleDateString();
         statusBox.innerHTML = "";
         const strong = document.createElement("strong");
-        strong.textContent = `⭐ You're a Pro member (${sub.plan}).`;
-        statusBox.append(strong, document.createElement("br"), `Your access runs until ${until}.`);
+        if (sub.complimentary) {
+          strong.textContent = "⭐ Administrator access is complimentary.";
+          statusBox.append(strong);
+        } else {
+          const until = new Date(sub.planUntil).toLocaleDateString();
+          strong.textContent = `⭐ You're a Pro member (${sub.plan}).`;
+          statusBox.append(strong, document.createElement("br"), `Your access runs until ${until}.`);
+        }
         document.querySelector("#back").hidden = false;
       } else if (sub.status === "trial") {
         endsAt = Date.now() + sub.remainingMs;

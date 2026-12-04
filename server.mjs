@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { adminEnabled, deleteAccount, displayName, firebaseEnabled, firebaseServices, firebaseSignIn, firebaseWebConfig, getAdminSession, getSessionUser, getSubscription, getUserData, invalidateAccountCaches, logIn, logOut, parlayAlertDataKey, parlayAlertTicketsKey, pushDataKey, queueEmail, reportActive, signUp, subscribe, updateUserData } from "./auth.mjs";
+import { adminEnabled, deleteAccount, displayName, firebaseEnabled, firebaseServices, firebaseSignIn, firebaseWebConfig, getAdminSession, getSessionUser, getSubscription, getUserData, hasComplimentaryAdminAccess, invalidateAccountCaches, logIn, logOut, parlayAlertDataKey, parlayAlertTicketsKey, pushDataKey, queueEmail, reportActive, signUp, subscribe, updateUserData } from "./auth.mjs";
 import { randomBytes } from "node:crypto";
 import { addSubscription, removeSubscription, sendTest, startPushChecker, trackerDisplayStatus, vapidPublicKey, pushEnabled } from "./push.mjs";
 import { bestParlayMarkets, buildBestParlay, combineBestParlays, competitionFor, contextParlaySport, filterParlayPeriod, injuredPlayers, nbaRotationEvents, nflGameContext, parlayBooks, parlayRules, propsTtlMs, reviewParlayLeg, selectSlate, smartTicket } from "./best-parlay.mjs";
@@ -22,7 +22,7 @@ const directory = dirname(fileURLToPath(import.meta.url));
 const readExpertFeed = createFeedReader();
 async function adminService() {
   if (!adminEnabled()) throw httpError(503, "Administrator tools are not enabled.");
-  return createAdminService({ ...(await firebaseServices()), invalidateAccountCaches,
+  return createAdminService({ ...(await firebaseServices()), invalidateAccountCaches, isComplimentary: hasComplimentaryAdminAccess,
     fetchGame: (sport, date, home, away) => {
       if ((!liveGameSports.has(sport) && !tennisSupport.isTennis(sport)) || home.length > 100 || away.length > 100) {
         throw httpError(400, "Game is not supported.");

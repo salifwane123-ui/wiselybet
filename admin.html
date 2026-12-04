@@ -382,9 +382,9 @@
         $("account-created").textContent = date(user.createdAt); $("account-signin").textContent = date(user.lastSignInAt);
         $("account-activity").textContent = activityLabel(user.activity);
         $("account-last-active").textContent = date(user.activity.lastActiveAt);
-        $("account-subscription-status").textContent = subscriptionLabel(user.subscription.status);
+        $("account-subscription-status").textContent = user.subscription.complimentary ? "Complimentary administrator" : subscriptionLabel(user.subscription.status);
         $("account-plan").textContent = user.subscription.plan || "No paid plan";
-        $("account-plan-until").textContent = date(user.subscription.planUntil);
+        $("account-plan-until").textContent = user.subscription.complimentary ? "While administrator access is enabled" : date(user.subscription.planUntil);
         const override = user.subscription.trialEndsAtOverride;
         $("subscription-details").textContent = `Trial started: ${date(user.subscription.trialStartedAt)} · Trial ends: ${override === 1 ? "Expired" : date(user.subscription.trialEndsAt)}`;
         $("account-toggle").textContent = user.disabled ? "Re-enable sign-in" : "Disable sign-in";

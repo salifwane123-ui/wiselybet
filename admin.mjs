@@ -1,4 +1,4 @@
-import { subscriptionDetails } from "./auth.mjs";
+import { complimentarySubscription, subscriptionDetails } from "./auth.mjs";
 
 const parlayKey = "courtside.parlays.v1";
 const trackerKey = "courtside.trackers.v1";
@@ -30,7 +30,7 @@ function parseArray(value, label) {
   return result;
 }
 
-export function createAdminService({ auth, db, invalidateAccountCaches, fetchGame, summarizeTracker, now = Date.now }) {
+export function createAdminService({ auth, db, invalidateAccountCaches, fetchGame, summarizeTracker, isComplimentary = async () => false, now = Date.now }) {
   const userRef = uid => db.collection("users").doc(uid);
   const presenceRef = uid => db.collection("presence").doc(uid);
   const auditRef = () => db.collection("adminAudit").doc();
@@ -75,17 +75,17 @@ export function createAdminService({ auth, db, invalidateAccountCaches, fetchGam
     const records = new Map(snapshots.map(snapshot => [snapshot.ref.path, snapshot.exists ? snapshot.data() : {}]));
     await record(actor, "account.list", "", { count: result.users.length });
     return {
-      users: result.users.map(user => {
+      users: await Promise.all(result.users.map(async user => {
         const accountData = records.get(userRef(user.uid).path);
         const presence = records.get(presenceRef(user.uid).path);
         if (!accountData || !presence) throw new Error("Customer directory data could not be read.");
         return {
           uid: user.uid, email: user.email || "", disabled: user.disabled === true,
           createdAt: user.metadata?.creationTime || "", lastSignInAt: user.metadata?.lastSignInTime || "",
-          subscriptionStatus: subscriptionDetails(accountData, checkedAt).status,
+          subscriptionStatus: (await isComplimentary(user.uid)) ? "active" : subscriptionDetails(accountData, checkedAt).status,
           activity: activityDetails(presence, checkedAt)
         };
-      }),
+      })),
       nextPageToken: result.pageToken || null
     };
   }
@@ -99,13 +99,13 @@ export function createAdminService({ auth, db, invalidateAccountCaches, fetchGam
       throw error;
     }
     requireId(user.uid);
-    const [data, presence] = await Promise.all([userData(user.uid), presenceRef(user.uid).get()]);
+    const [data, presence, complimentary] = await Promise.all([userData(user.uid), presenceRef(user.uid).get(), isComplimentary(user.uid)]);
     const checkedAt = now();
     await record(actor, "account.read", user.uid);
     return {
       uid: user.uid, email: user.email || "", disabled: user.disabled === true,
       createdAt: user.metadata?.creationTime || "", lastSignInAt: user.metadata?.lastSignInTime || "",
-      subscription: { ...subscriptionDetails(data, checkedAt), trialStartedAt: data.trialStartedAt || 0,
+      subscription: { ...(complimentary ? complimentarySubscription(checkedAt) : subscriptionDetails(data, checkedAt)), trialStartedAt: data.trialStartedAt || 0,
         trialEndsAtOverride: data.trialEndsAtOverride || 0 },
       activity: activityDetails(presence.exists ? presence.data() : {}, checkedAt)
     };
