@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import "./workload-competition.test.mjs";
 import tennisSupport from "./tennis.js";
+import moneylineSupport from "./moneyline.js";
 import {
   bestParlayMarkets, buildBestParlay, combineBestParlays, injuredPlayers, liveClock, liveRead, normalizePlayerName, parlayBooks,
   propsTtlMs, selectSlate, filterParlayPeriod, smartTicket, nbaRotationEvents, nflGameContext, reviewParlayLeg, reviewRules, competitionEvidenceKey, competitionFor
@@ -62,6 +63,74 @@ function game(id, start, live = false) {
   return { id, home_team: `${id} Home`, away_team: `${id} Away`, commence_time: iso(start), live };
 }
 const nba = bestParlayMarkets.basketball_nba;
+
+test("moneyline probabilities use every valid outcome and reject incomplete or duplicate markets", () => {
+  const event = { home_team: "Home", away_team: "Away" };
+  const market = { outcomes: [{ name: "Home", price: 2 }, { name: "Away", price: 3 }, { name: "Draw", price: 4 }] };
+  const offered = moneylineSupport.outcomes(event, market, true);
+  assert.equal(offered.length, 3);
+  assert.ok(Math.abs(offered.reduce((sum, item) => sum + item.probability, 0) - 1) < 1e-10);
+  assert.ok(Math.abs(offered[0].probability - (0.5 / (0.5 + 1 / 3 + 0.25))) < 1e-10);
+  assert.deepEqual(moneylineSupport.outcomes(event, { outcomes: market.outcomes.slice(0, 2) }, true), []);
+  assert.deepEqual(moneylineSupport.outcomes(event, { outcomes: [market.outcomes[0], market.outcomes[0]] }, false), []);
+});
+
+test("moneyline suggestions use fresh complete sportsbook quotes in upcoming and live games", () => {
+  const event = game("money", now + hour);
+  const bookmaker = key => ({ key, last_update: iso(now), markets: [{ key: "h2h", last_update: iso(now),
+    outcomes: [{ name: event.home_team, price: 1.5, link: "https://book.example/home" }, { name: event.away_team, price: 3.2 }] }] });
+  const data = { bookmakers: [bookmaker("draftkings"), bookmaker("fanduel")] };
+  const run = (overrides = {}) => buildBestParlay({ events: [event], oddsByEvent: new Map([[event.id, { data, fetchedAt: now }]]),
+    book: "draftkings", markets: ["moneyline"], sport: "basketball_nba", rankBy: "pregame-probability", now, ...overrides });
+  const leg = run().legs[0];
+  assert.equal(leg.market, "moneyline");
+  assert.equal(leg.player, event.home_team);
+  assert.equal(leg.price, 1.5);
+  assert.equal(leg.link, "https://book.example/home");
+  assert.ok(Math.abs(leg.probability - 0.6809) < 0.0002);
+  assert.equal(run({ oddsByEvent: new Map([[event.id, { data: { bookmakers: [data.bookmakers[0]] }, fetchedAt: now }]]) }).legs.length, 0);
+  const stale = { ...data.bookmakers[1], markets: [{ ...data.bookmakers[1].markets[0], last_update: iso(now - 24 * hour) }] };
+  assert.equal(run({ oddsByEvent: new Map([[event.id, { data: { bookmakers: [data.bookmakers[0], stale] }, fetchedAt: now }]]) }).legs.length, 0);
+  const liveEvent = { ...event, live: true, commence_time: iso(now - hour) };
+  assert.equal(run({ events: [liveEvent] }).legs.length, 0);
+  const liveGames = new Map([[event.id, { state: "in", periodLabel: "Q2 4:00", updatedAt: iso(now) }]]);
+  const live = run({ events: [liveEvent], liveGames, rankBy: "live-performance" }).legs[0];
+  assert.equal(live.player, event.home_team);
+  assert.equal(live.read.clock, "Q2 4:00");
+  assert.equal(run({ events: [liveEvent], liveGames: new Map([[event.id, { state: "post" }]]), rankBy: "live-performance" }).legs.length, 0);
+  assert.equal(run({ smart: true }).legs.length, 0);
+});
+
+test("soccer moneyline selection can choose a three-way draw", () => {
+  const event = game("soccer", now + hour);
+  const bookmaker = key => ({ key, last_update: iso(now), markets: [{ key: "h2h", last_update: iso(now),
+    outcomes: [{ name: event.home_team, price: 4 }, { name: event.away_team, price: 5 }, { name: "Draw", price: 1.3 }] }] });
+  const data = { bookmakers: [bookmaker("draftkings"), bookmaker("fanduel")] };
+  const result = buildBestParlay({ events: [event], oddsByEvent: new Map([[event.id, { data, fetchedAt: now }]]),
+    book: "draftkings", markets: ["moneyline"], sport: "soccer_epl", rankBy: "pregame-probability", now });
+  assert.equal(result.legs[0].player, "Draw");
+  assert.equal(result.legs[0].market, "moneyline");
+  assert.equal(result.legs[0].price, 1.3);
+});
+
+test("moneylines settle only from verified finals, with soccer draws and football ties handled", () => {
+  const tracker = { name: "Home", home: "Home", away: "Away", sport: "basketball_nba" };
+  const game = { state: "post", resultConfirmed: true, period: 4, teams: [
+    { homeAway: "home", score: "102", scoreConfirmed: true },
+    { homeAway: "away", score: "98", scoreConfirmed: true }
+  ] };
+  assert.equal(moneylineSupport.result(tracker, game), "won");
+  assert.equal(moneylineSupport.result({ ...tracker, name: "Away" }, game), "lost");
+  assert.equal(moneylineSupport.result(tracker, { ...game, state: "in" }), null);
+  assert.equal(moneylineSupport.result(tracker, { ...game, resultConfirmed: false }), null);
+  assert.equal(moneylineSupport.result(tracker, { ...game, teams: [game.teams[0], { ...game.teams[1], scoreConfirmed: false }] }), null);
+  const tie = { ...game, period: 2, teams: game.teams.map(team => ({ ...team, score: "1" })) };
+  assert.equal(moneylineSupport.result({ ...tracker, sport: "soccer_epl", name: "Draw" }, tie), "won");
+  assert.equal(moneylineSupport.result({ ...tracker, sport: "soccer_epl" }, tie), "lost");
+  assert.equal(moneylineSupport.result({ ...tracker, sport: "soccer_epl" }, { ...tie, period: 3 }), null);
+  assert.equal(moneylineSupport.result({ ...tracker, sport: "americanfootball_nfl" }, tie), "void");
+  assert.equal(moneylineSupport.result(tracker, tie), null);
+});
 
 test("tennis quotes keep each player's win price and require both sides", () => {
   const event = { home_team: "Player A", away_team: "Player B", bookmakers: [{ key: "book", markets: [

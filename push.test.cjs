@@ -12,6 +12,26 @@ const parlayAlerts = require("./parlay-alerts.js");
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const response = (data, ok = true) => ({ ok, status: ok ? 200 : 503, json: async () => data });
 
+test("moneyline phone and admin results wait for a verified final", async () => {
+  const { trackerAlerts, trackerDisplayStatus } = await import("./push.mjs");
+  const tracker = { key: "ml", name: "Home", home: "Home", away: "Away", sport: "basketball_nba", stat: "ML", target: 1 };
+  const game = { state: "in", resultConfirmed: false, teams: [
+    { homeAway: "home", score: "10", scoreConfirmed: true },
+    { homeAway: "away", score: "8", scoreConfirmed: true }
+  ] };
+  const previous = trackerAlerts(tracker, null, game).next;
+  assert.equal(previous.outcome, "live");
+  assert.equal(trackerDisplayStatus(tracker, game).outcome, "unknown");
+  const unknown = { ...game, state: "post" };
+  assert.equal(trackerAlerts(tracker, previous, unknown).messages.length, 0);
+  assert.equal(trackerDisplayStatus(tracker, unknown).outcome, "unknown");
+  const final = { ...unknown, resultConfirmed: true };
+  const result = trackerAlerts(tracker, previous, final);
+  assert.equal(result.next.outcome, "won");
+  assert.equal(result.messages.length, 1);
+  assert.equal(trackerDisplayStatus(tracker, final).outcome, "won");
+});
+
 test("admin tracker results use verified game data and do not invent outcomes", async () => {
   const { trackerDisplayStatus } = await import("./push.mjs");
   const pick = { name: "Player A", sport: "basketball_nba", stat: "PTS", target: 20 };

@@ -98,7 +98,7 @@ test("best parlay rejects an unsupported game selection before requesting odds",
 });
 
 test("best parlay validates the market, period and time zone", async () => {
-  for (const query of ["totals=invalid", "period=invalid", "period=week&tz=Not%2FAZone", "stat=player_unavailable", "stat=player_points&totals=only"]) {
+  for (const query of ["totals=invalid", "moneyline=invalid", "moneyline=only&totals=only", "moneyline=on&stat=player_points", "period=invalid", "period=week&tz=Not%2FAZone", "stat=player_unavailable", "stat=player_points&totals=only"]) {
     const reply = await request(`/api/best-parlay?sport=basketball_nba&book=fanduel&${query}`);
     assert.equal(reply.status, 400, query);
     assert.match((await reply.json()).error, /valid|supported/i);

@@ -658,6 +658,15 @@ export function createSportsDataIO({ apiKey = "", fetchImpl = globalThis.fetch, 
       throw error;
     }
     const bookmakers = normalizeSportsDataIOMarkets(sport, [gameMarkets, propMarkets].flat(), requested, parameters.bookmakers || "");
+    for (const book of bookmakers) {
+      for (const market of book.markets) {
+        if (market.key !== "h2h") continue;
+        for (const outcome of market.outcomes) {
+          if (/^home$/i.test(outcome.name)) outcome.name = record.normalized.home_team;
+          else if (/^away$/i.test(outcome.name)) outcome.name = record.normalized.away_team;
+        }
+      }
+    }
     if (!bookmakers.length) {
       for (const [kind, needed, raw] of [["game", needsGame, gameMarkets], ["props", needsProps, propMarkets]]) {
         if (!needed) continue;
@@ -669,6 +678,8 @@ export function createSportsDataIO({ apiKey = "", fetchImpl = globalThis.fetch, 
     return {
       id: String(id),
       commence_time: record.normalized.commence_time,
+      home_team: record.normalized.home_team,
+      away_team: record.normalized.away_team,
       bookmakers
     };
   }

@@ -240,8 +240,9 @@ test("SportsDataIO uses the subscription header and the correct NFL, CFB and WNB
 });
 
 test("SportsDataIO event odds retain the common event shape and use the betting-event identifier", async () => {
+  const matchup = { ...event, HomeTeamName: "Boston Celtics", AwayTeamName: "New York Knicks" };
   const { calls, fetchImpl } = mockProvider(url => {
-    if (/BettingEventsByDate/.test(url.pathname)) return [event];
+    if (/BettingEventsByDate/.test(url.pathname)) return [matchup];
     if (url.pathname.endsWith("/BettingMarkets/303")) return [{
       BettingMarketType: "Game Line",
       BettingBetType: "Moneyline",
@@ -256,8 +257,10 @@ test("SportsDataIO event odds retain the common event shape and use the betting-
   const result = await client.request("sports/basketball_nba/events/202/odds/", { markets: "h2h" });
   assert.equal(result.id, "202");
   assert.equal(result.commence_time, "2026-03-08T19:00:00.000Z");
+  assert.equal(result.home_team, "Boston Celtics");
+  assert.equal(result.away_team, "New York Knicks");
   assert.equal(result.bookmakers[0].key, "draftkings");
-  assert.deepEqual(result.bookmakers[0].markets[0].outcomes.map(outcome => outcome.name), ["Home", "Away"]);
+  assert.deepEqual(result.bookmakers[0].markets[0].outcomes.map(outcome => outcome.name), ["Boston Celtics", "New York Knicks"]);
   assert.ok(calls.some(call => call.url.pathname === "/v3/nba/odds/JSON/BettingMarkets/303"));
 });
 

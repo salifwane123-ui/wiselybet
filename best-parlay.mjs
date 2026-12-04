@@ -4,6 +4,7 @@
 
 import soccerSupport from "./soccer.js";
 import tennisSupport from "./tennis.js";
+import moneylineSupport from "./moneyline.js";
 import { analyzeWorkloadCompetition } from "./workload-competition.mjs";
 import parlayAlerts from "./parlay-alerts.js";
 const minute = 60_000;
@@ -1260,6 +1261,49 @@ export function buildBestParlay({
     let offered = false;
     const gameSubject = [event.home_team, event.away_team].filter(Boolean).join(" vs ") || "Game total";
     for (const market of markets) {
+      if (market === "moneyline") {
+        const targetMarket = (target.markets || []).find(item => item?.key === "h2h");
+        if (!targetMarket) continue;
+        offered = true;
+        if (!eligibleQuote(targetMarket, target) || (event.live && (!inPlay || liveGame?.state !== "in"))) continue;
+        const threeWay = soccerSupport.isSoccer(sport);
+        const selected = moneylineSupport.outcomes(event, targetMarket, threeWay);
+        if (!selected.length) continue;
+        const references = [];
+        const seenBooks = new Set();
+        for (const bookmaker of bookmakers) {
+          if (!bookmaker?.key || seenBooks.has(bookmaker.key)) continue;
+          const reference = (bookmaker.markets || []).find(item => item?.key === "h2h" && eligibleQuote(item, bookmaker));
+          const outcomes = moneylineSupport.outcomes(event, reference, threeWay);
+          if (!outcomes.length) continue;
+          seenBooks.add(bookmaker.key);
+          references.push(outcomes);
+        }
+        if (references.length < parlayRules.minBooks) continue;
+        const candidates = [];
+        for (const selection of selected) {
+          const chances = references.map(items => items.find(item => item.key === selection.key)?.probability);
+          if (chances.some(value => !Number.isFinite(value))) continue;
+          const probability = chances.reduce((sum, value) => sum + value, 0) / chances.length;
+          const price = selection.outcome.price;
+          if (!parlayAlerts.suggestionPriceAllowed(price) || probability < parlayRules.minSuggestionProbability ||
+              (smart && (price < parlayRules.smartMinPrice || chances.some(value => value < parlayRules.smartMinProbability)))) continue;
+          const clock = liveGame?.periodLabel || liveGame?.clock || "";
+          if (inPlay && !clock) continue;
+          candidates.push({
+            player: selection.key === "draw" ? "Draw" : selection.key === moneylineSupport.nameKey(event.home_team) ? event.home_team : event.away_team,
+            market, line: 0.5, side: "over", price, probability: round4(probability), books: references.length,
+            edge: round4(price * probability - 1), score: probability,
+            eventId: event.id, home: event.home_team || "", away: event.away_team || "", start: event.commence_time || "",
+            live: Boolean(event.live), quotedAt: new Date(Date.parse(targetMarket.last_update || target.last_update)).toISOString(),
+            link: httpsLink(selection.outcome.link), marketLink: httpsLink(targetMarket.link), eventLink: httpsLink(target.link),
+            ...(inPlay ? { read: { clock, stat: "moneyline", notes: [] }, boxFetchedAt: liveGame.updatedAt } : {})
+          });
+        }
+        candidates.sort(byStrength);
+        if (candidates.length) best.set(`moneyline:${event.id}`, candidates[0]);
+        continue;
+      }
       const marketKeys = rankBy === "lowest-line" || liveOnly || pregame ? [market, ...alternateKeysFor(market)] : [market];
       const targetMarkets = (target.markets || []).filter(item => marketKeys.includes(item?.key));
       if (!targetMarkets.length) continue;
@@ -1412,7 +1456,7 @@ export function buildBestParlay({
     const picks = rankedGames.map(list => list[round]).filter(Boolean);
     if (!picks.length) break;
     for (const leg of picks.sort(byStrength)) {
-      const key = normalizePlayerName(leg.player);
+      const key = leg.market === "moneyline" ? `moneyline:${leg.eventId}` : normalizePlayerName(leg.player);
       if (used.has(key) || ranked.length >= wanted) continue;
       used.add(key);
       const { score, ...shown } = leg;
@@ -1451,7 +1495,7 @@ export function combineBestParlays(results, { maxLegs = parlayRules.maxLegs, alt
   const selected = [];
   const used = new Set();
   for (const candidate of candidates) {
-    const key = `${candidate.sport}|${normalizePlayerName(candidate.player)}`;
+    const key = candidate.market === "moneyline" ? `${candidate.sport}|moneyline:${candidate.eventId}` : `${candidate.sport}|${normalizePlayerName(candidate.player)}`;
     if (!candidate.player || used.has(key)) continue;
     used.add(key);
     selected.push(candidate);

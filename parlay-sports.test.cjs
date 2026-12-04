@@ -240,6 +240,28 @@ test("totals-only weekly requests price only eligible games and total markets", 
   assert.deepEqual(Array.from(result.markets), ["totals", "team_totals"]);
 });
 
+test("moneyline modes isolate requested markets while leaving the default unchanged", async () => {
+  const { selectSlate } = await import("./best-parlay.mjs");
+  const event = { id: "game", commence_time: new Date(Date.now() + 3600000).toISOString() };
+  const priced = [];
+  const c = {
+    contextParlaySport: () => false, parlayRules: { maxGames: 8, minLiveLegs: 2 },
+    bestParlayMarkets: { basketball_wnba: ["player_points", "totals"] },
+    gameTotalMarkets: new Set(["totals"]), selectSlate,
+    cached: async (key, ttl, fn) => fn(), fetchPlayerInjuries: async () => [], injuredPlayers: () => new Set(),
+    fetchOddsApi: async () => [event],
+    parlayEventOdds: async (sport, event, book, premium, now, rank, markets) => { priced.push(Array.from(markets)); return {}; },
+    buildBestParlay: () => ({ legs: [], alternates: [], bookGames: 0, injuredSkipped: 0 }), console
+  };
+  runInNewContext(slice(server, "async function buildParlayResponse(", "const easternDates"), c);
+  for (const [mode, expected] of [[undefined, ["player_points", "totals"]], ["on", ["player_points", "totals", "moneyline"]], ["only", ["moneyline"]]]) {
+    priced.length = 0;
+    const result = await c.buildParlayResponse("basketball_wnba", "fanduel", true, { gameFilter: "upcoming", moneyline: mode });
+    assert.deepEqual(priced, [expected]);
+    assert.deepEqual(Array.from(result.markets), expected);
+  }
+});
+
 test("selected stat limits pricing and legs without unlocking guest-only markets", async () => {
   const { selectSlate } = await import("./best-parlay.mjs");
   const event = { id: "game", commence_time: new Date(Date.now() + 3600000).toISOString() };
@@ -1030,6 +1052,6 @@ test("live-performance client takes any odds at the displayed 55% estimate, whil
   data.legs[0].removed = true;
   data.alternates[0].removed = true;
   assert.equal(c.bestParlayLegsFor(data).legs.length, 0);
-  assert.ok(server.includes('bestParlayForAllSports(book, premium, sideFilter, "live-performance", selectedSports, gameFilter, smart, totals, period, timeZone, stat)'));
-  assert.ok(server.includes('bestParlayFor(sport, book, premium, { sideFilter, rankBy: "live-performance", gameFilter, smart, totals, period, timeZone, stat })'));
+  assert.ok(server.includes('bestParlayForAllSports(book, premium, sideFilter, "live-performance", selectedSports, gameFilter, smart, totals, period, timeZone, stat, moneyline)'));
+  assert.ok(server.includes('bestParlayFor(sport, book, premium, { sideFilter, rankBy: "live-performance", gameFilter, smart, totals, period, timeZone, stat, moneyline })'));
 });

@@ -26,6 +26,7 @@
   <title>WiselyBet | Market Board</title>
   <script src="/soccer.js"></script>
   <script src="/tennis.js"></script>
+  <script src="/moneyline.js"></script>
   <script src="/football.js"></script>
   <script src="/player-search.js"></script>
   <script src="/parlay-alerts.js"></script>
@@ -3020,6 +3021,8 @@
     #tracker-panel .tracker-current { font-size: 1.8rem; }
     #tracker-panel .tracker-score { gap: 6px; margin-bottom: 8px; }
     .tracker-progress-label { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 5px; color: #aebbb9; font-size: .64rem; }
+    .tracker-card.is-moneyline .tracker-target, .tracker-card.is-moneyline .tracker-progress-label,
+    .tracker-card.is-moneyline .tracker-bar, .tracker-card.is-moneyline .tracker-mini { display: none; }
     #tracker-panel .tracker-mini { flex-wrap: wrap; gap: 6px 12px; margin: 10px 0; font-size: .64rem; }
     #tracker-panel .tracker-bar span::before { animation: none; opacity: .35; }
     #tracker-panel .tracker-bar span::after { animation-duration: 4s; }
@@ -4003,6 +4006,8 @@
                   <option value="on">Props + totals</option>
                   <option value="off">Player props only</option>
                   <option value="only">Totals only</option>
+                  <option value="all">Props + totals + moneylines</option>
+                  <option value="moneyline">Moneylines only</option>
                 </select>
               </div>
               <div class="bp-field">
@@ -5798,13 +5803,14 @@
       return ["live", "upcoming", "both"].includes(settings.parlayGames) ? settings.parlayGames : "live";
     }
     function bestParlayTotals() {
+      if (settings.parlayTotals === "all" || settings.parlayTotals === "moneyline") return settings.parlayTotals;
       return settings.parlayTotals === "only" ? "only" : settings.parlayTotals !== false;
     }
     function bestParlayPeriod() {
       return ["today", "week"].includes(settings.parlayPeriod) ? settings.parlayPeriod : "slate";
     }
     function bestParlayStat() {
-      return bestParlayTotals() === "only" ? "" : typeof settings.parlayStat === "string" ? settings.parlayStat : "";
+      return ["only", "all", "moneyline"].includes(bestParlayTotals()) ? "" : typeof settings.parlayStat === "string" ? settings.parlayStat : "";
     }
     function bestParlayBook() {
       return sportsbookTitles.has(settings.parlayBook) ? settings.parlayBook : "";
@@ -5937,6 +5943,7 @@
       return parlayAlerts.selectLegs(data, target, isBestParlayRemoved);
     }
     function bestParlayOutcomeText(leg, sport) {
+      if (leg.market === "moneyline") return "Moneyline";
       if (leg.market === "match_winner") return "To win match";
       const side = leg.side === "under" ? "Under" : "Over";
       const market = propMarketPhrase(leg.sport || sport, leg.market);
@@ -5968,6 +5975,7 @@
       return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0] || "";
     }
     function liveStatText(read) {
+      if (read.stat === "moneyline") return `${read.clock}, moneyline priced by sportsbooks`;
       const parts = [read.clock, `${read.current} ${read.stat}`.trim()];
       if (liveReadIsHoops(read)) parts.push(`${read.fouls} PF`, `${Math.round(read.minutes)} MIN`);
       return parts.join(", ");
@@ -5985,6 +5993,10 @@
     // His box-score line so far: the stat, then fouls and minutes in basketball, else what he still needs.
     function createLiveNow(read, leg) {
       const now = element("div", "bp-now");
+      if (leg.market === "moneyline") {
+        now.append(element("span", "", "Sportsbook market estimate"));
+        return now;
+      }
       const stat = element("span", "", `${read.current} ${read.stat}`.trim());
       stat.title = leg.side === "under"
         ? `${read.current} so far · must finish below ${leg.line}`
@@ -6036,7 +6048,7 @@
       bpGamesSelect.value = bestParlayGames();
       bpPeriodSelect.value = bestParlayPeriod();
       document.getElementById("bp-period-note").hidden = bestParlayPeriod() === "slate";
-      bpMarketsSelect.value = bestParlayTotals() === "only" ? "only" : bestParlayTotals() ? "on" : "off";
+      bpMarketsSelect.value = typeof bestParlayTotals() === "string" ? bestParlayTotals() : bestParlayTotals() ? "on" : "off";
       fillBestParlayStatOptions();
       bpBookSelect.value = bestParlayBook();
       bpLegsSelect.value = settings.parlayStrategy === "smart" ? "smart" : String(parlayLegTarget());
@@ -6110,10 +6122,10 @@
     function fillBestParlayStatOptions() {
       const choices = bestParlayStatOptions();
       const selected = typeof settings.parlayStat === "string" ? settings.parlayStat : "";
-      const totalsOnly = bestParlayTotals() === "only";
+      const totalsOnly = ["only", "all", "moneyline"].includes(bestParlayTotals());
       const signature = JSON.stringify([choices, selected, totalsOnly]);
       if (bpStatSelect.dataset.signature !== signature) {
-        const options = totalsOnly ? [new Option("Totals only — stat filter off", "")]
+        const options = totalsOnly ? [new Option(bestParlayTotals() === "only" ? "Totals only — stat filter off" : "Market selection — stat filter off", "")]
           : [new Option("All stats", ""), ...choices.map(choice => new Option(choice.label, choice.value))];
         if (!totalsOnly && selected && !choices.some(choice => choice.value === selected)) {
           options.push(new Option("Saved stat unavailable for selected sports", selected));
@@ -6220,7 +6232,7 @@
       if (!state.data) renderBestParlay();
       try {
         const scope = sport.includes(",") ? `sport=all&sports=${encodeURIComponent(sport)}` : `sport=${encodeURIComponent(sport)}`;
-        const data = await getJson(`/api/best-parlay?${scope}&side=${encodeURIComponent(side)}&book=${encodeURIComponent(book)}&games=${encodeURIComponent(games)}&strategy=${strategy}&totals=${totals === "only" ? "only" : totals ? "on" : "off"}&period=${period}&tz=${encodeURIComponent(timeZone)}&stat=${encodeURIComponent(stat)}`);
+        const data = await getJson(`/api/best-parlay?${scope}&side=${encodeURIComponent(side)}&book=${encodeURIComponent(book)}&games=${encodeURIComponent(games)}&strategy=${strategy}&totals=${totals === "only" ? "only" : totals ? "on" : "off"}&moneyline=${totals === "all" ? "on" : totals === "moneyline" ? "only" : "off"}&period=${period}&tz=${encodeURIComponent(timeZone)}&stat=${encodeURIComponent(stat)}`);
         if (request !== state.request) return;
         if (!Array.isArray(data?.legs)) throw new Error("We couldn't build a parlay right now. Please try again in a minute.");
         state.data = data;
@@ -7627,7 +7639,7 @@
         void loadBestParlay();
       });
       bpMarketsSelect.addEventListener("change", () => {
-        settings.parlayTotals = bpMarketsSelect.value === "only" ? "only" : bpMarketsSelect.value !== "off";
+        settings.parlayTotals = ["only", "all", "moneyline"].includes(bpMarketsSelect.value) ? bpMarketsSelect.value : bpMarketsSelect.value !== "off";
         saveSettings();
         void loadBestParlay();
       });
@@ -9569,6 +9581,7 @@
       TRUN: { label: "Team total runs", short: "TEAM R" }
     };
     Object.assign(trackerStats, { TWIN: { label: "Match winner", short: "WIN" }, TGAMES: { label: "Match total games", short: "GAMES" } });
+    trackerStats.ML = { label: "Moneyline", short: "ML" };
     Object.assign(trackerStats, { SH: { label: "Shots", short: "SH" }, SOT: { label: "Shots on target", short: "SOT" } });
     const trackerStatsBySport = {
       basketball_nba: ["PTS", "REB", "AST"],
@@ -9621,6 +9634,7 @@
       trackerStatsBySport[key] = ["G", "A", "SH", "SOT", "SAV"];
       marketToTrackerStatBySport[key] = { ...soccerSupport.marketStats, totals: "GGL", team_totals: "TGL" };
     }
+    for (const map of Object.values(marketToTrackerStatBySport)) map.moneyline = "ML";
     const baseballPitcherStats = new Set(["PK", "PHA", "PER", "POUT"]);
     // Score picks follow the game or team score itself instead of one player's box score: "game" tracks the
     // combined score, "team" one side's score.
@@ -9647,17 +9661,20 @@
     }
     // "25+" for an Over, "Under 24.5" for an Under.
     function pickGoal(tracker, target = tracker.target) {
+      if (tracker.stat === "ML") return "Moneyline";
       if (tracker.stat === "TWIN") return "To win";
       return isUnderPick(tracker) ? `Under ${pickLine(target)}` : `${target}+`;
     }
     // "26/25 PTS" for an Over, "21 PTS (Under 24.5)" for an Under.
     function pickScore(tracker, current, target = tracker.target) {
+      if (tracker.stat === "ML") return Number(current) >= 1 ? "Won" : "Not won";
       const short = trackerStats[tracker.stat]?.short || tracker.stat;
       return isUnderPick(tracker) ? `${current} ${short} (Under ${pickLine(target)})` : `${current}/${target} ${short}`;
     }
     // "won", "lost", "live" or "void". An Under is void when the game ends without him in the box score,
     // because sportsbooks refund props on players who don't play.
     function pickOutcome(tracker, snapshot) {
+      if (tracker.stat === "ML") return snapshot?.moneylineOutcome || "live";
       if (tennisSupport.isTennis(tracker.sport) && (snapshot?.tennisReview || snapshot?.state !== "post")) return "live";
       if (tracker.stat === "TD" && snapshot?.state === "post" && snapshot.found === false) return "void";
       if (isSoccer(tracker.sport) && snapshot?.state === "post" && snapshot.found === false) return "void";
@@ -9792,7 +9809,7 @@
       const intro = element("p", "parlay-delete-intro", `This parlay contains ${count}. Choose what happens to ${legs.length === 1 ? "it" : "them"}.`);
       const list = element("ul", "parlay-delete-legs");
       for (const tracker of legs.slice(0, 5)) {
-        list.append(element("li", "", `${sportEmoji(tracker)} ${tracker.name} · ${pickGoal(tracker, tracker.requestedTarget ?? tracker.target)} ${trackerStats[tracker.stat]?.short || tracker.stat}`));
+        list.append(element("li", "", `${sportEmoji(tracker)} ${tracker.name} · ${pickGoal(tracker, tracker.requestedTarget ?? tracker.target)}${tracker.stat === "ML" ? "" : ` ${trackerStats[tracker.stat]?.short || tracker.stat}`}`));
       }
       if (legs.length > 5) list.append(element("li", "parlay-delete-more", `+ ${legs.length - 5} more`));
       const option = (className, titleText, detail, onChoose) => {
@@ -10419,7 +10436,7 @@
     // moves or removes before it finishes are left alone.
     function startParlayReview(parlay, keys = null) {
       const wanted = keys ? new Set(keys) : null;
-      const legs = trackers.filter(item => item.parlay === parlay.id && !item.demo && (!wanted || wanted.has(item.key)) && trackerMarket(item))
+      const legs = trackers.filter(item => item.parlay === parlay.id && !item.demo && item.stat !== "ML" && (!wanted || wanted.has(item.key)) && trackerMarket(item))
         .slice(0, parlayReviewMaxLegs);
       if (!parlay.sportsbook || !legs.length) return false;
       parlay.review = { status: "running", startedAt: Date.now(), book: parlay.sportsbook, from: Object.fromEntries(legs.map(item => [item.key, item.target])) };
@@ -10431,7 +10448,7 @@
     }
     // Picks the review can still help: games not over yet, in a market the sportsbooks price.
     function parlayReviewablePicks(legs) {
-      return legs.filter(item => !item.demo && trackerMarket(item) && trackerSnapshots.get(item.key)?.state !== "post");
+      return legs.filter(item => !item.demo && item.stat !== "ML" && trackerMarket(item) && trackerSnapshots.get(item.key)?.state !== "post");
     }
     // The Expert review button: reviews the parlay's open picks at its sportsbook. Once the 60-second selection reset has
     // cleared the picker, it uses the sportsbook the parlay last had, then the Best parlay sportsbook.
@@ -10817,14 +10834,14 @@
           const verb = suggest?.kind === "higher" ? "Raise" : "Lower";
           let text;
           const sideWord = isUnderPick(tracker) ? "Under" : "Over";
-          if (removePending || settledMissing) text = `⚠ ${tracker.name} ${pickGoal(tracker)} ${short}: ${info.missing}`;
+          if (removePending || settledMissing) text = `⚠ ${tracker.name} ${pickGoal(tracker)}${tracker.stat === "ML" ? "" : ` ${short}`}: ${info.missing}`;
           else if (isPending) text = `↻ ${tracker.name} ${short}: ${verb} ${pickGoal(tracker)} → ${pickGoal(tracker, suggest.target)} (${sideWord} ${suggest.point}, ${formatAmericanOdds(suggest.price)})`;
           else if (matched) {
             const changedFrom = tracker.requestedTarget !== undefined && tracker.bookLine?.book === suggest.book
               ? ` (${tracker.bookLine.kind === "higher" ? "raised" : "lowered"} from ${pickGoal(tracker, tracker.requestedTarget)}, ${formatAmericanOdds(suggest.price)})`
               : "";
-            text = `✓ ${tracker.name} ${pickGoal(tracker)} ${short}${changedFrom}`;
-          } else text = `${tracker.name} ${pickGoal(tracker)} ${short}`;
+            text = `✓ ${tracker.name} ${pickGoal(tracker)}${tracker.stat === "ML" ? "" : ` ${short}`}${changedFrom}`;
+          } else text = `${tracker.name} ${pickGoal(tracker)}${tracker.stat === "ML" ? "" : ` ${short}`}`;
           item.append(element("span", "", text));
           const actions = element("span", "tracker-book-actions");
           const pendingId = isPending ? suggestionId(suggest) : removePending ? removalSuggestionId(parlay.sportsbook) : "";
@@ -11294,7 +11311,7 @@
       const actions = element("div", "parlay-win-actions");
       const share = element("button", "parlay-win-share", "📣 Share");
       share.type = "button";
-      const shareText = `🏆 My parlay "${parlay.name}" just hit — ${hitLegs.length}/${hitLegs.length} picks cashed on WiselyBet!\n${hitLegs.map(tracker => `✓ ${tracker.name} ${pickGoal(tracker)} ${trackerStats[tracker.stat]?.short || tracker.stat}`).join("\n")}`;
+      const shareText = `🏆 My parlay "${parlay.name}" just hit — ${hitLegs.length}/${hitLegs.length} picks cashed on WiselyBet!\n${hitLegs.map(tracker => `✓ ${tracker.name} ${pickGoal(tracker)}${tracker.stat === "ML" ? "" : ` ${trackerStats[tracker.stat]?.short || tracker.stat}`}`).join("\n")}`;
       share.addEventListener("click", async () => {
         try {
           if (navigator.share) await navigator.share({ title: "Parlay hit!", text: shareText });
@@ -11839,6 +11856,8 @@
       const short = trackerStats[tracker.stat].short;
       const note = (title, text, watch = "") => ({ title, text, watch });
       if (snapshot.error) return note("Feed interrupted", `${snapshot.error} Last reported values may be out of date.`, "Wait for a successful refresh before interpreting this pick.");
+      if (tracker.stat === "ML") return note("Moneyline", `${snapshot.moneylineScore || "Waiting for a confirmed score."} ${snapshot.periodLabel || ""}`.trim(),
+        "The tracker waits for a verified final. Check your sportsbook for settlement rules.");
       if (tennisSupport.isTennis(tracker.sport)) return note("Tennis match", snapshot.periodLabel || "Waiting for match status.",
         "The tracker waits for a verified final. Check sportsbook rules for interrupted matches.");
       if (!snapshot.state) return note("Awaiting a box score", `${tracker.name}'s ${short} feed has not arrived. A displayed zero is not confirmed production.`);
@@ -11960,6 +11979,12 @@
     }
 
     function pickMessage(tracker, snapshot, points) {
+      if (tracker.stat === "ML") {
+        const outcome = pickOutcome(tracker, snapshot);
+        return { tone: outcome === "won" ? "hype" : outcome === "lost" ? "bad" : "idle",
+          short: outcome === "live" ? "Awaiting final" : outcome,
+          text: snapshot.error || `${snapshot.moneylineScore || "Waiting for a confirmed score."} Check your sportsbook for settlement.` };
+      }
       if (tennisSupport.isTennis(tracker.sport)) {
         const outcome = pickOutcome(tracker, snapshot);
         return { tone: outcome === "won" ? "hype" : outcome === "lost" ? "bad" : "idle",
@@ -12852,7 +12877,7 @@
         const action = mode === "move" ? "Move" : "Copy";
         const button = element("button", "", `${action} to parlay`);
         button.type = "button";
-        button.setAttribute("aria-label", `${action} ${tracker.name} ${pickGoal(tracker)} ${trackerStats[tracker.stat].label} to a parlay`);
+        button.setAttribute("aria-label", `${action} ${tracker.name} ${pickGoal(tracker)}${tracker.stat === "ML" ? "" : ` ${trackerStats[tracker.stat].label}`} to a parlay`);
         button.addEventListener("click", () => void chooseTrackedPickPlacement(tracker, mode));
         controls.append(button);
       }
@@ -13198,6 +13223,10 @@
     }
 
     function assessTracker(tracker, snapshot) {
+      if (tracker.stat === "ML") {
+        const outcome = pickOutcome(tracker, snapshot);
+        return { level: outcome === "won" ? "hit" : outcome === "lost" ? "far" : "pending", text: pickMessage(tracker, snapshot).text };
+      }
       if (tennisSupport.isTennis(tracker.sport)) {
         const outcome = pickOutcome(tracker, snapshot);
         return { level: outcome === "won" ? "hit" : outcome === "lost" ? "far" : "pending",
@@ -13272,6 +13301,12 @@
 
     // End-of-game recap: what happened, why the pick missed, and what to do next time.
     function gameRecap(tracker, snapshot) {
+      if (tracker.stat === "ML") {
+        const outcome = pickOutcome(tracker, snapshot);
+        return { tone: outcome === "won" ? "hype" : outcome === "lost" ? "bad" : "idle",
+          title: "Moneyline result", happened: `${tracker.name}: ${outcome}. ${snapshot.moneylineScore || ""}`,
+          why: [], advice: ["Check your sportsbook's settlement rules."] };
+      }
       if (tennisSupport.isTennis(tracker.sport)) {
         const outcome = pickOutcome(tracker, snapshot);
         return { tone: outcome === "won" ? "hype" : outcome === "lost" ? "bad" : "idle",
@@ -13428,6 +13463,22 @@
       const tennis = tennisSupport.isTennis(tracker.sport);
       if (!game) {
         trackerSnapshots.set(tracker.key, { ...(previous || { current: 0, stats: {} }), error, ...(tennis ? { tennisReview: true } : {}) });
+        return;
+      }
+      if (tracker.stat === "ML") {
+        const outcome = moneylineSupport.result(tracker, game);
+        const teams = Array.isArray(game.teams) ? game.teams : [];
+        const home = teams.find(team => team.homeAway === "home"), away = teams.find(team => team.homeAway === "away");
+        const score = home?.scoreConfirmed && away?.scoreConfirmed ? `${tracker.away} ${away.score} · ${tracker.home} ${home.score}` : "";
+        const snapshot = { error: game.state === "post" && !outcome ? "Final result could not be verified; check your sportsbook." : "",
+          state: game.state, periodLabel: game.periodLabel || "", current: outcome === "won" ? 1 : 0, stats: {}, fouls: 0,
+          found: Boolean(score), moneylineScore: score, moneylineOutcome: outcome, recorded: previous?.recorded || false };
+        trackerSnapshots.set(tracker.key, snapshot);
+        if (!silent && previous && outcome && !snapshot.recorded) {
+          if (outcome === "won" || outcome === "lost") recordHistory(tracker, snapshot.current, outcome === "won" ? "win" : "loss");
+          if (trackerUpdatesEnabled(tracker)) pushNotification("score", `${tracker.name} moneyline ${outcome}. Check your sportsbook for settlement.`);
+          snapshot.recorded = true;
+        }
         return;
       }
       if (tennis && (!game.tennis || game.tennis.review || (game.state === "post" && !game.tennis.complete) || (tracker.stat === "TGAMES" && !game.tennis.scoresKnown))) {
@@ -13819,6 +13870,7 @@
         const bumped = snapshot.gainFresh === true;
         snapshot.gainFresh = false;
         const card = element("article", `tracker-card level-${assessment.level}${bumped ? " bumped" : ""}`);
+        card.classList.toggle("is-moneyline", tracker.stat === "ML");
         card.dataset.trackerKey = tracker.key;
         card.style.setProperty("--tracker-enter-delay", `${Math.min(index, 5) * 45}ms`);
         card.classList.toggle("is-settled", !snapshot.error && snapshot.state !== "" && pickOutcome(tracker, snapshot) !== "live");
@@ -13835,7 +13887,7 @@
         const identity = element("span", "tracker-identity");
         identity.append(createPickVisual({
           name: tracker.name, sport: tracker.sport, home: tracker.home, away: tracker.away, date: tracker.date,
-          kind: scoreTrackerStats[tracker.stat] || "player", demo: tracker.demo,
+          kind: tracker.stat === "ML" ? (tracker.name === "Draw" ? "game" : "team") : scoreTrackerStats[tracker.stat] || "player", demo: tracker.demo,
           onJersey: number => {
             title.setAttribute("aria-label", `${tracker.name}, jersey number ${number}, ${trackerStats[tracker.stat].short}`);
           },
@@ -13848,13 +13900,18 @@
         top.append(identity, title, remove);
 
         const score = element("div", "tracker-score");
-        score.append(element("span", "tracker-score-label", "Recorded"), element("span", "tracker-current", String(snapshot.current)));
+        score.append(element("span", "tracker-score-label", tracker.stat === "ML" ? "Score" : "Recorded"),
+          element("span", "tracker-current", tracker.stat === "ML" ? snapshot.moneylineScore || "Awaiting score" : String(snapshot.current)));
         // An Under shows its line (he must stay below it); an Over shows the total he must reach.
         const targetWrap = element("span", "tracker-target", `/ ${under ? line : tracker.target}`);
         targetWrap.setAttribute("aria-label", under
           ? `Under line for ${tracker.name}: ${line} ${trackerStats[tracker.stat].label.toLowerCase()}. The pick loses at ${tracker.target}.`
           : `Target ${trackerStats[tracker.stat].label} for ${tracker.name}: ${tracker.target}`);
         score.append(targetWrap, element("span", `tracker-side${under ? " is-under" : ""}`, tracker.stat === "TD" ? "Anytime TD" : under ? "▼ Under" : "▲ Over"));
+        if (tracker.stat === "ML") {
+          targetWrap.hidden = true;
+          score.querySelector(".tracker-side").textContent = "Moneyline";
+        }
         if (bumped) {
           score.append(element("span", "tracker-plus", `+${snapshot.gainValue} ${trackerStats[tracker.stat].short}`));
         }
@@ -13888,6 +13945,7 @@
         }
 
         const mini = element("ul", "tracker-mini");
+        if (tracker.stat === "ML") { bar.hidden = true; progressLabel.hidden = true; mini.hidden = true; }
         const miniLabels = isSoccer(tracker.sport) ? ["G", "A", "SH", "SOT", "YC", "RC"] : tracker.sport === "icehockey_nhl"
           ? (tracker.stat === "SAV" ? ["TOI", "SA", "GA", "SV", "SV%"] : ["TOI", "G", "A", "S", "PIM"])
           : isFootballSport(tracker.sport)

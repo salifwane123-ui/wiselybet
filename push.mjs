@@ -2,6 +2,7 @@ import webpush from "web-push";
 import { breakDataKey, breakUntil, getSubscription, getUserData, listPushUsers, parlayAlertDataKey, parlayAlertTicketsKey, pushDataKey, updateUserData } from "./auth.mjs";
 import soccerSupport from "./soccer.js";
 import tennisSupport from "./tennis.js";
+import moneylineSupport from "./moneyline.js";
 import footballSupport from "./football.js";
 import parlayAlerts from "./parlay-alerts.js";
 
@@ -175,6 +176,16 @@ function injuryText(name, injury) {
 // Picks saved before Unders existed have no side and are Overs.
 export function trackerAlerts(tracker, previous, game, allowed = () => true) {
   const messages = [];
+  if (tracker.stat === "ML") {
+    const outcome = moneylineSupport.result(tracker, game);
+    if (!outcome) return { next: previous || { current: 0, done: false, outcome: "live" }, messages };
+    const next = { current: outcome === "won" ? 1 : 0, done: true, outcome };
+    if (previous && !previous.done && allowed("score")) {
+      messages.push({ title: outcome === "won" ? "✅ Final — pick hit" : outcome === "lost" ? "❌ Final — pick missed" : "↩️ Final — check settlement",
+        body: `${tracker.name}: moneyline ${outcome}. Check your sportsbook for settlement.`, tag: `final-${tracker.key}` });
+    }
+    return { next, messages };
+  }
   if (tennisSupport.isTennis(tracker.sport)) {
     const pending = previous || { current: 0, done: false, outcome: "live" };
     if (!game.tennis?.complete || game.tennis.review) return { next: pending, messages };
@@ -291,6 +302,10 @@ export function trackerDisplayStatus(tracker, game) {
   const target = Number(tracker.target);
   if (!Number.isSafeInteger(target) || target < 1 || ![undefined, "over", "under"].includes(tracker.side)) {
     return { state, outcome: "unknown", current: null };
+  }
+  if (tracker.stat === "ML") {
+    const outcome = moneylineSupport.result(tracker, game);
+    return outcome ? { state, outcome, current: outcome === "won" ? 1 : 0 } : { state, outcome: "unknown", current: null };
   }
   if (tennisSupport.isTennis(tracker.sport)) {
     if (game.state !== "post" || !game.tennis?.complete || game.tennis.review ||

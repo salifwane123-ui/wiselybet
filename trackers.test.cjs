@@ -2142,6 +2142,30 @@ test("All legs folds open and shut, and a press midway turns it around from wher
   assert.match(html, /getElementById\("bp-legs-content"\)\.replaceChildren\(\);\s+setBestParlayExpanded\(false\);/);
 });
 
+test("moneyline tracker displays the score but only records a verified final", () => {
+  const snapshots = new Map(), history = [], alerts = [];
+  const c = { tennisSupport, moneylineSupport: require("./moneyline.js"), trackerSnapshots: snapshots,
+    trackerUpdatesEnabled: () => true, recordHistory: (...args) => history.push(args),
+    pushNotification: (...args) => alerts.push(args) };
+  runInNewContext(slice("    function updateTracker(", "    // Packs the tracking windows like masonry"), c);
+  const tracker = { key: "ml", sport: "basketball_nba", name: "Home", home: "Home", away: "Away", stat: "ML", target: 1 };
+  const game = { state: "in", resultConfirmed: false, periodLabel: "Q4", teams: [
+    { homeAway: "home", score: "102", scoreConfirmed: true },
+    { homeAway: "away", score: "98", scoreConfirmed: true }
+  ] };
+  c.updateTracker(tracker, game, "");
+  c.updateTracker(tracker, { ...game, state: "post" }, "");
+  assert.equal(snapshots.get("ml").moneylineOutcome, null);
+  assert.match(snapshots.get("ml").error, /could not be verified/);
+  assert.equal(history.length, 0);
+  c.updateTracker(tracker, { ...game, state: "post", resultConfirmed: true }, "");
+  assert.equal(snapshots.get("ml").moneylineOutcome, "won");
+  assert.equal(history.length, 1);
+  assert.equal(alerts.length, 1);
+  c.updateTracker(tracker, { ...game, state: "post", resultConfirmed: true }, "");
+  assert.equal(history.length, 1);
+});
+
 test("score picks read the live game or team score instead of a player box score", () => {
   const snapshots = new Map();
   const pushes = [];
