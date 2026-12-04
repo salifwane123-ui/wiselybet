@@ -29,8 +29,28 @@ test("parlay workspace keeps each filter labeled and connected to its existing c
   assert.equal(workspace.find("#bp-sport-toggle").attr("popovertarget"), "bp-sport-select");
   assert.equal(workspace.find("#bp-sport-select").length, 1);
   assert.equal(workspace.find("#bp-state").is("[hidden]"), true);
+  assert.equal(workspace.find(".bp-refine summary #bp-filter-summary").length, 1);
+  for (const id of ["bp-period-select", "bp-stat-select", "bp-side-select", "bp-legs"]) {
+    assert.equal(workspace.find(`.bp-refine #${id}`).length, 1, id);
+  }
+  assert.equal(workspace.find(".bp-refine #bp-state").length, 0);
   assert.equal(workspace.find("#bp-viewport").length, 1);
   assert.equal(workspace.find("#bp-details").length, 1);
+  assert.match(html, /\.best-parlay\.is-unavailable \.bp-config\s*\{\s*display:\s*none/);
+  assert.doesNotMatch(html, /\.best-parlay\.is-paused \.bp-(?:config|pickers)\s*\{\s*display:\s*none/);
+});
+
+test("collapsed filter summary reflects selections and explains when totals pause the stat", () => {
+  const c = {};
+  runInNewContext(slice(html, "    function bestParlayFilterSummary(", "    // The book and state lists"), c);
+  const choice = text => ({ selectedOptions: [{ textContent: text }] });
+  const period = choice("Today only"), stat = choice("Points"), side = choice("Over only"), legs = choice("Standard · 3 legs");
+  assert.equal(c.bestParlayFilterSummary(period, stat, side, legs), "Today only · Points · Over only · Standard · 3 legs");
+  stat.disabled = true;
+  assert.equal(c.bestParlayFilterSummary(period, stat, side, legs), "Today only · Player stat paused · Over only · Standard · 3 legs");
+  period.selectedOptions[0].textContent = "This week (Sun–Sat)";
+  stat.disabled = false;
+  assert.match(c.bestParlayFilterSummary(period, stat, side, legs), /^This week \(Sun–Sat\) · Points/);
 });
 
 test("parlay evidence, totals and copied picks distinguish game context from odds estimates", async () => {
