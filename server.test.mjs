@@ -244,6 +244,7 @@ test("administrator routes reject guests and ordinary accounts, including direct
   const anonymousAccess = await get("/api/admin/access");
   assert.deepEqual(await anonymousAccess.json(), { enabled: false });
   assert.equal((await get("/admin")).status, 401);
+  assert.equal((await get("/api/admin/support-inbox")).status, 401);
   const cookie = await signUp("not-an-admin");
   const access = await get("/api/admin/access", cookie);
   assert.deepEqual(await access.json(), { enabled: false });
@@ -251,6 +252,8 @@ test("administrator routes reject guests and ordinary accounts, including direct
   assert.equal((await get("/api/admin/users", cookie)).status, 403);
   assert.equal((await get("/api/admin/support?uid=other", cookie)).status, 403);
   assert.equal((await get("/api/admin/support", cookie)).status, 403);
+  assert.equal((await get("/api/admin/support-inbox", cookie)).status, 403);
+  assert.equal((await post("/api/admin/support-open", { id: "request" }, cookie, { Origin: server.base })).status, 403);
   assert.equal((await post("/api/admin/user", { query: "someone@example.test" }, cookie,
     { Origin: server.base })).status, 403);
   assert.equal((await post("/api/admin/account-status", { uid: "other", disabled: true }, cookie,

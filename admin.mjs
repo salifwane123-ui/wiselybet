@@ -272,18 +272,59 @@ export function createAdminService({ auth, db, invalidateAccountCaches, now = Da
     });
     return { ok: true };
   }
-  async function support(actor, uid = null) {
+  async function support(actor, uid = null, includeId = null) {
     let snapshot;
     if (uid !== null) {
       requireId(uid);
       await getUser(uid);
+      if (includeId !== null && !validId(includeId)) fail(400, "Invalid support request ID.");
       snapshot = await db.collection("supportRequests").where("uid", "==", uid).get();
     } else {
+      if (includeId !== null) fail(400, "Choose an account for the requested support message.");
       snapshot = await db.collection("supportRequests").orderBy("createdAt", "desc").limit(50).get();
     }
     await record(actor, "support.list", uid || "");
-    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+    const requests = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 50);
+    if (includeId && !requests.some(request => request.id === includeId)) {
+      const selected = snapshot.docs.find(doc => doc.id === includeId);
+      if (!selected) fail(404, "Support request not found for this account.");
+      requests.push({ id: selected.id, ...selected.data() });
+    }
+    return requests;
+  }
+  async function supportInbox(actor, filter = "all", page = 1, summaryOnly = false) {
+    if (!["all", "unread", "read", "open", "closed"].includes(filter) ||
+        !Number.isSafeInteger(page) || page < 1 || typeof summaryOnly !== "boolean") {
+      fail(400, "Invalid inbox filter or page.");
+    }
+    const snapshot = await db.collection("supportRequests").select("createdAt", "status", "adminOpenedAt").get();
+    const entries = snapshot.docs.map(doc => ({ id: doc.id, ref: doc.ref, ...doc.data() }))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0) || a.id.localeCompare(b.id));
+    const unread = entries.filter(item => !item.adminOpenedAt).length;
+    if (summaryOnly) return { unread };
+    const filtered = entries.filter(item => filter === "all" ||
+      (filter === "unread" ? !item.adminOpenedAt : filter === "read" ? Boolean(item.adminOpenedAt) : item.status === filter));
+    const pageSize = 10, pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+    const currentPage = Math.min(page, pages);
+    const selected = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+    const docs = selected.length ? await db.getAll(...selected.map(item => item.ref)) : [];
+    await record(actor, "support.inbox.read", "", { count: docs.length, filter, page: currentPage });
+    return { unread, total: filtered.length, page: currentPage, pages,
+      requests: docs.filter(doc => doc.exists).map(doc => ({ id: doc.id, ...doc.data() })) };
+  }
+  async function openSupport(actor, id) {
+    if (!validId(id)) fail(400, "Invalid support request ID.");
+    await db.runTransaction(async transaction => {
+      const ref = db.collection("supportRequests").doc(id);
+      const request = await transaction.get(ref);
+      if (!request.exists) fail(404, "Support request not found.");
+      if (!request.data().adminOpenedAt) {
+        transaction.update(ref, { adminOpenedAt: now() });
+        transaction.set(auditRef(), audit(actor, "support.opened", request.data().uid, { requestId: id }));
+      }
+    });
+    return { ok: true };
   }
   async function auditLog(actor) {
     const snapshot = await db.collection("adminAudit").orderBy("at", "desc").limit(50).get();
@@ -326,5 +367,5 @@ export function createAdminService({ auth, db, invalidateAccountCaches, now = Da
   }
   return { listUsers, lookup, setDisabled, setSubscription, parlays, sendNotice, proposeParlay, notices, dismissNotice,
     claimProposal, sentNotices, retractNotice,
-    support, auditLog, setSupportStatus, saveSupport, exportAccountData };
+    support, supportInbox, openSupport, auditLog, setSupportStatus, saveSupport, exportAccountData };
 }

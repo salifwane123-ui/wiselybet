@@ -1560,7 +1560,7 @@ const server = createServer(async (request, response) => {
 
   const requestPath = (request.url || "").split("?")[0];
   if (request.method !== "GET") {
-    const adminPostRoutes = ["/api/admin/user", "/api/admin/account-status", "/api/admin/subscription", "/api/admin/notification", "/api/admin/retract", "/api/admin/parlay-proposal", "/api/admin/support-status"];
+    const adminPostRoutes = ["/api/admin/user", "/api/admin/account-status", "/api/admin/subscription", "/api/admin/notification", "/api/admin/retract", "/api/admin/parlay-proposal", "/api/admin/support-status", "/api/admin/support-open"];
     const postRoutes = ["/api/auth/signup", "/api/auth/login", "/api/auth/logout", "/api/auth/firebase", "/api/send-parlay-email", "/api/subscription/subscribe", "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/feedback", "/api/client-error", "/api/account/delete", "/api/parlay-review", "/api/notifications/dismiss", "/api/notifications/claim", ...adminPostRoutes];
     const allowed = (request.method === "POST" && postRoutes.includes(requestPath)) ||
       (request.method === "PUT" && requestPath === "/api/user-data");
@@ -1606,6 +1606,7 @@ const server = createServer(async (request, response) => {
         if (requestPath === "/api/admin/retract") return await sendJson(response, 200, await service.retractNotice(admin, body?.uid, body?.id));
         if (requestPath === "/api/admin/parlay-proposal") return await sendJson(response, 200, await service.proposeParlay(admin, body?.uid, body));
         if (requestPath === "/api/admin/support-status") return await sendJson(response, 200, await service.setSupportStatus(admin, body?.id, body?.status));
+        if (requestPath === "/api/admin/support-open") return await sendJson(response, 200, await service.openSupport(admin, body?.id));
       }
       if (requestPath === "/api/notifications/dismiss" || requestPath === "/api/notifications/claim") {
         if (!origin || !/^application\/json(?:\s*;|$)/i.test(request.headers["content-type"] || "")) {
@@ -1701,7 +1702,12 @@ const server = createServer(async (request, response) => {
       if (url.pathname === "/api/admin/users") return await sendJson(response, 200, await service.listUsers(admin, url.searchParams.get("pageToken")));
       if (url.pathname === "/api/admin/parlays") return await sendJson(response, 200, { parlays: await service.parlays(admin, url.searchParams.get("uid")) });
       if (url.pathname === "/api/admin/notifications") return await sendJson(response, 200, { notifications: await service.sentNotices(admin, url.searchParams.get("uid")) });
-      if (url.pathname === "/api/admin/support") return await sendJson(response, 200, { requests: await service.support(admin, url.searchParams.get("uid")) });
+      if (url.pathname === "/api/admin/support") return await sendJson(response, 200, { requests: await service.support(admin, url.searchParams.get("uid"), url.searchParams.get("include")) });
+      if (url.pathname === "/api/admin/support-inbox") {
+        const page = url.searchParams.get("page");
+        return await sendJson(response, 200, await service.supportInbox(admin, url.searchParams.get("filter") || "all",
+          page === null ? 1 : Number(page), url.searchParams.get("summary") === "1"));
+      }
       if (url.pathname === "/api/admin/audit") return await sendJson(response, 200, { entries: await service.auditLog(admin) });
       return await sendJson(response, 404, { error: "Administrator endpoint not found." });
     }

@@ -28,6 +28,20 @@
     p { color: var(--muted); }
     .shell { width: min(1540px, calc(100% - 40px)); margin: auto; }
     .topbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 22px 0; border-bottom: 1px solid var(--line); }
+    .topbar-actions { display: flex; align-items: center; gap: 14px; }
+    .inbox-wrap { position: relative; }
+    .inbox-bell { position: relative; display: grid; width: 44px; height: 44px; place-items: center; padding: 0; }
+    .inbox-bell svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .inbox-badge { position: absolute; top: -7px; right: -7px; min-width: 21px; padding: 1px 5px; border-radius: 999px; background: #d83b36; color: #fff; font-size: .65rem; line-height: 19px; text-align: center; }
+    .inbox-panel { position: absolute; z-index: 20; top: calc(100% + 10px); right: 0; width: min(420px, calc(100vw - 54px)); max-height: min(660px, calc(100vh - 100px)); overflow: auto; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: 0 14px 40px rgba(0,0,0,.35); }
+    .inbox-panel .panel-heading { align-items: center; }
+    .inbox-panel .panel-heading h2 { font-size: 1rem; }
+    .inbox-panel .inbox-tools { display: flex; align-items: end; gap: 8px; }
+    .inbox-tools label { flex: 1; }
+    .inbox-list button { width: 100%; margin: 0; text-align: left; white-space: normal; }
+    .inbox-list button strong, .inbox-list button span { display: block; overflow-wrap: anywhere; }
+    .inbox-list button span { margin-top: 3px; color: var(--muted); font-size: .8rem; font-weight: 400; }
+    .inbox-pages { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .brand { color: var(--text); text-decoration: none; font-weight: 800; letter-spacing: .03em; }
     .brand span { color: var(--accent); }
     .hero { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 16px; padding: 28px 0 18px; }
@@ -110,9 +124,28 @@
 </head>
 <body>
   <header class="shell">
-    <div class="topbar"><a class="brand" href="/">WISELY<span>BET</span> / ADMIN</a><a href="/">Back to app</a></div>
+    <div class="topbar"><a class="brand" href="/">WISELY<span>BET</span> / ADMIN</a><div class="topbar-actions">
+      <a href="/">Back to app</a>
+      <div class="inbox-wrap">
+        <button id="inbox-button" class="secondary inbox-bell" type="button" aria-label="Support messages: checking unread count" aria-expanded="false" aria-controls="inbox-panel">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="inbox-badge" class="inbox-badge" hidden></span>
+        </button>
+        <section id="inbox-panel" class="inbox-panel" aria-label="Support messages" hidden>
+          <div class="panel-heading"><h2>Support messages</h2><button id="inbox-close" class="secondary" type="button">Close</button></div>
+          <div class="stack">
+            <p class="small">Unread means not yet opened here by an administrator, including older requests. Opening a message does not close its request.</p>
+            <div class="inbox-tools"><label>Filter messages<select id="inbox-filter"><option value="all">All messages</option><option value="unread">Unread</option><option value="read">Read</option><option value="open">Open requests</option><option value="closed">Closed requests</option></select></label><button id="inbox-refresh" class="secondary" type="button">Refresh</button></div>
+            <p id="inbox-state" class="small" role="status" aria-live="polite">Checking for messages…</p>
+            <ul id="inbox-list" class="item-list inbox-list"></ul>
+            <div class="inbox-pages"><button id="inbox-prev" class="secondary" type="button">Previous</button><span id="inbox-page" class="small"></span><button id="inbox-next" class="secondary" type="button">Next</button></div>
+          </div>
+        </section>
+      </div>
+    </div></div>
     <div class="hero"><div><div class="eyebrow">Customer operations</div><h1>Administration</h1><p>Find customers, understand their account, and provide support in one place.</p></div><div class="secure">Restricted access · Actions audited</div></div>
     <p id="status" role="status" aria-live="polite"></p>
+    <p id="auto-refresh-state" class="small" role="status" aria-live="polite">Automatic updates enabled while this page is visible.</p>
+    <p id="inbox-warning" class="small error" role="status" aria-live="polite" hidden></p>
   </header>
   <main class="shell">
     <fieldset id="workspace-controls"><legend class="visually-hidden">Administration workspace</legend>
@@ -192,7 +225,7 @@
                   </div></details>
                 </section>
                 <section class="panel" aria-labelledby="requests-heading">
-                  <div class="panel-heading"><div><div class="eyebrow">Customer care</div><h2 id="requests-heading">Support requests</h2><p class="small">Latest 50 requests saved since this feature was enabled.</p></div><button id="load-support" class="secondary" type="button">Refresh</button></div>
+                  <div class="panel-heading"><div><div class="eyebrow">Customer care</div><h2 id="requests-heading">Support requests</h2><p class="small">Latest 50 requests, plus any older request opened from the inbox.</p></div><button id="load-support" class="secondary" type="button">Refresh</button></div>
                   <p id="support-state" class="small" aria-live="polite"></p><ul id="support-list" class="item-list"></ul>
                 </section>
                 <section class="panel" aria-labelledby="messages-heading">
@@ -213,7 +246,7 @@
                 <ul id="all-support-list" class="item-list"></ul>
               </div>
             </section>
-            <section id="audit-overview" class="panel"><details><summary>Audit log</summary><div class="stack"><p class="small">Latest 50 administrator actions. Message contents are not included.</p><button id="load-audit" class="secondary" type="button">Refresh audit log</button><ul id="audit-list" class="item-list"></ul></div></details></section>
+            <section id="audit-overview" class="panel"><details id="audit-details"><summary>Audit log</summary><div class="stack"><p class="small">Latest 50 administrator actions. Message contents are not included.</p><button id="load-audit" class="secondary" type="button">Refresh audit log</button><ul id="audit-list" class="item-list"></ul></div></details></section>
           </div>
         </div>
       </div>
@@ -224,6 +257,8 @@
       const $ = id => document.getElementById(id);
       let account = null, parlays = [], users = [], nextPageToken = null, busy = false, focusAccount = false;
       let directoryLoaded = false, supportRequests = null, supportRefreshFailed = false;
+      let workspaceVersion = 0, activeSupportRequestId = "", autoRefreshing = false;
+      let inboxPage = 1, inboxSequence = 0, inboxUnread = null, inboxLoading = false;
       const status = (message, error = false) => { $("status").textContent = message; $("status").setAttribute("role", error ? "alert" : "status"); };
       const date = value => value && !Number.isNaN(new Date(value).getTime()) ? new Date(value).toLocaleString() : "Not available";
       const subscriptionLabel = value => ({ active: "Active plan", trial: "Trial", expired: "Expired", "not-started": "Not started" })[value] || "Not available";
@@ -245,10 +280,13 @@
       }
       async function run(task) {
         if (busy) return;
+        workspaceVersion++;
         busy = true; $("workspace-controls").disabled = true; $("workspace-controls").setAttribute("aria-busy", "true");
+        $("inbox-button").disabled = true;
         try { status("Working…"); await task(); } catch (error) { status(error.message || "The request failed.", true); }
         finally {
           busy = false; $("workspace-controls").disabled = false; $("workspace-controls").removeAttribute("aria-busy");
+          $("inbox-button").disabled = false;
           if (focusAccount && account) $("account-name").focus();
           focusAccount = false;
         }
@@ -345,15 +383,16 @@
         if (listed) { listed.disabled = user.disabled; listed.subscriptionStatus = user.subscription.status; listed.activity = user.activity; }
         renderUsers();
       }
-      async function lookup(query, focus = false) {
+      async function lookup(query, focus = false, requestId = "") {
         account = null; parlays = []; $("account-workspace").hidden = true; $("account-workspace").disabled = true;
+        activeSupportRequestId = requestId;
         $("empty-account").hidden = false;
         $("notice-form").reset(); $("proposal-form").reset(); $("subscription-form").reset();
         $("parlay-list").replaceChildren(); $("support-list").replaceChildren(); $("sent-notices").replaceChildren(); renderParlays(); renderUsers();
         account = await api("/api/admin/user", { query });
         showAccount(account);
         focusAccount = focus;
-        const results = await Promise.allSettled([loadParlays(), loadNotices(), loadSupport()]);
+        const results = await Promise.allSettled([loadParlays(), loadNotices(), loadSupport(requestId)]);
         const failures = results.filter(result => result.status === "rejected");
         if (failures.length) status("Account loaded, but some details could not be loaded. Use the affected section’s Refresh button.", true);
         else status("Customer account and details loaded.");
@@ -387,12 +426,10 @@
           parlays = result.parlays; renderParlays(); state.textContent = parlays.length ? `${parlays.length} saved parlay${parlays.length === 1 ? "" : "s"}.` : "No saved parlays.";
         } catch (error) { state.className = "small error"; state.textContent = `Could not load parlays: ${error.message}`; throw error; }
       }
-      async function loadNotices() {
-        const state = $("notices-state"), list = $("sent-notices"), user = current();
-        state.className = "small"; state.textContent = "Loading messages…"; list.replaceChildren();
-        try {
-          const result = await api(`/api/admin/notifications?uid=${encodeURIComponent(user.uid)}`);
-          for (const item of result.notifications) {
+      function renderNotices(notifications, user) {
+        const state = $("notices-state"), list = $("sent-notices");
+        list.replaceChildren();
+        for (const item of notifications) {
             const li = document.createElement("li"), title = document.createElement("strong"), body = document.createElement("p");
             title.textContent = `${item.kind === "parlay-proposal" ? "Parlay proposal" : "Message"} · ${date(item.createdAt)}`;
             body.textContent = item.text; li.append(title, body);
@@ -404,14 +441,23 @@
               await refreshAfterWrite(loadNotices, "Message retracted.");
             }));
             li.append(retract); list.append(li);
-          }
-          state.textContent = result.notifications.length ? `${result.notifications.length} active message${result.notifications.length === 1 ? "" : "s"} or proposal${result.notifications.length === 1 ? "" : "s"}.` : "No active messages or proposals.";
+        }
+        state.className = "small";
+        state.textContent = notifications.length ? `${notifications.length} active message${notifications.length === 1 ? "" : "s"} or proposal${notifications.length === 1 ? "" : "s"}.` : "No active messages or proposals.";
+      }
+      async function loadNotices() {
+        const state = $("notices-state"), list = $("sent-notices"), user = current();
+        state.className = "small"; state.textContent = "Loading messages…"; list.replaceChildren();
+        try {
+          const result = await api(`/api/admin/notifications?uid=${encodeURIComponent(user.uid)}`);
+          renderNotices(result.notifications, user);
         } catch (error) { state.className = "small error"; state.textContent = `Could not load messages: ${error.message}`; throw error; }
       }
       function renderRequests(list, requests, all) {
         list.replaceChildren();
         for (const item of requests) {
           const li = document.createElement("li"), heading = document.createElement("strong"), body = document.createElement("p");
+          li.dataset.requestId = item.id; li.tabIndex = -1;
           heading.textContent = `${item.topic} · ${item.status} · ${date(item.createdAt)}`; body.textContent = item.message; li.append(heading, body);
           if (all) {
             const owner = document.createElement("div"); owner.className = "customer-id"; owner.textContent = `Account: ${item.uid}`; li.append(owner);
@@ -433,13 +479,13 @@
           li.append(toggle); list.append(li);
         }
       }
-      async function loadSupport() {
+      async function loadSupport(includeId = activeSupportRequestId) {
         const state = $("support-state"), list = $("support-list");
         state.className = "small"; state.textContent = "Loading requests…"; list.replaceChildren();
         try {
-          const result = await api(`/api/admin/support?uid=${encodeURIComponent(current().uid)}`);
+          const result = await api(`/api/admin/support?uid=${encodeURIComponent(current().uid)}${includeId ? `&include=${encodeURIComponent(includeId)}` : ""}`);
           renderRequests(list, result.requests, false);
-          state.textContent = result.requests.length ? `${result.requests.length} recent request${result.requests.length === 1 ? "" : "s"}.` : "No saved support requests.";
+          state.textContent = result.requests.length ? `${result.requests.length} request${result.requests.length === 1 ? "" : "s"} shown.` : "No saved support requests.";
         } catch (error) { state.className = "small error"; state.textContent = `Could not load requests: ${error.message}`; throw error; }
       }
       function renderAllSupport() {
@@ -468,6 +514,193 @@
           throw error;
         }
       }
+      function showUnread(count) {
+        inboxUnread = count;
+        const badge = $("inbox-badge");
+        badge.hidden = count === 0;
+        badge.textContent = count > 99 ? "99+" : String(count);
+        $("inbox-button").setAttribute("aria-label", `Support messages: ${count} unread`);
+      }
+      async function refreshInbox(showList = false) {
+        const sequence = ++inboxSequence;
+        inboxLoading = true;
+        const filter = $("inbox-filter").value;
+        const params = new URLSearchParams(showList ? { filter, page: String(inboxPage) } : { summary: "1" });
+        try {
+          const result = await api(`/api/admin/support-inbox?${params}`);
+          if (sequence !== inboxSequence) return;
+          showUnread(result.unread);
+          $("inbox-warning").hidden = true;
+          if (!showList) return;
+          inboxPage = result.page;
+          const list = $("inbox-list");
+          list.replaceChildren();
+          for (const item of result.requests) {
+            const li = document.createElement("li"), button = document.createElement("button");
+            const heading = document.createElement("strong"), preview = document.createElement("span");
+            button.type = "button"; button.className = "secondary";
+            heading.textContent = `${item.adminOpenedAt ? "Read" : "Unread"} · ${item.topic} · ${item.status} · ${date(item.createdAt)}`;
+            const message = item.message.replace(/\s+/g, " ").trim();
+            preview.textContent = `${item.uid} · ${message.length > 160 ? `${message.slice(0, 160)}…` : message}`;
+            button.append(heading, preview);
+            button.addEventListener("click", () => void run(() => openInboxRequest(item)));
+            li.append(button); list.append(li);
+          }
+          $("inbox-state").className = "small";
+          $("inbox-state").textContent = `${result.total} message${result.total === 1 ? "" : "s"} · ${result.unread} unread${result.total ? "" : " · No messages match."}`;
+          $("inbox-page").textContent = `Page ${result.page} of ${result.pages}`;
+          $("inbox-prev").disabled = result.page <= 1;
+          $("inbox-next").disabled = result.page >= result.pages;
+        } catch (error) {
+          if (sequence !== inboxSequence) return;
+          console.error("Could not update support inbox:", error);
+          $("inbox-state").className = "small error";
+          $("inbox-state").textContent = `Could not update messages: ${error.message}`;
+          $("inbox-warning").textContent = `Support message updates failed: ${error.message}`;
+          $("inbox-warning").hidden = false;
+          $("inbox-button").setAttribute("aria-label", inboxUnread === null ? "Support messages: update failed" : `Support messages: ${inboxUnread} unread; update failed`);
+          if (inboxUnread === null) { $("inbox-badge").hidden = false; $("inbox-badge").textContent = "!"; }
+        } finally {
+          if (sequence === inboxSequence) inboxLoading = false;
+        }
+      }
+      function closeInbox() {
+        $("inbox-panel").hidden = true;
+        $("inbox-button").setAttribute("aria-expanded", "false");
+      }
+      async function openInboxRequest(item) {
+        let complete = true;
+        if (account?.uid === item.uid) {
+          activeSupportRequestId = item.id;
+          await loadSupport(item.id);
+        } else {
+          if (account && ($("notice-text").value.trim() || proposalHasDraft() || $("proposal-action").value !== "rename" ||
+              $("subscription-mode").value !== "trial" || $("subscription-plan").value !== "monthly" || $("subscription-until").value) &&
+              !confirm("Switching customers will discard the current message, proposal or subscription draft. Continue?")) {
+            status("Customer unchanged; draft preserved.");
+            return;
+          }
+          complete = await lookup(item.uid, false, item.id);
+        }
+        const selected = [...$("support-list").children].find(row => row.dataset.requestId === item.id);
+        if (!selected) throw new Error("The selected support request could not be loaded. Please try again.");
+        await api("/api/admin/support-open", { id: item.id });
+        closeInbox();
+        selected.scrollIntoView({ block: "center" });
+        selected.focus({ preventScroll: true });
+        if (complete) status("Support request opened.");
+        await refreshInbox();
+      }
+      $("inbox-button").addEventListener("click", () => {
+        const opening = $("inbox-panel").hidden;
+        $("inbox-panel").hidden = !opening;
+        $("inbox-button").setAttribute("aria-expanded", String(opening));
+        if (opening) void refreshInbox(true);
+      });
+      $("inbox-close").addEventListener("click", () => { closeInbox(); $("inbox-button").focus(); });
+      $("inbox-filter").addEventListener("change", () => { inboxPage = 1; void refreshInbox(true); });
+      $("inbox-refresh").addEventListener("click", () => void refreshInbox(true));
+      $("inbox-prev").addEventListener("click", () => { if (inboxPage > 1) { inboxPage--; void refreshInbox(true); } });
+      $("inbox-next").addEventListener("click", () => { inboxPage++; void refreshInbox(true); });
+      document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && !$("inbox-panel").hidden) { closeInbox(); $("inbox-button").focus(); }
+      });
+      document.addEventListener("click", event => {
+        if (!$("inbox-panel").hidden && !event.target.closest(".inbox-wrap")) closeInbox();
+      });
+
+      async function refreshedDirectory(count) {
+        const loaded = [], seen = new Set(), tokens = new Set();
+        let token = null;
+        do {
+          const result = await api(`/api/admin/users${token ? `?pageToken=${encodeURIComponent(token)}` : ""}`);
+          for (const user of result.users) if (!seen.has(user.uid)) { loaded.push(user); seen.add(user.uid); }
+          token = result.nextPageToken;
+          if (token && tokens.has(token)) throw new Error("Customer directory returned a repeated page token.");
+          if (token) tokens.add(token);
+        } while (token && loaded.length < count);
+        return { users: loaded, nextPageToken: token };
+      }
+      function proposalHasDraft() {
+        return Boolean($("parlay-select").value || $("proposal-name").value || $("proposal-pick").value);
+      }
+      function canReplace(id) {
+        const node = $(id), selection = window.getSelection?.();
+        return !node.contains(document.activeElement) && (!selection || selection.isCollapsed ||
+          (!node.contains(selection.anchorNode) && !node.contains(selection.focusNode)));
+      }
+      function renderAudit(entries) {
+        const list = $("audit-list"); list.replaceChildren();
+        for (const entry of entries) {
+          const li = document.createElement("li"); li.textContent = `${date(entry.at)} · ${entry.action} · actor ${entry.actor}${entry.target ? ` · account ${entry.target}` : ""}`; list.append(li);
+        }
+      }
+      async function refreshWorkspace() {
+        if (document.hidden || busy || autoRefreshing || !directoryLoaded) return;
+        autoRefreshing = true;
+        const version = workspaceVersion, selected = account?.uid, count = users.length;
+        const refreshParlays = Boolean(selected && !proposalHasDraft());
+        const refreshAudit = $("audit-details").open;
+        const tasks = [refreshedDirectory(count), api("/api/admin/support")];
+        if (selected) {
+          tasks.push(api("/api/admin/user", { query: selected }));
+          tasks.push(api(`/api/admin/support?uid=${encodeURIComponent(selected)}${activeSupportRequestId ? `&include=${encodeURIComponent(activeSupportRequestId)}` : ""}`));
+          tasks.push(api(`/api/admin/notifications?uid=${encodeURIComponent(selected)}`));
+          if (refreshParlays) tasks.push(api(`/api/admin/parlays?uid=${encodeURIComponent(selected)}`));
+        }
+        if (refreshAudit) tasks.push(api("/api/admin/audit"));
+        const results = await Promise.allSettled(tasks);
+        autoRefreshing = false;
+        if (document.hidden || busy || version !== workspaceVersion) return;
+        let index = 0;
+        const directory = results[index++];
+        if (directory.status === "fulfilled" && canReplace("user-list")) {
+          users = directory.value.users; nextPageToken = directory.value.nextPageToken; renderUsers();
+        }
+        const overview = results[index++];
+        if (overview.status === "fulfilled" && canReplace("all-support-list")) {
+          supportRequests = overview.value.requests; supportRefreshFailed = false; renderAllSupport();
+        }
+        if (selected) {
+          const updated = results[index++], requests = results[index++], notices = results[index++];
+          const savedParlays = refreshParlays ? results[index++] : null;
+          if (account?.uid === selected) {
+            if (updated.status === "fulfilled" && canReplace("user-list")) { account = updated.value; showAccount(account); }
+            if (requests.status === "fulfilled" && canReplace("support-list")) {
+              renderRequests($("support-list"), requests.value.requests, false);
+              $("support-state").className = "small";
+              $("support-state").textContent = requests.value.requests.length ? `${requests.value.requests.length} request${requests.value.requests.length === 1 ? "" : "s"} shown.` : "No saved support requests.";
+            }
+            if (notices.status === "fulfilled" && canReplace("sent-notices")) renderNotices(notices.value.notifications, account);
+            if (savedParlays?.status === "fulfilled" && !proposalHasDraft() && canReplace("proposal-form") && canReplace("parlay-list")) {
+              parlays = savedParlays.value.parlays; renderParlays();
+              $("parlays-state").className = "small";
+              $("parlays-state").textContent = parlays.length ? `${parlays.length} saved parlay${parlays.length === 1 ? "" : "s"}.` : "No saved parlays.";
+            }
+          }
+          if (refreshAudit) {
+            const audit = results[index++];
+            if (audit.status === "fulfilled" && $("audit-details").open && canReplace("audit-list")) renderAudit(audit.value.entries);
+          }
+        }
+        const failed = results.filter(result => result.status === "rejected");
+        $("auto-refresh-state").className = failed.length ? "small error" : "small";
+        $("auto-refresh-state").textContent = failed.length
+          ? `Some automatic updates failed: ${failed[0].reason.message}. Retry with the section’s Refresh button.`
+          : `Background check completed ${date(Date.now())}; in-use fields are preserved.`;
+        for (const failure of failed) console.error("Automatic admin update failed:", failure.reason);
+      }
+      function pollInbox() {
+        if (document.hidden || inboxLoading) return;
+        const panel = $("inbox-panel");
+        void refreshInbox(!panel.hidden && canReplace("inbox-panel"));
+      }
+      window.setInterval(pollInbox, 30_000);
+      window.setInterval(() => void refreshWorkspace(), 60_000);
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) { pollInbox(); void refreshWorkspace(); }
+      });
+      pollInbox();
       $("filter-users").addEventListener("input", renderUsers);
       for (const id of ["filter-access", "filter-plan", "filter-activity", "sort-users"]) $(id).addEventListener("change", renderUsers);
       function clearFilters() {
@@ -520,13 +753,10 @@
         await refreshAfterWrite(loadNotices, "Proposal sent. The parlay will change only if the user approves it.");
       }); });
       $("load-audit").addEventListener("click", () => void run(async () => {
-        const result = await api("/api/admin/audit"), list = $("audit-list"); list.replaceChildren();
-        for (const entry of result.entries) {
-          const li = document.createElement("li"); li.textContent = `${date(entry.at)} · ${entry.action} · actor ${entry.actor}${entry.target ? ` · account ${entry.target}` : ""}`; list.append(li);
-        }
+        const result = await api("/api/admin/audit"); renderAudit(result.entries);
         status(`Loaded ${result.entries.length} audit entries.`);
       }));
-      void run(() => loadUsers(true));
+      void run(() => loadUsers(true)).then(() => refreshWorkspace());
     })();
   </script>
 </body>

@@ -12,7 +12,7 @@ function fakeDatabase() {
     return {
       path, id: path.split("/").pop(),
       collection: name => collection(`${path}/${name}`),
-      get: async () => ({ exists: data.has(path), data: () => copy(data.get(path)), ref: doc(path) }),
+      get: async () => ({ id: path.split("/").pop(), exists: data.has(path), data: () => copy(data.get(path)), ref: doc(path) }),
       set: async value => { data.set(path, copy(value)); },
       delete: async () => { data.delete(path); }
     };
@@ -24,6 +24,7 @@ function fakeDatabase() {
       add: async value => { const ref = doc(`${path}/new${++sequence}`); await ref.set(value); return ref; },
       orderBy() { return this; },
       limit() { return this; },
+      select() { return this; },
       where(field, operator, value) { assert.equal(operator, "=="); filter = entry => entry[field] === value; return this; },
       async get() {
         const docs = [...data].filter(([key, value]) => key.startsWith(`${path}/`) && !key.slice(path.length + 1).includes("/") && filter(value))
@@ -45,8 +46,10 @@ function fakeDatabase() {
   return {
     data, collection, batch: writer,
     async getAll(...args) {
-      const options = args.pop();
-      assert.deepEqual(options.fieldMask, ["plan", "planUntil", "trialStartedAt", "trialEndsAtOverride", "lastActiveAt"]);
+      if (args.at(-1)?.fieldMask) {
+        const options = args.pop();
+        assert.deepEqual(options.fieldMask, ["plan", "planUntil", "trialStartedAt", "trialEndsAtOverride", "lastActiveAt"]);
+      }
       return Promise.all(args.map(ref => ref.get()));
     },
     async runTransaction(fn) { const transaction = writer(); const result = await fn(transaction); await transaction.commit(); return result; }
@@ -74,6 +77,32 @@ const original = { parlay: { id: "p1", name: "Ticket" }, picks: [{ key: "pick1",
 function saveParlay(db, data = original) {
   db.data.set("users/user1", { data: { "courtside.parlays.v1": JSON.stringify([data.parlay]), "courtside.trackers.v1": JSON.stringify(data.picks) } });
 }
+
+test("support inbox counts legacy unread requests and paginates independently of request status", async () => {
+  const { db, service } = fixture();
+  for (let i = 0; i < 55; i++) db.data.set(`supportRequests/r${String(i).padStart(2, "0")}`, {
+    uid: "user1", topic: "other", message: `Message ${i}`, status: i % 2 ? "closed" : "open", createdAt: i + 1
+  });
+  assert.deepEqual(await service.supportInbox("admin", "all", 1, true), { unread: 55 });
+  const first = await service.supportInbox("admin");
+  assert.equal(first.unread, 55);
+  assert.equal(first.total, 55);
+  assert.equal(first.pages, 6);
+  assert.equal(first.requests[0].id, "r54");
+  const last = await service.supportInbox("admin", "all", 9);
+  assert.equal(last.page, 6);
+  assert.equal(last.requests.at(-1).id, "r00");
+  await service.openSupport("admin", "r00");
+  await service.openSupport("admin", "r00");
+  assert.equal((await service.supportInbox("admin", "unread")).total, 54);
+  assert.equal((await service.supportInbox("admin", "read")).requests[0].id, "r00");
+  assert.equal((await service.supportInbox("admin", "open")).total, 28);
+  assert.equal([...db.data.values()].filter(item => item.action === "support.opened").length, 1);
+  assert.equal((await service.support("admin", "user1", "r00")).at(-1).id, "r00");
+  await assert.rejects(service.support("admin", "user1", "missing"), { status: 404 });
+  await assert.rejects(service.supportInbox("admin", "invalid"), { status: 400 });
+  await assert.rejects(service.openSupport("admin", "missing"), { status: 404 });
+});
 
 test("targeted messages belong only to their account and may be retracted", async () => {
   const { db, service } = fixture();
@@ -197,14 +226,16 @@ test("customer support history excludes other accounts and returns the newest re
 
 test("customer workspace loads more accounts and isolates selected account details", async () => {
   class Element {
-    constructor(id = "") { this.id = id; this.value = ""; this.children = []; this.events = {}; this.hidden = false; this.disabled = false; this.textContent = ""; }
+    constructor(id = "") { this.id = id; this.value = ""; this.children = []; this.events = {}; this.dataset = {}; this.hidden = false; this.disabled = false; this.textContent = ""; }
     setAttribute(name, value) { this[name] = value; }
     removeAttribute(name) { delete this[name]; }
     addEventListener(name, callback) { this.events[name] = callback; }
     append(...children) { this.children.push(...children); }
     replaceChildren(...children) { this.children = children; if (this.id === "parlay-select" || this.id === "proposal-pick") this.value = ""; }
     add(option) { this.children.push(option); }
-    focus() { assert.equal(elements["workspace-controls"].disabled, false); this.focused = true; }
+    contains(child) { return this === child || this.children.some(item => item.contains?.(child)); }
+    scrollIntoView() {}
+    focus() { if (this.id === "account-name") assert.equal(elements["workspace-controls"].disabled, false); this.focused = true; }
     reset() {
       for (const id of ({ "notice-form": ["notice-text"], "proposal-form": ["proposal-name"], "subscription-form": ["subscription-until"] })[this.id] || []) elements[id].value = "";
     }
@@ -213,8 +244,9 @@ test("customer workspace loads more accounts and isolates selected account detai
   const html = readFileSync(new URL("./admin.html", import.meta.url), "utf8");
   const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
   const elements = Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => [id, new Element(id)]));
+  elements["inbox-panel"].hidden = true;
   elements["proposal-action"].value = "rename";
-  for (const id of ["filter-access", "filter-plan", "filter-activity", "filter-support"]) elements[id].value = "all";
+  for (const id of ["filter-access", "filter-plan", "filter-activity", "filter-support", "inbox-filter"]) elements[id].value = "all";
   elements["sort-users"].value = "loaded";
   const calls = [];
   let failSecondMessages = true, failSupportRefresh = false;
@@ -226,6 +258,7 @@ test("customer workspace loads more accounts and isolates selected account detai
     "/api/admin/users": { users: [{ uid: "u1", email: "one@example.test", disabled: false, activity: { status: "recent", checkedAt: 1_000_000, lastActiveAt: new Date(900_000).toISOString() }, subscriptionStatus: "active" }], nextPageToken: "page2" },
     "/api/admin/users?pageToken=page2": { users: [{ uid: "u2", email: "two@example.test", disabled: true, activity: { status: "unknown", checkedAt: 1_000_000 }, subscriptionStatus: "expired" }], nextPageToken: null }
   };
+  const timers = new Map();
   const fetch = async (path, options = {}) => {
     const body = options.body && JSON.parse(options.body); calls.push([path, body]);
     if (path === "/api/admin/notifications?uid=u2" && failSecondMessages) {
@@ -237,6 +270,21 @@ test("customer workspace loads more accounts and isolates selected account detai
     }
     let data = responses[path];
     if (path === "/api/admin/support") data = { requests: allRequests };
+    if (path.startsWith("/api/admin/support-inbox?")) {
+      const params = new URLSearchParams(path.split("?")[1]);
+      const unread = allRequests.filter(item => !item.adminOpenedAt).length;
+      if (params.get("summary")) data = { unread };
+      else {
+        const filter = params.get("filter");
+        const requests = allRequests.filter(item => filter === "all" ||
+          (filter === "unread" ? !item.adminOpenedAt : filter === "read" ? Boolean(item.adminOpenedAt) : item.status === filter));
+        data = { unread, requests, total: requests.length, page: 1, pages: 1 };
+      }
+    }
+    if (path === "/api/admin/support-open") {
+      allRequests.find(item => item.id === body.id).adminOpenedAt = 1_000_000;
+      data = { ok: true };
+    }
     if (path === "/api/admin/support-status") {
       allRequests.find(item => item.id === body.id).status = body.status;
       data = { ok: true };
@@ -244,13 +292,17 @@ test("customer workspace loads more accounts and isolates selected account detai
     if (path === "/api/admin/user") data = { uid: body.query, email: `${body.query}@example.test`, disabled: false,
       subscription: { status: "trial" }, activity: { status: "not-recent", checkedAt: 1_000_000, lastActiveAt: new Date(700_000).toISOString() } };
     if (path.startsWith("/api/admin/parlays?")) data = { parlays: [{ parlay: { id: "p1", name: "Ticket" }, picks: [{ name: path.includes("u1") ? "First pick" : "Second pick" }] }] };
-    if (path.startsWith("/api/admin/support?")) data = { requests: allRequests.filter(item => path.endsWith(item.uid)) };
+    if (path.startsWith("/api/admin/support?")) {
+      const uid = new URLSearchParams(path.split("?")[1]).get("uid");
+      data = { requests: allRequests.filter(item => item.uid === uid) };
+    }
     if (path.startsWith("/api/admin/notifications?")) data = { notifications: [] };
     assert.ok(data, `Unexpected request ${path}`);
     return { ok: true, json: async () => data };
   };
   runInNewContext(script, {
-    document: { getElementById: id => elements[id], createElement: () => new Element() },
+    document: { hidden: false, getElementById: id => elements[id], createElement: () => new Element(), addEventListener() {} },
+    window: { setInterval(callback, interval) { timers.set(interval, callback); } }, URLSearchParams,
     Option: class { constructor(text, value) { this.text = text; this.value = value; } },
     fetch, confirm: () => true, console
   });
@@ -323,6 +375,26 @@ test("customer workspace loads more accounts and isolates selected account detai
   elements["load-all-support"].fire("click"); await settle();
   assert.match(elements["all-support-state"].textContent, /Refresh failed; data may be outdated/);
   assert.equal(elements.status.role, "alert");
+  failSupportRefresh = false;
+  elements["notice-text"].value = "Unsent customer response";
+  elements["parlay-select"].value = "0";
+  elements["proposal-name"].value = "Unsaved proposal";
+  elements["subscription-until"].value = "2027-01-01T10:00";
+  timers.get(60_000)(); await settle();
+  assert.equal(elements["notice-text"].value, "Unsent customer response");
+  assert.equal(elements["parlay-select"].value, "0");
+  assert.equal(elements["proposal-name"].value, "Unsaved proposal");
+  assert.equal(elements["subscription-until"].value, "2027-01-01T10:00");
+  assert.match(elements["auto-refresh-state"].textContent, /Background check completed/);
+  elements["inbox-button"].fire("click"); await settle();
+  assert.equal(elements["inbox-list"].children.length, 2);
+  elements["inbox-list"].children[1].children[0].fire("click"); await settle();
+  assert.equal(elements["account-name"].textContent, "u2@example.test");
+  assert.equal(elements["notice-text"].value, "Unsent customer response");
+  assert.equal(elements["proposal-name"].value, "Unsaved proposal");
+  assert.equal(elements["inbox-badge"].textContent, "1");
+  assert.equal(elements["support-list"].children[0].dataset.requestId, "r2");
+  assert.equal(elements["support-list"].children[0].focused, true);
 });
 
 test("deleting accounts reject new administrative writes and support requests", async () => {
