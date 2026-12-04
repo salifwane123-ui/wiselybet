@@ -98,6 +98,31 @@ const page = runInNewContext(`${code}
 // Objects made inside the vm have their own prototypes; compare plain copies.
 const plain = value => JSON.parse(JSON.stringify(value));
 
+test("shared reports use only manually entered results and require explicit confirmation", async () => {
+  const tracker = { key: "copy", eventId: "game1", name: "Player", sport: "basketball_nba", stat: "PTS",
+    target: 20, side: "over", date: "2026-12-01T00:00:00Z" };
+  const responses = ["miss", "19", "Possible limited minutes"];
+  const requests = [];
+  let approved = false;
+  const context = {
+    window: { prompt: () => responses.shift(), confirm: () => approved },
+    trackerSide: () => "over", pickIdentity: () => "game1-player-pts",
+    postJson: async (path, body) => requests.push({ path, body }), showBanner: noop
+  };
+  runInNewContext(slice("    async function sharePickReport(", "    const historyKey = "), context);
+  await context.sharePickReport(tracker);
+  assert.equal(requests.length, 0);
+  responses.push("miss", "19", "Possible limited minutes");
+  approved = true;
+  await context.sharePickReport(tracker);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].path, "/api/pick-reports");
+  assert.equal(requests[0].body.observedValue, 19);
+  assert.equal(requests[0].body.explanation, "Possible limited minutes");
+  assert.equal(requests[0].body.consent, true);
+  assert.equal(requests[0].body.pickKey, JSON.stringify(["game1-player-pts", 20]));
+});
+
 test("historical suggested parlays cannot enter the tracker as current picks", () => {
   assert.throws(() => page.trackBestParlayPicks([], { previous: true }, true), /Previous suggestions are read-only/);
 });

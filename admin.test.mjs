@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { createAdminService } from "./admin.mjs";
+import { createPickReports } from "./pick-reports.mjs";
 
 function fakeDatabase() {
   const data = new Map();
@@ -474,4 +475,59 @@ test("account export includes only the user's support records and omits administ
   assert.equal(result.accountActions[0].action, "notification.sent");
   assert.equal("actor" in result.accountActions[0], false);
   assert.equal("target" in result.accountActions[0], false);
+});
+
+test("manual reports require consent, remain account-owned and can be corrected or removed", async () => {
+  const { db, service } = fixture();
+  db.data.set("users/user1", {});
+  db.data.set("users/user2", {});
+  const reports = createPickReports(db);
+  const report = {
+    consent: true, pickKey: "event-player-points-20", sport: "basketball_nba", name: "Player",
+    stat: "PTS", gameDate: "2026-12-01T00:00:00Z", target: 20, side: "over",
+    outcome: "miss", observedValue: 19, explanation: "Possible limited playing time"
+  };
+  await assert.rejects(reports.save("user1", { ...report, consent: false }), { status: 400 });
+  await assert.rejects(reports.save("user1", { ...report, observedValue: "19" }), { status: 400 });
+  const first = await reports.save("user1", report);
+  const corrected = await reports.save("user1", { ...report, outcome: "hit", observedValue: 20, explanation: "" });
+  assert.equal(first.id, corrected.id);
+  assert.equal((await reports.list("user1")).length, 1);
+  assert.equal(db.data.get("users/user1").pickReportCount, 1);
+  assert.equal((await reports.list("user1"))[0].outcome, "hit");
+  assert.equal((await reports.list("user1"))[0].source, "user-reported");
+  assert.deepEqual(await reports.list("user2"), []);
+  await reports.remove("user2", first.id);
+  assert.equal((await reports.list("user1")).length, 1);
+  assert.equal((await service.exportAccountData("user1")).pickReports[0].id, first.id);
+  assert.deepEqual((await service.exportAccountData("user2")).pickReports, []);
+  await reports.remove("user1", first.id);
+  assert.deepEqual(await reports.list("user1"), []);
+  assert.equal(db.data.get("users/user1").pickReportCount, 0);
+  db.data.set("users/user1", { pickReportCount: 1000 });
+  await assert.rejects(reports.save("user1", report), { status: 409 });
+  db.data.set("users/user1", { deleting: true });
+  await assert.rejects(reports.save("user1", report), { status: 409 });
+});
+
+test("account deletion removes only that account's shared reports", async () => {
+  const { db } = fixture();
+  db.data.set("users/user1", {});
+  db.data.set("users/user2", {});
+  db.data.set("pickReports/one", { uid: "user1" });
+  db.data.set("pickReports/two", { uid: "user2" });
+  db.recursiveDelete = async () => {};
+  const source = readFileSync(new URL("./auth.mjs", import.meta.url), "utf8");
+  const start = source.indexOf("export async function deleteAccount(");
+  const end = source.indexOf("// A break taken in Settings", start);
+  assert.ok(start >= 0 && end > start);
+  const context = {
+    firebaseEnabled: true, firebase: async () => ({ db, auth: { deleteUser: async () => {} } }),
+    deletedUsers: new Set(), firebaseNames: new Map(), subscriptions: new Map(),
+    lastReported: new Map(), lastAccountCheck: new Map(), setCookie: () => {}, console
+  };
+  runInNewContext(source.slice(start, end).replace("export ", ""), context);
+  await context.deleteAccount("user1", {});
+  assert.equal(db.data.has("pickReports/one"), false);
+  assert.equal(db.data.has("pickReports/two"), true);
 });

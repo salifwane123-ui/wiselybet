@@ -213,6 +213,17 @@ async function save(cookie, data) {
   assert.equal(reply.status, 200, await reply.clone().text());
 }
 
+test("shared reports require an account, same-origin consent and Firebase", async () => {
+  assert.equal((await get("/api/pick-reports")).status, 401);
+  assert.equal((await post("/api/pick-reports", {})).status, 401);
+  const cookie = await signUp("manual-reporter");
+  assert.deepEqual(await (await get("/api/pick-reports", cookie)).json(), { reports: [] });
+  assert.equal((await post("/api/pick-reports", {}, cookie)).status, 403);
+  const reply = await post("/api/pick-reports", {}, cookie, { Origin: server.base });
+  assert.equal(reply.status, 503);
+  assert.match((await reply.json()).error, /Firebase/);
+});
+
 test("health check, legal pages, robots.txt and shared files are public", async () => {
   const health = await get("/healthz");
   assert.equal(await health.text(), "ok");

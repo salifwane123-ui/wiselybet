@@ -4118,6 +4118,11 @@
                   <h3>Pick record <span id="history-summary" class="history-summary"></span></h3>
                   <ul id="history-list"></ul>
                   <button type="button" id="history-clear" class="settings-link">Clear record</button>
+                  <h3>Shared outcome reports</h3>
+                  <p class="settings-note">Only reports you choose to share are used for app-wide analysis. Delete a report to withdraw it.</p>
+                  <button type="button" id="reports-load" class="settings-link">Manage shared reports</button>
+                  <p id="reports-status" class="settings-note" role="status"></p>
+                  <ul id="reports-list"></ul>
                 </section>
                 <section>
                   <h3>Your data</h3>
@@ -12884,6 +12889,40 @@
       return controls;
     }
 
+    async function sharePickReport(tracker) {
+      const outcome = window.prompt("Enter your independently verified result: hit, miss, void, or unknown. Do not copy the tracker feed.");
+      if (outcome === null) return;
+      const value = outcome.trim().toLowerCase();
+      if (!["hit", "miss", "void", "unknown"].includes(value)) {
+        showBanner("Enter hit, miss, void, or unknown.");
+        return;
+      }
+      const finalValue = window.prompt("Optional: enter the independently verified final stat or score, or leave blank if unknown.", "");
+      if (finalValue === null) return;
+      const observedValue = finalValue.trim() === "" ? null : Number(finalValue);
+      if (observedValue !== null && (!Number.isFinite(observedValue) || Math.abs(observedValue) > 10000)) {
+        showBanner("Enter a valid final value or leave it blank.");
+        return;
+      }
+      const explanation = window.prompt("Optional: what evidence might explain the result? Leave blank if unknown. Do not include personal or sensitive information.", "");
+      if (explanation === null) return;
+      if (explanation.trim().length > 500) {
+        showBanner("The explanation must be at most 500 characters.");
+        return;
+      }
+      if (!window.confirm("Share this manually reported result and note, along with this pick, for app-wide analysis? It is linked to your account and can be deleted in Settings. Use only information you are permitted to share.")) return;
+      try {
+        await postJson("/api/pick-reports", {
+          consent: true, pickKey: JSON.stringify([pickIdentity(tracker), Number(tracker.target)]),
+          sport: tracker.sport, name: tracker.name, stat: tracker.stat, gameDate: tracker.date,
+          target: Number(tracker.target), side: trackerSide(tracker), outcome: value, observedValue, explanation
+        });
+        showBanner("Report saved for analysis. You can manage it in Settings.", { info: true });
+      } catch (error) {
+        showBanner(`Report not saved: ${error.message}`);
+      }
+    }
+
     const historyKey = "courtside.history.v1";
     function readHistory() {
       try {
@@ -13981,6 +14020,15 @@
         }
         head.append(gameRow, top);
         if (!tracker.demo) head.append(createTrackerPlacementControls(tracker));
+        if (!tracker.demo) {
+          const controls = element("div", "tracker-placement");
+          const report = element("button", "", "Share result");
+          report.type = "button";
+          report.setAttribute("aria-label", `Manually share a result for ${tracker.name}`);
+          report.addEventListener("click", () => void sharePickReport(tracker));
+          controls.append(report);
+          head.append(controls);
+        }
         card.append(head);
         const legParlay = parlays.find(item => item.id === tracker.parlay);
         if (legParlay?.sportsbook && tracker.bookLine?.book === legParlay.sportsbook && tracker.requestedTarget !== undefined) {
@@ -14444,9 +14492,52 @@
         renderHistory();
       });
 
+      const reportsStatus = document.querySelector("#reports-status");
+      const reportsList = document.querySelector("#reports-list");
+      async function loadSharedReports() {
+        reportsStatus.textContent = "Loading…";
+        try {
+          const { reports } = await getJson("/api/pick-reports");
+          reportsList.replaceChildren(...reports.sort((a, b) => b.recordedAt.localeCompare(a.recordedAt)).map(report => {
+            const row = element("li");
+            const score = report.observedValue === null ? "Final value not reported" : `Final value: ${report.observedValue}`;
+            row.append(element("p", "settings-note", `${report.name} · ${report.stat} · ${pickGoal(report)} · ${report.outcome} · ${report.gameDate.slice(0, 10)} · ${score}`));
+            row.append(element("p", "settings-note", `User explanation: ${report.explanation || "Not provided"}`));
+            const remove = element("button", "settings-link", "Delete");
+            remove.type = "button";
+            remove.setAttribute("aria-label", `Delete shared report for ${report.name} ${report.stat}`);
+            remove.addEventListener("click", async () => {
+              if (!window.confirm("Delete this shared report?")) return;
+              remove.disabled = true;
+              try {
+                await postJson("/api/pick-reports/remove", { id: report.id });
+                await loadSharedReports();
+              } catch (error) {
+                reportsStatus.textContent = `Could not delete report: ${error.message}`;
+                remove.disabled = false;
+              }
+            });
+            row.append(remove);
+            return row;
+          }));
+          reportsStatus.textContent = reports.length ? `${reports.length} shared report(s).` : "No shared reports.";
+        } catch (error) {
+          reportsStatus.textContent = `Could not load reports: ${error.message}`;
+        }
+      }
+      document.querySelector("#reports-load").addEventListener("click", () => void loadSharedReports());
+
       const dataMessage = document.querySelector("#data-message");
-      document.querySelector("#data-export").addEventListener("click", () => {
+      document.querySelector("#data-export").addEventListener("click", async () => {
         const payload = { app: "courtside", version: 1, exportedAt: new Date().toISOString(), data: {} };
+        if (window.wiselyUser) {
+          try {
+            payload.sharedPickReports = (await getJson("/api/pick-reports")).reports;
+          } catch (error) {
+            dataMessage.textContent = `Export failed: ${error.message}`;
+            return;
+          }
+        }
         for (const key of dataKeys) {
           const raw = localStorage.getItem(key);
           if (raw) {

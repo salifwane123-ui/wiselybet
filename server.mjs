@@ -10,6 +10,7 @@ import { createSportsDataIO, sportsDataIOApiKey } from "./sportsdataio.mjs";
 import { createFeedReader } from "./expert-feed.mjs";
 import { loadCompetitionEvidence } from "./competition-history.mjs";
 import { createAdminService } from "./admin.mjs";
+import { createPickReports } from "./pick-reports.mjs";
 import soccerSupport from "./soccer.js";
 import tennisSupport from "./tennis.js";
 import moneylineSupport from "./moneyline.js";
@@ -1478,6 +1479,14 @@ const feedbackTopics = { idea: "Idea or request", bug: "Something isn't working"
 const feedbackLimits = new Map();
 const feedbackTotal = { count: 0, reset: 0, max: 40 };
 const adminActionLimits = new Map();
+const reportActionLimits = new Map();
+function limitReportActions(uid) {
+  const now = Date.now();
+  for (const [key, entry] of reportActionLimits) if (entry.reset <= now) reportActionLimits.delete(key);
+  let entry = reportActionLimits.get(uid);
+  if (!entry) reportActionLimits.set(uid, entry = { count: 0, reset: now + 60_000 });
+  return ++entry.count > 30;
+}
 function limitAdminActions(uid) {
   const now = Date.now();
   for (const [key, entry] of adminActionLimits) if (entry.reset <= now) adminActionLimits.delete(key);
@@ -1574,7 +1583,7 @@ const server = createServer(async (request, response) => {
   const requestPath = (request.url || "").split("?")[0];
   if (request.method !== "GET") {
     const adminPostRoutes = ["/api/admin/user", "/api/admin/account-status", "/api/admin/subscription", "/api/admin/notification", "/api/admin/retract", "/api/admin/parlay-proposal", "/api/admin/support-status", "/api/admin/support-open"];
-    const postRoutes = ["/api/auth/signup", "/api/auth/login", "/api/auth/logout", "/api/auth/firebase", "/api/send-parlay-email", "/api/subscription/subscribe", "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/feedback", "/api/client-error", "/api/account/delete", "/api/parlay-review", "/api/notifications/dismiss", "/api/notifications/claim", ...adminPostRoutes];
+    const postRoutes = ["/api/auth/signup", "/api/auth/login", "/api/auth/logout", "/api/auth/firebase", "/api/send-parlay-email", "/api/subscription/subscribe", "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/feedback", "/api/client-error", "/api/account/delete", "/api/parlay-review", "/api/notifications/dismiss", "/api/notifications/claim", "/api/pick-reports", "/api/pick-reports/remove", ...adminPostRoutes];
     const allowed = (request.method === "POST" && postRoutes.includes(requestPath)) ||
       (request.method === "PUT" && requestPath === "/api/user-data");
     if (!allowed) {
@@ -1603,6 +1612,20 @@ const server = createServer(async (request, response) => {
       }
       const userKey = await getSessionUser(request);
       if (!userKey) return await sendJson(response, 401, { error: "Please sign in." });
+      if (requestPath === "/api/pick-reports" || requestPath === "/api/pick-reports/remove") {
+        if (!origin || !/^application\/json(?:\s*;|$)/i.test(request.headers["content-type"] || "")) {
+          return await sendJson(response, 403, { error: "A same-origin JSON request is required." });
+        }
+        if (!firebaseEnabled) return await sendJson(response, 503, { error: "Shared reports require Firebase." });
+        if (limitReportActions(userKey)) return await sendJson(response, 429, { error: "Too many report requests. Please wait a minute." });
+        const reports = createPickReports((await firebaseServices()).db);
+        const body = await readJsonBody(request, 4000);
+        if (requestPath.endsWith("/remove")) {
+          await reports.remove(userKey, body?.id);
+          return await sendJson(response, 200, { ok: true });
+        }
+        return await sendJson(response, 200, await reports.save(userKey, body));
+      }
       if (adminPostRoutes.includes(requestPath)) {
         if (!origin || !/^application\/json(?:\s*;|$)/i.test(request.headers["content-type"] || "")) {
           return await sendJson(response, 403, { error: "A same-origin JSON request is required." });
@@ -1757,6 +1780,10 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (url.pathname === "/api/auth/me") return await sendJson(response, 200, { username: displayName(userKey) });
+    if (url.pathname === "/api/pick-reports") {
+      if (!firebaseEnabled) return await sendJson(response, 200, { reports: [] });
+      return await sendJson(response, 200, { reports: await createPickReports((await firebaseServices()).db).list(userKey) });
+    }
     if (url.pathname === "/api/account/support-data") {
       const data = firebaseEnabled
         ? await createAdminService({ ...(await firebaseServices()), invalidateAccountCaches }).exportAccountData(userKey)

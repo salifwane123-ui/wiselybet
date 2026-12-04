@@ -302,6 +302,7 @@ export async function deleteAccount(userKey, response) {
       };
       await db.recursiveDelete(db.collection("adminNotifications").doc(userKey));
       await deleteMatches("supportRequests", "uid");
+      await deleteMatches("pickReports", "uid");
       await deleteMatches("adminAudit", "target");
       await deleteMatches("adminAudit", "actor");
       await db.collection("adminAccess").doc(userKey).delete();
