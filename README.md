@@ -120,6 +120,8 @@ While the console is visible, the bell checks for support requests every 30 seco
 
 The directory and account view show subscription status and activity separately. Recent activity means a recorded signed-in app request in the five minutes before the displayed check time; background requests can count, so it is not an online-presence guarantee. Use the refresh buttons to update the snapshot. No new tracking is added; the console reads the existing `presence/{uid}` last-active record.
 
+The selected customer's saved parlays show each tracked selection, bet type, line, matchup, start time and saved odds when available. Game status and pick results are estimates from the existing ESPN game feed, not sportsbook settlement; missing or unverifiable data is shown as unavailable. Overs and unders use the tracker's saved half-point line convention. Checking a customer looks up at most 40 distinct games per refresh, grouped by matchup, using the administrator's time zone; additional or unsupported games show unavailable. The 60-second workspace refresh also checks these games unless a parlay proposal is being edited.
+
 The console can look up an account, change sign-in or subscription status, send in-app notices, propose parlay changes, and manage newly submitted support requests. Notices are not email or push notifications, and proposals require the account owner's action. Subscription changes do not process payments. Feedback submitted before activation is not imported. Audit entries and support records are retained until account deletion; dismissing a notice removes it. Subscription cache invalidation is local to the running server instance.
 
 ### Odds providers and key changes

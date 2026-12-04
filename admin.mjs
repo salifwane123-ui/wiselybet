@@ -30,7 +30,7 @@ function parseArray(value, label) {
   return result;
 }
 
-export function createAdminService({ auth, db, invalidateAccountCaches, now = Date.now }) {
+export function createAdminService({ auth, db, invalidateAccountCaches, fetchGame, summarizeTracker, now = Date.now }) {
   const userRef = uid => db.collection("users").doc(uid);
   const presenceRef = uid => db.collection("presence").doc(uid);
   const auditRef = () => db.collection("adminAudit").doc();
@@ -152,16 +152,48 @@ export function createAdminService({ auth, db, invalidateAccountCaches, now = Da
     invalidateAccountCaches(uid);
     return { ok: true };
   }
-  async function parlays(actor, uid) {
+  async function parlays(actor, uid, timeZone = "UTC") {
     requireId(uid);
     await getUser(uid);
+    let formatter;
+    try { formatter = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }); }
+    catch (error) {
+      if (error instanceof RangeError) fail(400, "Invalid time zone.");
+      throw error;
+    }
     const data = (await userData(uid)).data || {};
     const saved = parseArray(data[parlayKey], "parlays");
     const trackers = parseArray(data[trackerKey], "picks");
     await record(actor, "parlays.read", uid);
-    return saved.filter(parlay => parlay && typeof parlay.id === "string").map(parlay => ({
+    const result = saved.filter(parlay => parlay && typeof parlay.id === "string").map(parlay => ({
       parlay, picks: trackers.filter(pick => pick?.parlay === parlay.id)
     }));
+    if (!fetchGame || !summarizeTracker) return result;
+    const groups = new Map();
+    for (const { picks } of result) for (const pick of picks) {
+      const start = new Date(pick.date);
+      if (typeof pick.date !== "string" || !Number.isFinite(start.getTime()) || typeof pick.sport !== "string" ||
+          typeof pick.home !== "string" || typeof pick.away !== "string" || !pick.home || !pick.away) continue;
+      const parts = Object.fromEntries(formatter.formatToParts(start).map(part => [part.type, part.value]));
+      const date = `${parts.year}-${parts.month}-${parts.day}`;
+      const key = JSON.stringify([pick.sport, date, pick.home, pick.away]);
+      if (!groups.has(key)) groups.set(key, { sport: pick.sport, date, home: pick.home, away: pick.away, picks: [] });
+      groups.get(key).picks.push(pick);
+    }
+    const games = [...groups.values()];
+    for (let offset = 0; offset < Math.min(games.length, 40); offset += 5) {
+      await Promise.all(games.slice(offset, Math.min(offset + 5, 40)).map(async group => {
+        let game;
+        try { game = await fetchGame(group.sport, group.date, group.home, group.away); }
+        catch (error) {
+          console.error("Admin parlay game lookup failed:", error.message);
+          for (const pick of group.picks) pick.displayStatus = { state: "unknown", outcome: "unknown", current: null };
+          return;
+        }
+        for (const pick of group.picks) pick.displayStatus = summarizeTracker(pick, game);
+      }));
+    }
+    return result;
   }
   async function sendNotice(actor, uid, message) {
     requireId(uid);

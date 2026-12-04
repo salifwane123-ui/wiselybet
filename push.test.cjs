@@ -12,6 +12,26 @@ const parlayAlerts = require("./parlay-alerts.js");
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const response = (data, ok = true) => ({ ok, status: ok ? 200 : 503, json: async () => data });
 
+test("admin tracker results use verified game data and do not invent outcomes", async () => {
+  const { trackerDisplayStatus } = await import("./push.mjs");
+  const pick = { name: "Player A", sport: "basketball_nba", stat: "PTS", target: 20 };
+  const athlete = { name: "Player A", stats: [{ label: "PTS", value: "20" }] };
+  const game = { state: "in", teams: [{ homeAway: "home", score: "60", players: [athlete] }, { homeAway: "away", score: "55", players: [] }] };
+  assert.deepEqual(trackerDisplayStatus(pick, { ...game, state: "pre" }), { state: "upcoming", outcome: "pending", current: null });
+  assert.deepEqual(trackerDisplayStatus(pick, game), { state: "live", outcome: "won", current: 20 });
+  assert.equal(trackerDisplayStatus({ ...pick, side: "under" }, game).outcome, "lost");
+  assert.equal(trackerDisplayStatus({ ...pick, target: 21, side: "under" }, { ...game, state: "post" }).outcome, "won");
+  assert.equal(trackerDisplayStatus({ ...pick, stat: "REB" }, { ...game, state: "post" }).outcome, "unknown");
+  assert.equal(trackerDisplayStatus({ ...pick, name: "Missing" }, { ...game, state: "post" }).outcome, "unknown");
+  const total = { ...pick, stat: "GPTS", target: 116 };
+  assert.equal(trackerDisplayStatus(total, game).outcome, "live");
+  assert.equal(trackerDisplayStatus(total, { ...game, state: "post" }).outcome, "lost");
+  const missingScore = { ...game, teams: [game.teams[0], { ...game.teams[1], score: null }] };
+  assert.equal(trackerDisplayStatus(total, missingScore).outcome, "unknown");
+  const hockey = { ...pick, sport: "icehockey_nhl", stat: "PTS" };
+  assert.equal(trackerDisplayStatus(hockey, game).outcome, "unknown");
+});
+
 test("tennis phone alerts wait for a verified final and suppress interrupted or missing results", async () => {
   const { trackerAlerts } = await import("./push.mjs");
   const tracker = { key: "t", sport: "tennis_atp_open", name: "Player A", stat: "TWIN", target: 1 };

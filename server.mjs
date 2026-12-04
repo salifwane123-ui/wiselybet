@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { adminEnabled, deleteAccount, displayName, firebaseEnabled, firebaseServices, firebaseSignIn, firebaseWebConfig, getAdminSession, getSessionUser, getSubscription, getUserData, invalidateAccountCaches, logIn, logOut, parlayAlertDataKey, parlayAlertTicketsKey, pushDataKey, queueEmail, reportActive, signUp, subscribe, updateUserData } from "./auth.mjs";
 import { randomBytes } from "node:crypto";
-import { addSubscription, removeSubscription, sendTest, startPushChecker, vapidPublicKey, pushEnabled } from "./push.mjs";
+import { addSubscription, removeSubscription, sendTest, startPushChecker, trackerDisplayStatus, vapidPublicKey, pushEnabled } from "./push.mjs";
 import { bestParlayMarkets, buildBestParlay, combineBestParlays, competitionFor, contextParlaySport, filterParlayPeriod, injuredPlayers, nbaRotationEvents, nflGameContext, parlayBooks, parlayRules, propsTtlMs, reviewParlayLeg, selectSlate, smartTicket } from "./best-parlay.mjs";
 import { createSportsDataIO, sportsDataIOApiKey } from "./sportsdataio.mjs";
 import { createFeedReader } from "./expert-feed.mjs";
@@ -19,7 +19,13 @@ const directory = dirname(fileURLToPath(import.meta.url));
 const readExpertFeed = createFeedReader();
 async function adminService() {
   if (!adminEnabled()) throw httpError(503, "Administrator tools are not enabled.");
-  return createAdminService({ ...(await firebaseServices()), invalidateAccountCaches });
+  return createAdminService({ ...(await firebaseServices()), invalidateAccountCaches,
+    fetchGame: (sport, date, home, away) => {
+      if ((!liveGameSports.has(sport) && !tennisSupport.isTennis(sport)) || home.length > 100 || away.length > 100) {
+        throw httpError(400, "Game is not supported.");
+      }
+      return fetchLiveGame(sport, date, home, away);
+    }, summarizeTracker: trackerDisplayStatus });
 }
 const port = Number(process.env.PORT || 3000);
 const apiKey = process.env.THE_ODDS_API_KEY;
@@ -1700,7 +1706,7 @@ const server = createServer(async (request, response) => {
       if (limitAdminActions(admin)) return await sendJson(response, 429, { error: "Too many administrator actions. Please wait a minute." });
       const service = await adminService();
       if (url.pathname === "/api/admin/users") return await sendJson(response, 200, await service.listUsers(admin, url.searchParams.get("pageToken")));
-      if (url.pathname === "/api/admin/parlays") return await sendJson(response, 200, { parlays: await service.parlays(admin, url.searchParams.get("uid")) });
+      if (url.pathname === "/api/admin/parlays") return await sendJson(response, 200, { parlays: await service.parlays(admin, url.searchParams.get("uid"), url.searchParams.get("tz") || "UTC") });
       if (url.pathname === "/api/admin/notifications") return await sendJson(response, 200, { notifications: await service.sentNotices(admin, url.searchParams.get("uid")) });
       if (url.pathname === "/api/admin/support") return await sendJson(response, 200, { requests: await service.support(admin, url.searchParams.get("uid"), url.searchParams.get("include")) });
       if (url.pathname === "/api/admin/support-inbox") {

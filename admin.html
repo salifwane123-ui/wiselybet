@@ -110,6 +110,16 @@
     .item-list li > strong { line-height: 1.4; }
     .item-list p { margin: 5px 0; white-space: pre-wrap; }
     .item-list button { margin: 8px 8px 0 0; }
+    .parlay-meta { color: var(--muted); font-size: .8rem; }
+    .parlay-legs { display: grid; gap: 8px; margin-top: 10px; }
+    .parlay-leg { padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-alt); }
+    .parlay-leg-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+    .parlay-leg-title strong { overflow-wrap: anywhere; }
+    .parlay-leg-title > span { display: flex; flex-wrap: wrap; gap: 5px; }
+    .parlay-leg p { margin: 4px 0 0; font-size: .84rem; }
+    .parlay-leg .state-chip { white-space: normal; font-size: .72rem; }
+    .parlay-leg .outcome-won { color: var(--accent); }
+    .parlay-leg .outcome-lost { color: var(--danger); }
     details summary { cursor: pointer; font-weight: 700; }
     details > .stack { margin-top: 14px; }
     [hidden] { display: none !important; }
@@ -201,7 +211,7 @@
               <div class="cards">
                 <section class="panel" aria-labelledby="parlays-heading">
                   <div class="panel-heading"><div><div class="eyebrow">Saved activity</div><h2 id="parlays-heading">Parlays &amp; picks</h2></div><button id="load-parlays" class="secondary" type="button">Refresh</button></div>
-                  <p id="parlays-state" class="small" aria-live="polite"></p><ul id="parlay-list" class="item-list"></ul>
+                  <p id="parlays-state" class="small" aria-live="polite"></p><p class="small">Game and pick results are estimates from game data, not sportsbook settlement. Unavailable data is not a result.</p><ul id="parlay-list" class="item-list"></ul>
                   <details><summary>Propose a parlay change</summary><div class="stack"><p class="small">Changes are sent for the customer’s approval; they are not applied automatically.</p>
                     <form id="proposal-form" class="stack">
                       <label>Parlay<select id="parlay-select" required><option value="">Choose a parlay</option></select></label>
@@ -401,14 +411,56 @@
       function renderParlays() {
         const select = $("parlay-select"), list = $("parlay-list");
         select.replaceChildren(new Option(parlays.length ? "Choose a parlay" : "No parlays available", "")); list.replaceChildren();
+        const stats = { PTS: "Points", REB: "Rebounds", AST: "Assists", G: "Goals", A: "Assists", SOG: "Shots on goal", BLK: "Blocked shots", SAV: "Saves",
+          H: "Hits", HR: "Home runs", RBI: "RBIs", R: "Runs", BB: "Walks", HRR: "Hits + runs + RBIs", PK: "Pitcher strikeouts", PHA: "Pitcher hits allowed", PER: "Pitcher earned runs", POUT: "Pitcher outs",
+          PYD: "Passing yards", PTD: "Passing touchdowns", PCMP: "Completions", PATT: "Pass attempts", PINT: "Interceptions", RYD: "Rushing yards", RTD: "Rushing touchdowns", RATT: "Rush attempts", REC: "Receptions", RECYD: "Receiving yards", RECTD: "Receiving touchdowns", PRYD: "Passing + rushing yards", RRYD: "Rushing + receiving yards", TD: "Anytime touchdown", SH: "Shots", SOT: "Shots on target",
+          GPTS: "Game total points", TPTS: "Team total points", GGL: "Game total goals", TGL: "Team total goals", GRUN: "Game total runs", TRUN: "Team total runs", TWIN: "Match winner", TGAMES: "Match total games" };
+        const gameTotals = new Set(["GPTS", "GGL", "GRUN", "TGAMES"]), teamTotals = new Set(["TPTS", "TGL", "TRUN"]);
+        const books = { draftkings: "DraftKings", fanduel: "FanDuel", betmgm: "BetMGM", williamhill_us: "Caesars", fanatics: "Fanatics", espnbet: "ESPN BET", betrivers: "BetRivers", hardrockbet: "Hard Rock Bet", ballybet: "Bally Bet", bovada: "Bovada", betonlineag: "BetOnline.ag", mybookieag: "MyBookie.ag", lowvig: "LowVig.ag", betus: "BetUS" };
+        const sports = { basketball_nba: "NBA", basketball_wnba: "WNBA", icehockey_nhl: "NHL", baseball_mlb: "MLB", americanfootball_nfl: "NFL", americanfootball_ncaaf: "College football" };
+        const states = { upcoming: "Upcoming", live: "Live", final: "Final", unknown: "Game status unavailable" };
+        const outcomes = { pending: "Pending", live: "Pending", won: "Hit", lost: "Missed", void: "No action", unknown: "Result unavailable" };
         parlays.forEach((entry, index) => {
           select.add(new Option(entry.parlay.name || "Unnamed parlay", String(index)));
-          const li = document.createElement("li"), title = document.createElement("strong"), picks = document.createElement("p");
+          const li = document.createElement("li"), title = document.createElement("strong"), meta = document.createElement("div"), legs = document.createElement("div");
           title.textContent = entry.parlay.name || "Unnamed parlay";
-          picks.textContent = entry.picks.length ? entry.picks.map(item => `${item.name || "Player"} · ${item.stat || "Stat"} · target ${item.target ?? "—"}`).join("\n") : "No saved picks in this parlay.";
-          li.append(title, picks); list.append(li);
+          meta.className = "parlay-meta";
+          meta.textContent = `${entry.picks.length} ${entry.picks.length === 1 ? "pick" : "picks"}${entry.parlay.sportsbook ? ` · ${books[entry.parlay.sportsbook] || entry.parlay.sportsbook}` : ""}`;
+          legs.className = "parlay-legs";
+          for (const pick of entry.picks) {
+            const card = document.createElement("div"), top = document.createElement("div"), name = document.createElement("strong");
+            const badges = document.createElement("span"), gameState = document.createElement("span"), outcome = document.createElement("span");
+            const bet = document.createElement("p"), matchup = document.createElement("p"), progress = document.createElement("p");
+            card.className = "parlay-leg"; top.className = "parlay-leg-title";
+            name.textContent = pick.name || "Selection";
+            const display = pick.displayStatus || {};
+            gameState.className = "state-chip"; gameState.textContent = states[display.state] || states.unknown;
+            outcome.className = `state-chip outcome-${["won", "lost"].includes(display.outcome) ? display.outcome : "other"}`;
+            outcome.textContent = outcomes[display.outcome] || outcomes.unknown;
+            badges.append(gameState, outcome); top.append(name, badges);
+            const type = gameTotals.has(pick.stat) ? "Game total" : teamTotals.has(pick.stat) ? "Team total" : pick.stat === "TWIN" ? "Match winner" : "Player prop";
+            const target = Number(pick.target), line = Number.isSafeInteger(target) && target > 0 ? target - .5 : null;
+            const side = pick.stat === "TWIN" ? "To win" : pick.stat === "TD" ? "To score" :
+              line === null || ![undefined, "over", "under"].includes(pick.side) ? "Line unavailable" : `${pick.side === "under" ? "Under" : "Over"} ${line}`;
+            bet.textContent = `${type} · ${stats[pick.stat] || pick.stat || "Stat unavailable"} · ${side}${pick.stat === "TWIN" || pick.stat === "TD" || line === null ? "" : " (tracker line)"}`;
+            const sport = sports[pick.sport] || (typeof pick.sport === "string" ? pick.sport.replaceAll("_", " ") : "Sport unavailable");
+            matchup.textContent = `${sport} · ${pick.away && pick.home ? `${pick.away} at ${pick.home}` : "Matchup unavailable"} · ${date(pick.date)}`;
+            progress.textContent = Number.isFinite(display.current) ? `Current: ${display.current}` : "Current value unavailable";
+            if (Number(pick.odds?.target) === target && Number(pick.odds?.price) > 1) {
+              const decimal = Number(pick.odds.price);
+              const american = decimal >= 2 ? Math.round((decimal - 1) * 100) : Math.round(-100 / (decimal - 1));
+              progress.textContent += ` · Saved odds: ${american > 0 ? "+" : ""}${american}`;
+            }
+            card.append(top, bet, matchup, progress); legs.append(card);
+          }
+          if (!entry.picks.length) legs.textContent = "No saved picks in this parlay.";
+          li.append(title, meta, legs); list.append(li);
         });
         renderProposal();
+      }
+      function parlayUrl(uid) {
+        const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+        return `/api/admin/parlays?uid=${encodeURIComponent(uid)}&tz=${encodeURIComponent(timeZone)}`;
       }
       function renderProposal() {
         const action = $("proposal-action").value;
@@ -422,7 +474,7 @@
         const state = $("parlays-state"); state.className = "small"; state.textContent = "Loading parlays…";
         parlays = []; renderParlays();
         try {
-          const result = await api(`/api/admin/parlays?uid=${encodeURIComponent(current().uid)}`);
+          const result = await api(parlayUrl(current().uid));
           parlays = result.parlays; renderParlays(); state.textContent = parlays.length ? `${parlays.length} saved parlay${parlays.length === 1 ? "" : "s"}.` : "No saved parlays.";
         } catch (error) { state.className = "small error"; state.textContent = `Could not load parlays: ${error.message}`; throw error; }
       }
@@ -646,7 +698,7 @@
           tasks.push(api("/api/admin/user", { query: selected }));
           tasks.push(api(`/api/admin/support?uid=${encodeURIComponent(selected)}${activeSupportRequestId ? `&include=${encodeURIComponent(activeSupportRequestId)}` : ""}`));
           tasks.push(api(`/api/admin/notifications?uid=${encodeURIComponent(selected)}`));
-          if (refreshParlays) tasks.push(api(`/api/admin/parlays?uid=${encodeURIComponent(selected)}`));
+          if (refreshParlays) tasks.push(api(parlayUrl(selected)));
         }
         if (refreshAudit) tasks.push(api("/api/admin/audit"));
         const results = await Promise.allSettled(tasks);

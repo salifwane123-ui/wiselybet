@@ -282,6 +282,63 @@ export function trackerAlerts(tracker, previous, game, allowed = () => true) {
   return { next, messages };
 }
 
+// Administrative display uses the same outcome rules but refuses to settle incomplete box scores.
+export function trackerDisplayStatus(tracker, game) {
+  const unavailable = { state: "unknown", outcome: "unknown", current: null };
+  if (!["pre", "in", "post"].includes(game?.state)) return unavailable;
+  const state = { pre: "upcoming", in: "live", post: "final" }[game.state];
+  if (game.state === "pre") return { state, outcome: "pending", current: null };
+  const target = Number(tracker.target);
+  if (!Number.isSafeInteger(target) || target < 1 || ![undefined, "over", "under"].includes(tracker.side)) {
+    return { state, outcome: "unknown", current: null };
+  }
+  if (tennisSupport.isTennis(tracker.sport)) {
+    if (game.state !== "post" || !game.tennis?.complete || game.tennis.review ||
+        (tracker.stat === "TGAMES" && !game.tennis.scoresKnown) ||
+        !["TGAMES", "TWIN"].includes(tracker.stat)) return { state, outcome: "unknown", current: null };
+    if (!Array.isArray(game.teams) || game.teams.length !== 2 ||
+        (tracker.stat === "TGAMES" && game.teams.some(team => team.score == null || !Number.isFinite(Number(team.score)))) ||
+        (tracker.stat === "TWIN" && !game.teams.some(team => tennisSupport.nameKey(team.name) === tennisSupport.nameKey(tracker.name) && typeof team.winner === "boolean"))) {
+      return { state, outcome: "unknown", current: null };
+    }
+    const result = trackerAlerts(tracker, null, game).next;
+    return result.done ? { state, outcome: result.outcome, current: result.current } : { state, outcome: "unknown", current: null };
+  }
+  const scope = scoreTrackerStats[tracker.stat];
+  if (!scope && !Object.hasOwn(statNames, tracker.stat)) return { state, outcome: "unknown", current: null };
+  if (scope) {
+    const teams = game.teams || [];
+    const home = teams.find(team => team.homeAway === "home"), away = teams.find(team => team.homeAway === "away");
+    if (!home || !away || [home.score, away.score].some(score => score === "" || score == null || !Number.isFinite(Number(score))) ||
+        (scope === "team" && ![tracker.home, tracker.away].some(team => normalize(team) && normalize(team) === normalize(tracker.name)))) {
+      return { state, outcome: "unknown", current: null };
+    }
+  } else {
+    const athlete = findAthlete(game, tracker.name);
+    if (!athlete) return { state, outcome: "unknown", current: null };
+    if (soccerSupport.isSoccer(tracker.sport) && (Number(game.period) > 2 || (game.state === "post" && athlete.appeared !== true))) {
+      return { state, outcome: "unknown", current: null };
+    }
+    const raw = Object.fromEntries((athlete.stats || []).map(item => [item.label, item.value]));
+    const required = tracker.sport === "icehockey_nhl" && tracker.stat === "PTS" ? ["G", "A"]
+      : tracker.sport === "baseball_mlb" && tracker.stat === "HRR" ? ["Batting H", "Batting R", "Batting RBI"]
+      : tracker.sport === "baseball_mlb" && tracker.stat === "POUT" ? ["Pitching IP"]
+      : isFootball(tracker.sport) && tracker.stat === "PRYD" ? ["passing YDS", "rushing YDS"]
+      : isFootball(tracker.sport) && tracker.stat === "RRYD" ? ["rushing YDS", "receiving YDS"]
+      : [];
+    if (required.some(key => raw[key] == null || raw[key] === "" || !Number.isFinite(Number(raw[key])))) {
+      return { state, outcome: "unknown", current: null };
+    }
+    if (isFootball(tracker.sport) && ["PCMP", "PATT"].includes(tracker.stat) &&
+        !/^\d+\/\d+$/.test(String(raw["passing C/ATT"] || ""))) return { state, outcome: "unknown", current: null };
+    if (isFootball(tracker.sport) && tracker.stat === "TD") return { state, outcome: "unknown", current: null };
+    const stat = deriveStats(tracker.sport, tracker.stat, athlete)[tracker.stat];
+    if (stat == null || stat === "" || !Number.isFinite(Number(stat))) return { state, outcome: "unknown", current: null };
+  }
+  const result = trackerAlerts(tracker, null, game).next;
+  return { state, outcome: result.outcome || "unknown", current: Number.isFinite(result.current) ? result.current : null };
+}
+
 async function checkParlaySuggestions({ userKey, data }, settings, userState, fetchParlay) {
   if (settings.alerts?.suggestion === false || !settings.parlayBook) {
     if (data[parlayAlertDataKey]) await updateUserData(userKey, { data: { [parlayAlertDataKey]: null } }, true);

@@ -55,7 +55,7 @@ function fakeDatabase() {
     async runTransaction(fn) { const transaction = writer(); const result = await fn(transaction); await transaction.commit(); return result; }
   };
 }
-function fixture() {
+function fixture(options = {}) {
   const db = fakeDatabase(), invalidated = [], updated = [], revoked = [];
   const users = new Map([["user1", { uid: "user1", email: "one@example.test", disabled: false }]]);
   const missing = () => Object.assign(new Error("not found"), { code: "auth/user-not-found" });
@@ -70,13 +70,55 @@ function fixture() {
     async updateUser(uid, update) { updated.push([uid, update]); Object.assign(users.get(uid), update); },
     async revokeRefreshTokens(uid) { revoked.push(uid); }
   };
-  const service = createAdminService({ auth, db, invalidateAccountCaches: uid => invalidated.push(uid), now: () => 1_000_000 });
+  const service = createAdminService({ auth, db, invalidateAccountCaches: uid => invalidated.push(uid), now: () => 1_000_000, ...options });
   return { db, service, invalidated, updated, revoked };
 }
 const original = { parlay: { id: "p1", name: "Ticket" }, picks: [{ key: "pick1", parlay: "p1", name: "Player", stat: "PTS", target: 20 }] };
 function saveParlay(db, data = original) {
   db.data.set("users/user1", { data: { "courtside.parlays.v1": JSON.stringify([data.parlay]), "courtside.trackers.v1": JSON.stringify(data.picks) } });
 }
+
+test("admin parlay details group game lookups, use the requested time zone and leave saved picks unchanged", async () => {
+  const calls = [];
+  const { db, service } = fixture({
+    fetchGame: async (...args) => { calls.push(args); return { state: "in" }; },
+    summarizeTracker: pick => ({ state: "live", outcome: pick.side === "under" ? "lost" : "won", current: 20 })
+  });
+  const picks = [
+    { key: "a", parlay: "p1", sport: "basketball_nba", home: "Home", away: "Away", date: "2026-01-02T01:00:00Z", target: 20, stat: "PTS" },
+    { key: "b", parlay: "p1", sport: "basketball_nba", home: "Home", away: "Away", date: "2026-01-02T01:00:00Z", target: 20, stat: "REB", side: "under" },
+    { key: "c", parlay: "p1", sport: "basketball_nba", date: null, target: 20, stat: "PTS" }
+  ];
+  saveParlay(db, { parlay: original.parlay, picks });
+  const result = await service.parlays("admin", "user1", "America/New_York");
+  assert.deepEqual(calls, [["basketball_nba", "2026-01-01", "Home", "Away"]]);
+  assert.equal(result[0].picks[0].displayStatus.outcome, "won");
+  assert.equal(result[0].picks[1].displayStatus.outcome, "lost");
+  assert.equal(result[0].picks[2].displayStatus, undefined);
+  assert.deepEqual(JSON.parse(db.data.get("users/user1").data["courtside.trackers.v1"]), picks);
+  await assert.rejects(service.parlays("admin", "user1", "not/a-zone"), { status: 400 });
+});
+
+test("admin parlay game checks are bounded and failed lookups leave results unavailable", async () => {
+  let calls = 0;
+  const { db, service } = fixture({
+    fetchGame: async () => { calls++; throw new Error("Game unavailable"); },
+    summarizeTracker: () => { throw new Error("Should not summarize a failed lookup"); }
+  });
+  const picks = Array.from({ length: 41 }, (_, index) => ({
+    key: `p${index}`, parlay: "p1", sport: "basketball_nba", home: `Home ${index}`, away: "Away",
+    date: "2026-01-02T01:00:00Z", target: 20, stat: "PTS"
+  }));
+  saveParlay(db, { parlay: original.parlay, picks });
+  const previous = console.error;
+  console.error = () => {};
+  try {
+    const result = await service.parlays("admin", "user1");
+    assert.equal(calls, 40);
+    assert.deepEqual(result[0].picks[0].displayStatus, { state: "unknown", outcome: "unknown", current: null });
+    assert.equal(result[0].picks[40].displayStatus, undefined);
+  } finally { console.error = previous; }
+});
 
 test("support inbox counts legacy unread requests and paginates independently of request status", async () => {
   const { db, service } = fixture();
@@ -291,7 +333,11 @@ test("customer workspace loads more accounts and isolates selected account detai
     }
     if (path === "/api/admin/user") data = { uid: body.query, email: `${body.query}@example.test`, disabled: false,
       subscription: { status: "trial" }, activity: { status: "not-recent", checkedAt: 1_000_000, lastActiveAt: new Date(700_000).toISOString() } };
-    if (path.startsWith("/api/admin/parlays?")) data = { parlays: [{ parlay: { id: "p1", name: "Ticket" }, picks: [{ name: path.includes("u1") ? "First pick" : "Second pick" }] }] };
+    if (path.startsWith("/api/admin/parlays?")) data = { parlays: [{ parlay: { id: "p1", name: "Ticket", sportsbook: "fanduel" }, picks: [{
+      name: path.includes("u1") ? "First pick" : "Second pick", stat: "TPTS", target: 100, side: "under",
+      home: "Home", away: "Away", date: "2026-01-01T22:00:00Z", odds: { target: 100, price: 1.91 },
+      displayStatus: { state: "live", outcome: "lost", current: 100 }
+    }] }] };
     if (path.startsWith("/api/admin/support?")) {
       const uid = new URLSearchParams(path.split("?")[1]).get("uid");
       data = { requests: allRequests.filter(item => item.uid === uid) };
@@ -349,13 +395,19 @@ test("customer workspace loads more accounts and isolates selected account detai
   assert.equal(elements["user-list"].children[0].children[2].textContent, "Trial");
   assert.equal(elements["user-list"].children[0].children[3].children[0].textContent, "No recent activity");
   assert.equal(elements["account-name"].focused, true);
-  assert.match(elements["parlay-list"].children[0].children[1].textContent, /First pick/);
+  let leg = elements["parlay-list"].children[0].children[2].children[0];
+  assert.equal(leg.children[0].children[0].textContent, "First pick");
+  assert.equal(leg.children[0].children[1].children[0].textContent, "Live");
+  assert.equal(leg.children[0].children[1].children[1].textContent, "Missed");
+  assert.match(leg.children[1].textContent, /Team total · Team total points · Under 99.5/);
+  assert.match(leg.children[3].textContent, /Current: 100 · Saved odds: -110/);
   assert.equal(elements["support-list"].children[0].children[1].textContent, "First request");
   elements["notice-text"].value = "Draft for first customer";
   elements["subscription-until"].value = "2027-01-01T10:00";
   elements["user-list"].children[1].children[5].children[0].fire("click"); await settle();
   assert.equal(elements["account-name"].textContent, "u2@example.test");
-  assert.match(elements["parlay-list"].children[0].children[1].textContent, /Second pick/);
+  leg = elements["parlay-list"].children[0].children[2].children[0];
+  assert.equal(leg.children[0].children[0].textContent, "Second pick");
   assert.equal(elements["support-list"].children[0].children[1].textContent, "Second request");
   assert.equal(elements["notice-text"].value, "");
   assert.equal(elements["subscription-until"].value, "");
