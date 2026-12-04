@@ -261,6 +261,16 @@ test("SportsDataIO event odds retain the common event shape and use the betting-
   assert.ok(calls.some(call => call.url.pathname === "/v3/nba/odds/JSON/BettingMarkets/303"));
 });
 
+test("SportsDataIO home and away moneyline outcomes use the event's canonical team names", () => {
+  const markets = normalizeSportsDataIOMarkets("basketball_nba", [{
+    BettingMarketType: "Game Line", BettingBetType: "Moneyline", BettingOutcomes: [
+      { SportsBook: { Name: "DraftKings" }, BettingOutcomeType: "Home", Participant: "Home", PayoutAmerican: -110 },
+      { SportsBook: { Name: "DraftKings" }, BettingOutcomeType: "Away", Participant: "Away", PayoutAmerican: 100 }
+    ]
+  }], "h2h", "", { home: "Chicago Bulls", away: "Philadelphia 76ers" });
+  assert.deepEqual(markets[0].markets[0].outcomes.map(outcome => outcome.name), ["Chicago Bulls", "Philadelphia 76ers"]);
+});
+
 test("SportsDataIO key prefers SPORTSDATAIO_API_KEY and falls back to THE_ODDS_API_KEY", () => {
   assert.equal(sportsDataIOApiKey({ SPORTSDATAIO_API_KEY: " primary ", THE_ODDS_API_KEY: "legacy" }), "primary");
   assert.equal(sportsDataIOApiKey({ SPORTSDATAIO_API_KEY: "  ", THE_ODDS_API_KEY: " legacy\n" }), "legacy");

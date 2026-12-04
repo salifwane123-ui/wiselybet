@@ -91,6 +91,7 @@ const statNames = {
   H: "hits", HR: "home runs", RBI: "RBIs", R: "runs", BB: "walks", HRR: "hits + runs + RBIs", PK: "strikeouts", PHA: "hits allowed",
   PER: "earned runs", POUT: "outs", PYD: "passing yards", PTD: "passing TDs", PCMP: "completions", PATT: "attempts", PINT: "interceptions",
   RYD: "rushing yards", RTD: "rushing TDs", RATT: "carries", REC: "receptions", RECYD: "receiving yards", RECTD: "receiving TDs", TD: "touchdowns scored",
+  ML: "moneyline",
   PRYD: "passing + rushing yards", RRYD: "rushing + receiving yards", GPTS: "game total points", TPTS: "team total points",
   GGL: "game total goals", TGL: "team total goals", GRUN: "game total runs", TRUN: "team total runs"
 };
@@ -102,6 +103,24 @@ function scoreCurrent(tracker, scope, game) {
   for (const team of game.teams || []) scores[team.homeAway] = Number.parseInt(team.score, 10) || 0;
   if (scope === "game") return (scores.home || 0) + (scores.away || 0);
   return scores[normalize(tracker.name) === normalize(tracker.away) ? "away" : "home"] || 0;
+}
+function moneylineScore(tracker, game) {
+  const teams = Array.isArray(game?.teams) ? game.teams : [];
+  const home = teams.find(team => team.homeAway === "home");
+  const away = teams.find(team => team.homeAway === "away");
+  if (!home || !away) return null;
+  const homeScore = typeof home.score === "number" || typeof home.score === "string" && home.score.trim()
+    ? Number(home.score) : NaN;
+  const awayScore = typeof away.score === "number" || typeof away.score === "string" && away.score.trim()
+    ? Number(away.score) : NaN;
+  if (!Number.isFinite(homeScore) || !Number.isFinite(awayScore)) return null;
+  const homeName = normalize(tracker.home), awayName = normalize(tracker.away);
+  const selectedHome = normalize(tracker.name) === homeName;
+  const selectedAway = normalize(tracker.name) === awayName;
+  if (!homeName || !awayName || selectedHome === selectedAway) return null;
+  const selectedScore = selectedHome ? homeScore : awayScore;
+  const opponentScore = selectedHome ? awayScore : homeScore;
+  return { current: selectedScore > opponentScore ? 1 : 0, tied: selectedScore === opponentScore };
 }
 
 function findAthlete(game, name) {
@@ -175,6 +194,23 @@ function injuryText(name, injury) {
 // Picks saved before Unders existed have no side and are Overs.
 export function trackerAlerts(tracker, previous, game, allowed = () => true) {
   const messages = [];
+  if (tracker.stat === "ML") {
+    const score = game.state === "pre" ? { current: 0, tied: false } : moneylineScore(tracker, game);
+    if (!score) return { next: previous || { current: 0, done: false, outcome: "live" }, messages };
+    const done = game.state === "post";
+    const outcome = done ? score.tied ? "void" : score.current ? "won" : "lost" : "live";
+    const next = { ...score, done, outcome };
+    if (previous && !previous.done && done && allowed("score")) {
+      const hit = outcome === "won", voided = outcome === "void";
+      messages.push({
+        title: voided ? "↩️ Final — moneyline no action" : hit ? "✅ Final — moneyline hit" : "❌ Final — moneyline missed",
+        body: voided ? `${tracker.name}: the game finished tied. Check your sportsbook's moneyline rules.`
+          : `${tracker.name}: ${hit ? "won" : "lost"} the game. Check your sportsbook for settlement.`,
+        tag: `final-${tracker.key}`
+      });
+    }
+    return { next, messages };
+  }
   if (tennisSupport.isTennis(tracker.sport)) {
     const pending = previous || { current: 0, done: false, outcome: "live" };
     if (!game.tennis?.complete || game.tennis.review) return { next: pending, messages };
@@ -303,6 +339,11 @@ export function trackerDisplayStatus(tracker, game) {
     }
     const result = trackerAlerts(tracker, null, game).next;
     return result.done ? { state, outcome: result.outcome, current: result.current } : { state, outcome: "unknown", current: null };
+  }
+  if (tracker.stat === "ML") {
+    if (!moneylineScore(tracker, game)) return { state, outcome: "unknown", current: null };
+    const result = trackerAlerts(tracker, null, game).next;
+    return { state, outcome: result.outcome, current: result.current };
   }
   const scope = scoreTrackerStats[tracker.stat];
   if (!scope && !Object.hasOwn(statNames, tracker.stat)) return { state, outcome: "unknown", current: null };

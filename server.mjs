@@ -116,6 +116,7 @@ playerPropMarkets.americanfootball_nfl = new Set([...playerPropMarkets.americanf
 for (const [key, league] of Object.entries(soccerSupport.leagues)) {
   if (league.props) playerPropMarkets[key] = new Set([...soccerSupport.markets.map(([market]) => market), "totals", "team_totals"]);
 }
+for (const markets of Object.values(playerPropMarkets)) markets.add("h2h");
 function registerTennisSports(sports) {
   for (const sport of sports || []) {
     if (!sport.active || !tennisSupport.isTennis(sport.key)) continue;
@@ -126,7 +127,7 @@ function registerTennisSports(sports) {
 // Game-level Over/Unders (the whole game's and one team's score) ride the same event-odds path as player props.
 const gameTotalMarkets = new Set(["totals", "team_totals"]);
 // Every supported prop market has an "_alternate" ladder at the odds provider except these.
-const marketsWithoutAlternates = new Set(["batter_stolen_bases", "player_anytime_td"]);
+const marketsWithoutAlternates = new Set(["batter_stolen_bases", "player_anytime_td", "h2h"]);
 // Player ladders are "{market}_alternate"; The Odds API names game total ladders "alternate_{market}", while
 // the SportsDataIO adapter normalizes every alternate to "{market}_alternate".
 const alternateMarketKey = market => (gameTotalMarkets.has(market) && oddsProvider !== "sportsdataio" ? `alternate_${market}` : `${market}_alternate`);
@@ -775,7 +776,7 @@ async function parlayEventOdds(sport, event, book, premium, now, rankBy = "stren
     ? markets.flatMap(market => marketsWithoutAlternates.has(market) ? [market] : [market, alternateMarketKey(market)])
     : markets;
   const allMarkets = withAlternates(sportMarkets).join(",");
-  const guestMarkets = withAlternates(sportMarkets.slice(0, 1)).join(",");
+  const guestMarkets = withAlternates([...new Set([...sportMarkets.slice(0, 1), ...(sportMarkets.includes("h2h") ? ["h2h"] : [])])]).join(",");
   const full = { regions, markets: allMarkets, oddsFormat: "decimal", includeLinks: "true" };
   let entry = await load(premium ? full : { ...full, markets: guestMarkets });
   if (us2Books.has(book) && !regions.split(",").map(region => region.trim()).includes("us2")) {
@@ -797,8 +798,9 @@ async function buildParlayResponse(sport, book, premium, { maxGames = parlayRule
   const contextOnly = rankBy === "live-performance" && contextParlaySport(sport);
   const allowedMarkets = totals === "only" ? bestParlayMarkets[sport].filter(market => gameTotalMarkets.has(market))
     : totals ? bestParlayMarkets[sport] : bestParlayMarkets[sport].filter(market => !gameTotalMarkets.has(market));
-  const sportMarkets = stat ? (premium ? allowedMarkets : allowedMarkets.slice(0, 1)).filter(market => market === stat) : allowedMarkets;
-  const markets = premium ? sportMarkets : sportMarkets.slice(0, 1);
+  const guestParlayMarkets = [...allowedMarkets.slice(0, 1), ...(allowedMarkets.includes("h2h") ? ["h2h"] : [])];
+  const sportMarkets = stat ? (premium ? allowedMarkets : guestParlayMarkets).filter(market => market === stat) : allowedMarkets;
+  const markets = premium ? sportMarkets : [...sportMarkets.slice(0, 1), ...(sportMarkets.includes("h2h") ? ["h2h"] : [])];
   if (!markets.length) return {
     sport, book, side: sideFilter, rankBy, ...(gameFilter ? { gameFilter } : {}), scope: "none", markets: [],
     games: 0, bookGames: 0, legs: [], alternates: [], injuryCheck: false, injuredSkipped: 0,

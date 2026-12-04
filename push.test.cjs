@@ -32,6 +32,31 @@ test("admin tracker results use verified game data and do not invent outcomes", 
   assert.equal(trackerDisplayStatus(hockey, game).outcome, "unknown");
 });
 
+test("moneyline tracker waits for verified final scores and voids a tied result", async () => {
+  const { trackerAlerts, trackerDisplayStatus } = await import("./push.mjs");
+  const tracker = {
+    key: "moneyline", name: "Home", home: "Home", away: "Away", sport: "americanfootball_nfl", stat: "ML", target: 1
+  };
+  const game = {
+    state: "in", teams: [{ homeAway: "home", score: "14" }, { homeAway: "away", score: "10" }]
+  };
+  const live = trackerAlerts(tracker, null, game).next;
+  assert.equal(live.outcome, "live");
+  assert.equal(live.current, 1);
+  assert.equal(trackerDisplayStatus(tracker, game).outcome, "live");
+  const final = { ...game, state: "post" };
+  assert.equal(trackerAlerts(tracker, live, final).next.outcome, "won");
+  assert.equal(trackerAlerts(tracker, live, { ...final, teams: [
+    { homeAway: "home", score: "14" }, { homeAway: "away", score: "14" }
+  ] }).next.outcome, "void");
+  assert.equal(trackerDisplayStatus(tracker, { ...final, teams: [
+    { homeAway: "home", score: "14" }, { homeAway: "away", score: "14" }
+  ] }).outcome, "void");
+  assert.equal(trackerDisplayStatus(tracker, { ...final, teams: [
+    { homeAway: "home", score: "14" }, { homeAway: "away", score: null }
+  ] }).outcome, "unknown");
+});
+
 test("tennis phone alerts wait for a verified final and suppress interrupted or missing results", async () => {
   const { trackerAlerts } = await import("./push.mjs");
   const tracker = { key: "t", sport: "tennis_atp_open", name: "Player A", stat: "TWIN", target: 1 };

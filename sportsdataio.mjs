@@ -231,7 +231,7 @@ function sportsbookName(outcome) {
   return outcome?.SportsBook?.Name || outcome?.Sportsbook?.Name || "";
 }
 
-export function normalizeSportsDataIOMarkets(sport, rawMarkets, requestedMarkets = "", requestedBooks = "") {
+export function normalizeSportsDataIOMarkets(sport, rawMarkets, requestedMarkets = "", requestedBooks = "", eventTeams = {}) {
   const marketFilter = new Set(String(requestedMarkets || "").split(",").filter(Boolean));
   const bookFilter = new Set(String(requestedBooks || "").split(",").filter(Boolean).map(providerKey));
   const books = new Map();
@@ -261,8 +261,10 @@ export function normalizeSportsDataIOMarkets(sport, rawMarkets, requestedMarkets
       const side = /^(over|yes)$/i.test(selection) ? "Over"
         : /^(under|no)$/i.test(selection) ? "Under"
           : selection || participant;
+      const outcomeName = key === "h2h" && /^(home|away)$/i.test(selection)
+        ? eventTeams[selection.toLowerCase()] || side : side;
       const item = {
-        name: side,
+        name: outcomeName,
         ...(prop ? { description: market.PlayerName || participant } : { description: participant }),
         price
       };
@@ -657,7 +659,9 @@ export function createSportsDataIO({ apiKey = "", fetchImpl = globalThis.fetch, 
       error.status = 503;
       throw error;
     }
-    const bookmakers = normalizeSportsDataIOMarkets(sport, [gameMarkets, propMarkets].flat(), requested, parameters.bookmakers || "");
+    const bookmakers = normalizeSportsDataIOMarkets(sport, [gameMarkets, propMarkets].flat(), requested, parameters.bookmakers || "", {
+      home: record.normalized.home_team, away: record.normalized.away_team
+    });
     if (!bookmakers.length) {
       for (const [kind, needed, raw] of [["game", needsGame, gameMarkets], ["props", needsProps, propMarkets]]) {
         if (!needed) continue;

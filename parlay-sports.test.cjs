@@ -273,6 +273,29 @@ test("selected stat limits pricing and legs without unlocking guest-only markets
   assert.equal(priced.length, 2, "no odds are fetched for unavailable or locked stats");
 });
 
+test("the guest moneyline-only filter prices h2h without requesting an alternate ladder", async () => {
+  const { selectSlate } = await import("./best-parlay.mjs");
+  const event = { id: "game", home_team: "Home", away_team: "Away", commence_time: new Date(Date.now() + 3600000).toISOString() };
+  const requested = [];
+  const c = {
+    contextParlaySport: () => false, parlayRules: { maxGames: 8, minLiveLegs: 2 },
+    bestParlayMarkets: { basketball_nba: ["player_points", "h2h"] },
+    gameTotalMarkets: new Set(["totals", "team_totals"]), selectSlate,
+    cached: async (key, ttl, fn) => fn(), fetchPlayerInjuries: async () => [], injuredPlayers: () => new Set(),
+    fetchOddsApi: async () => [event],
+    parlayEventOdds: async (sport, game, book, premium, now, rank, markets) => {
+      requested.push(Array.from(markets)); return {};
+    },
+    buildBestParlay: () => ({ legs: [], alternates: [], bookGames: 0, injuredSkipped: 0 }), console
+  };
+  runInNewContext(slice(server, "async function buildParlayResponse(", "const easternDates"), c);
+  const result = await c.buildParlayResponse("basketball_nba", "fanduel", false, {
+    gameFilter: "upcoming", stat: "h2h"
+  });
+  assert.deepEqual(requested, [["h2h"]]);
+  assert.deepEqual(Array.from(result.markets), ["h2h"]);
+});
+
 test("upcoming NBA and NFL use real market-based selection with existing safeguards", async () => {
   const { buildBestParlay, combineBestParlays, contextParlaySport, parlayRules, selectSlate } = await import("./best-parlay.mjs");
   const at = Date.now(), marketBySport = { basketball_nba: "player_points", americanfootball_nfl: "player_pass_yds" };
@@ -465,7 +488,8 @@ test("stat options reflect supported markets for selected sports and share commo
     ["player_points", "Points"], ["player_assists", "Assists"], ["player_shots_on_goal", "Shots on goal"],
     ["player_total_saves", "Goalie saves"], ["player_goals", "Goals"] ] };
   const choices = c.bestParlayStatOptions();
-  assert.deepEqual(Array.from(choices, item => item.value), ["player_points", "player_rebounds", "player_assists", "player_shots_on_goal", "player_total_saves"]);
+  assert.deepEqual(Array.from(choices, item => item.value), ["player_points", "player_rebounds", "player_assists", "h2h", "player_shots_on_goal", "player_total_saves"]);
+  assert.match(choices.find(item => item.value === "h2h").label, /Moneyline/);
   assert.match(choices.find(item => item.value === "player_assists").label, /NBA.*NHL/);
   assert.ok(!choices.some(item => item.value === "player_goals" || item.value === "totals"));
 });

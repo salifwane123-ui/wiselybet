@@ -30,6 +30,7 @@ const code = [
   slice("    // Adds a pick to a parlay, or as a single pick", "    const historyKey = "),
   slice("    const historyKey = ", "    function historyRecord()"),
   slice("    function paceModel(tracker) {", "    function baseballRead("),
+  slice("    function assessTracker(tracker, snapshot) {", "    function gameRecap(tracker, snapshot) {"),
   slice("    // Copies of a pick in several parlays pop for the same play", "    // Sparks and confetti flying out"),
   slice("    // Add to tracker puts the whole parlay in the tracker", "    // A short note that the picks are in the tracker, with Undo."),
   slice("    function normalizeName(", "    function normalizeSignalName("),
@@ -76,9 +77,9 @@ const context = {
   playCashSound: function cash() {},
   playScoreSound: function score() {},
   pollTrackers: async () => {},
-  trackerStats: { PTS: { label: "Points", short: "PTS" }, REB: { label: "Rebounds", short: "REB" }, AST: { label: "Assists", short: "AST" }, H: { label: "Hits", short: "H" } },
+  trackerStats: { PTS: { label: "Points", short: "PTS" }, REB: { label: "Rebounds", short: "REB" }, AST: { label: "Assists", short: "AST" }, H: { label: "Hits", short: "H" }, ML: { label: "Moneyline", short: "ML" } },
   isFootballSport: sport => sport === "americanfootball_nfl" || sport === "americanfootball_ncaaf",
-  marketToTrackerStatBySport: { basketball_nba: { player_points: "PTS", player_rebounds: "REB", player_assists: "AST" } },
+  marketToTrackerStatBySport: { basketball_nba: { player_points: "PTS", player_rebounds: "REB", player_assists: "AST", h2h: "ML" } },
   sportsbookTitle: key => ({ draftkings: "DraftKings", fanduel: "FanDuel" })[key] || key,
   propMarketPhrase: (sport, market) => market === "player_rebounds" ? "rebounds" : "points",
   element: (tag, className, text = "") => ({
@@ -89,8 +90,8 @@ const context = {
   bpReview: { dataset: {}, hidden: true, title: "", classList: { toggle: noop }, replaceChildren: noop }
 };
 const page = runInNewContext(`${code}
-({ trackerSide, isUnderPick, pickGoal, pickScore, pickOutcome, chooseBookLine, parlayStatus, trackerKey, underProjection, underChance, underRead,
-   trackerInsight, trackerMonitorCounts,
+({ trackerSide, isUnderPick, pickGoal, pickScore, pickOutcome, chooseBookLine, parlayStatus, trackerKey, underProjection, underChance, underRead, moneylineScore,
+   trackerInsight, trackerMonitorCounts, assessTracker,
    pickIdentity, pickSlot, pickCopyIn, addTracker, placeTrackedPick, deleteParlay, recordHistory, readHistory, goalReachedNames, firstAnnouncement,
    playOnce, bestParlayPicks, trackBestParlayPicks, addBestParlayToTracker, parlayWinOdds, bestParlayLegsFor, bestParlayPlayerKey, rememberBestParlayRemoved,
    forgetBestParlayRemoved, syncBestParlayRemoved, trackerClock, suggestionsSettled, bookSuggestionPending, removalSuggestionPending,
@@ -100,6 +101,37 @@ const plain = value => JSON.parse(JSON.stringify(value));
 
 test("historical suggested parlays cannot enter the tracker as current picks", () => {
   assert.throws(() => page.trackBestParlayPicks([], { previous: true }, true), /Previous suggestions are read-only/);
+});
+
+test("moneyline suggestions create team-winner tracker picks that settle only at the final", () => {
+  const leg = {
+    sport: "basketball_nba", eventId: "e1", player: "Boston Celtics", market: "h2h", line: 0.5,
+    side: "over", price: 1.8, home: "Boston Celtics", away: "New York Knicks", start: "2025-01-15T00:30:00Z"
+  };
+  const picks = page.bestParlayPicks([leg], "basketball_nba");
+  assert.equal(picks[0].stat, "ML");
+  const result = page.trackBestParlayPicks([leg], { sport: "basketball_nba", book: "draftkings" }, true);
+  const tracker = context.trackers.find(item => item.stat === "ML");
+  assert.equal(result.added.length, 1);
+  assert.deepEqual([tracker.name, tracker.target, tracker.home, tracker.away, tracker.odds.price],
+    ["Boston Celtics", 1, "Boston Celtics", "New York Knicks", 1.8]);
+  assert.equal(page.pickGoal(tracker), "To win");
+  assert.equal(page.pickOutcome(tracker, { state: "in", current: 1 }), "live");
+  assert.equal(page.pickOutcome(tracker, { state: "post", current: 1, tied: false }), "won");
+  assert.equal(page.pickOutcome(tracker, { state: "post", current: 0, tied: true }), "void");
+  assert.equal(page.pickOutcome(tracker, { state: "post", current: 1, error: "Scores unavailable" }), "live");
+  assert.deepEqual(plain(page.assessTracker(tracker, { state: "in", current: 1, tied: false })), {
+    level: "pending", text: "Boston Celtics is leading."
+  });
+  assert.deepEqual(plain(page.assessTracker(tracker, { state: "post", current: 0, tied: true })), {
+    level: "pending", text: "Final — tied game; check your sportsbook's moneyline rules."
+  });
+  assert.deepEqual(plain(page.moneylineScore(tracker, {
+    teams: [{ homeAway: "home", score: "10" }, { homeAway: "away", score: "7" }]
+  })), { current: 1, tied: false });
+  assert.equal(page.moneylineScore(tracker, {
+    teams: [{ homeAway: "home", score: "10" }, { homeAway: "away", score: null }]
+  }), null);
 });
 
 test("failed parlay legs keep stats and history but stop score animations and notifications", () => {

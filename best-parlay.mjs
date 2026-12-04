@@ -1,5 +1,5 @@
-// The "Best parlay" at the top of the board: the strongest player-prop Overs and Unders at one sportsbook. While games are
-// in progress it is built from them alone, using each player's live box score; otherwise from the next few hours.
+// The "Best parlay" at the top of the board: the strongest eligible market picks at one sportsbook. While games are
+// in progress it uses supported live reads; otherwise it builds from upcoming games.
 // Pure functions only; server.mjs fetches and caches provider data.
 
 import soccerSupport from "./soccer.js";
@@ -15,7 +15,8 @@ export const bestParlayMarkets = parlayAlerts.supportedMarkets(soccerSupport);
 // Game-level Over/Unders join the parlay flow as "players": the whole game (keyed by the matchup) or one team.
 export const scoreParlayMarkets = new Set(["totals", "team_totals"]);
 // The Odds API names game total ladders "alternate_{market}"; adapters may use "{market}_alternate".
-const alternateKeysFor = market => (scoreParlayMarkets.has(market) ? [`${market}_alternate`, `alternate_${market}`] : [`${market}_alternate`]);
+const alternateKeysFor = market => market === "h2h" ? [] :
+  (scoreParlayMarkets.has(market) ? [`${market}_alternate`, `alternate_${market}`] : [`${market}_alternate`]);
 const scoreUnit = sport => (tennisSupport.isTennis(sport) ? "games" : sport === "icehockey_nhl" || soccerSupport.isSoccer(sport) ? "goals" : sport === "baseball_mlb" ? "runs" : "points");
 
 // The sportsbooks offered in the app's sportsbook pickers.
@@ -931,6 +932,23 @@ function suggestionQuoteIsFresh(market, bookmaker, fetchedAt, now, limit) {
 function playerLines(market, gameSubject = "") {
   const players = new Map();
   const marketKeyName = String(market?.key || "");
+  if (marketKeyName === "h2h") {
+    // Pair each team's price with its opponent's only for no-vig math; moneyline legs themselves are always team wins.
+    const outcomes = market?.outcomes || [];
+    if (outcomes.length !== 2 || outcomes.some(outcome => typeof outcome?.name !== "string" ||
+        !outcome.name.trim() || typeof outcome.price !== "number" || !(outcome.price > 1)) ||
+        normalizePlayerName(outcomes[0].name) === normalizePlayerName(outcomes[1].name)) return players;
+    for (let index = 0; index < outcomes.length; index += 1) {
+      const outcome = outcomes[index], opponent = outcomes[1 - index];
+      const player = outcome.name.trim(), key = normalizePlayerName(player);
+      if (!key) continue;
+      players.set(key, { player, lines: new Map([[0.5, {
+        over: { ...outcome, alternate: false, marketUpdatedAt: market.last_update },
+        under: { ...opponent, alternate: false, marketUpdatedAt: market.last_update }
+      }]]) });
+    }
+    return players;
+  }
   const alternate = marketKeyName.endsWith("_alternate") || marketKeyName.startsWith("alternate_");
   const wholeGame = marketKeyName.replace(/^alternate_/, "").replace(/_alternate$/, "") === "totals";
   for (const outcome of market?.outcomes || []) {
@@ -1260,6 +1278,7 @@ export function buildBestParlay({
     let offered = false;
     const gameSubject = [event.home_team, event.away_team].filter(Boolean).join(" vs ") || "Game total";
     for (const market of markets) {
+      if (market === "h2h" && event.live) continue;
       const marketKeys = rankBy === "lowest-line" || liveOnly || pregame ? [market, ...alternateKeysFor(market)] : [market];
       const targetMarkets = (target.markets || []).filter(item => marketKeys.includes(item?.key));
       if (!targetMarkets.length) continue;
@@ -1271,7 +1290,8 @@ export function buildBestParlay({
       const comparisonBooks = new Set();
       for (const bookmaker of bookmakers) {
         if (!bookmaker?.key || comparisonBooks.has(bookmaker.key)) continue;
-        const fresh = (bookmaker.markets || []).filter(item => marketKeys.includes(item?.key) && eligibleQuote(item, bookmaker));
+        const fresh = (bookmaker.markets || []).filter(item => (market === "h2h" ? item?.key === "h2h" : marketKeys.includes(item?.key)) &&
+          eligibleQuote(item, bookmaker));
         if (!fresh.length) continue;
         comparisonBooks.add(bookmaker.key);
         bookQuotes.push({ key: bookmaker.key, title: String(bookmaker.title || bookmaker.key),
@@ -1283,7 +1303,8 @@ export function buildBestParlay({
       const seenBooks = new Set();
       for (const bookmaker of contextOnly ? [] : bookmakers) {
         // Pre-game percentages come from every book's main lines alone, as on the Player Props page.
-        const bookMarkets = (bookmaker?.markets || []).filter(item => (pregame && !smart ? item?.key === market : marketKeys.includes(item?.key)) &&
+        const bookMarkets = (bookmaker?.markets || []).filter(item => (market === "h2h" ? item?.key === "h2h" :
+          pregame && !smart ? item?.key === market : marketKeys.includes(item?.key)) &&
           eligibleQuote(item, bookmaker));
         if (bookMarkets.length && (!smart || bookmaker.key && !seenBooks.has(bookmaker.key))) {
           quotes.push(playerLinesAcrossMarkets(bookMarkets, gameSubject));
@@ -1309,7 +1330,7 @@ export function buildBestParlay({
           }
           if (contextOnly) {
             for (const side of sides) {
-              if (market === "match_winner" && side !== "over") continue;
+              if ((market === "match_winner" || market === "h2h") && side !== "over") continue;
               if (side === "over" && competitionRisk) continue;
               if (!main[side] || !parlayAlerts.suggestionPriceAllowed(main[side].price)) continue;
               liveChecked.add(key);
@@ -1342,7 +1363,7 @@ export function buildBestParlay({
             lineBooks = chances.length;
           }
           for (const side of sides) {
-            if (market === "match_winner" && side !== "over") continue;
+            if ((market === "match_winner" || market === "h2h") && side !== "over") continue;
             if (side === "over" && competitionRisk) continue;
             const outcome = main[side];
             if (!outcome || !parlayAlerts.suggestionPriceAllowed(outcome.price)) continue;
@@ -1778,6 +1799,10 @@ export function reviewParlayLeg({ sport, market, player, side, line, book, odds,
     }
     if (game?.state === "post") return finish("final", { notes: [{ tone: "neutral", text: "The match is over; confirm settlement with your sportsbook." }] });
     return finish("kept", { notes: [{ tone: "neutral", text: "Tennis picks are not re-lined or settled by this review; the tracker waits for a verified final." }] });
+  }
+  if (market === "h2h") {
+    if (game?.state === "post") return finish("final", { notes: [{ tone: "neutral", text: "The game is over; confirm settlement with your sportsbook." }] });
+    return finish("kept", { notes: [{ tone: "neutral", text: "Moneyline picks follow the final scoreboard; this review does not change the selected team." }] });
   }
   if (game?.state === "post") return finish("final", { notes: [{ tone: "neutral", text: "The game is over" }] });
   // Game and team totals settle on the scoreboard; the review only reports hits, it does not re-line them.

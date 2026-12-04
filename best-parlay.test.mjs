@@ -174,8 +174,39 @@ test("each sport's first core market is the one guests can open", () => {
   assert.equal(bestParlayMarkets.icehockey_nhl[0], "player_points");
   assert.equal(bestParlayMarkets.baseball_mlb[0], "batter_hits");
   assert.equal(bestParlayMarkets.americanfootball_nfl[0], "player_pass_yds");
+  assert.ok(bestParlayMarkets.basketball_nba.includes("h2h"));
+  assert.ok(bestParlayMarkets.soccer_epl.includes("h2h"));
   assert.equal(parlayBooks.size, 14);
   assert.ok(parlayBooks.has("williamhill_us") && !parlayBooks.has("pinnacle"));
+});
+
+test("two-way h2h quotes create pre-game moneyline legs but never reverse for Under or run live", () => {
+  const event = game("moneyline", now + hour);
+  const market = (home, away) => ({ key: "h2h", last_update: iso(now), outcomes: [
+    { name: event.home_team, price: home },
+    { name: event.away_team, price: away }
+  ] });
+  const data = { bookmakers: ["draftkings", "fanduel"].map((key, index) => ({
+    key, last_update: iso(now), markets: [market(index ? 1.55 : 1.5, index ? 2.4 : 2.5)]
+  })) };
+  const oddsByEvent = new Map([[event.id, { data, fetchedAt: now }]]);
+  const buildMoneyline = (sideFilter = "all", gameEvent = event) => buildBestParlay({
+    events: [gameEvent], oddsByEvent, book: "draftkings", markets: ["h2h"], sport: "basketball_nba",
+    now, rankBy: "pregame-probability", sideFilter
+  });
+  const picks = buildMoneyline().legs;
+  assert.equal(picks.length, 1);
+  assert.deepEqual([picks[0].market, picks[0].player, picks[0].side, picks[0].line], [
+    "h2h", event.home_team, "over", 0.5
+  ]);
+  assert.ok(picks[0].probability >= 0.55);
+  assert.equal(buildMoneyline("under").legs.length, 0);
+  assert.equal(buildMoneyline("all", { ...event, live: true }).legs.length, 0);
+  const threeWay = { bookmakers: data.bookmakers.map(book => ({ ...book, markets: [{
+    ...book.markets[0], outcomes: [...book.markets[0].outcomes, { name: "Draw", price: 4 }]
+  }] })) };
+  assert.deepEqual(buildBestParlay({ events: [event], oddsByEvent: new Map([[event.id, { data: threeWay, fetchedAt: now }]]),
+    book: "draftkings", markets: ["h2h"], sport: "soccer_epl", now, rankBy: "pregame-probability" }).legs, []);
 });
 
 test("the slate is games in progress (latest start first), then starts within 12 hours", () => {

@@ -22,7 +22,7 @@ async function setup({ start = initialTime + 3 * 60 * minute, empty = false, mis
   const context = {
     tennisSupport: require("./tennis.js"),
     Date: class extends Date { static now() { return now; } },
-    propsTtlMs, bestParlayMarkets, regions: "us", oddsProvider, marketsWithoutAlternates: new Set(),
+    propsTtlMs, bestParlayMarkets, regions: "us", oddsProvider, marketsWithoutAlternates: new Set(["h2h"]),
     alternateMarketKey: market => `${market}_alternate`,
     sportsDataIO: { request: async () => { throw new Error("SportsDataIO was not expected"); } },
     requestOddsApi: async (path, parameters) => {
@@ -104,7 +104,7 @@ test("parlays, guests and player props reuse a full price response without expos
   assert.equal(requests.length, 1);
   assert.equal(prop.oddsFetchedAt, new Date(initialTime).toISOString());
   assert.deepEqual(Array.from(prop.bookmakers[0].markets, market => market.key), ["player_points"]);
-  assert.deepEqual(Array.from(guest.data.bookmakers[0].markets, market => market.key), ["player_points", "player_points_alternate"]);
+  assert.deepEqual(Array.from(guest.data.bookmakers[0].markets, market => market.key), ["h2h", "player_points", "player_points_alternate"]);
   assert.equal(guest.fetchedAt, full.fetchedAt);
   assert.deepEqual(plain(full), before, "filtering a subset must not mutate the shared response");
 });
