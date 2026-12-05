@@ -33,7 +33,7 @@ test("player dashboards show actual market data and label missing history rather
     createFollowButton: () => node("button", "follow"),
     createLockedButton: () => node("a", "locked"),
     formatAmericanOdds: price => `price:${price}`,
-    propMarketSelect: { selectedOptions: [{ textContent: "Points" }] },
+    propMarketSelect: { value: "player_points", selectedOptions: [{ textContent: "Points" }] },
     window: { wiselyPremium: true }
   };
   runInNewContext(between(html, "    function renderPropOddsHistory(", "    async function loadPlayerProps("), context);
@@ -79,40 +79,115 @@ test("player dashboards show actual market data and label missing history rather
   assert.ok(text(missing).some(value => value.includes("recent games returned")));
 });
 
-test("player dashboards load recent statistics only when requested", async () => {
+test("player dashboards load automatically, deduplicate redraws and retry rate limits in sequence", async () => {
   const node = (tag, cls, text = "") => ({
-    tag, cls, textContent: text, children: [], dataset: {}, listeners: {},
+    tag, cls, textContent: text, children: [], dataset: {}, isConnected: true,
     append(...items) { this.children.push(...items); },
-    addEventListener(name, callback) { this.listeners[name] = callback; },
     remove() { this.removed = true; }
   });
-  const calls = [];
+  const calls = [], timers = [];
   const context = {
-    URLSearchParams, element: node,
+    URLSearchParams, AbortSignal, element: node,
+    document: { hidden: false },
+    sportSelect: { value: "basketball_nba" },
+    propEventSelect: { value: "game" },
+    playerPicksElement: { hidden: false },
     createPickVisual: () => node("span", "visual"),
     createFollowButton: () => node("button", "follow"),
     createLockedButton: () => node("a", "locked"),
     formatAmericanOdds: String,
-    propMarketSelect: { selectedOptions: [{ textContent: "Points" }] },
-    window: { wiselyPremium: true },
+    propMarketSelect: { value: "player_points", selectedOptions: [{ textContent: "Points" }] },
+    window: { wiselyPremium: true, setTimeout: (callback, delay) => timers.push({ callback, delay }) },
     getJson: async path => {
       calls.push(path);
+      if (calls.length === 1) throw Object.assign(new Error("Busy"), { status: 429 });
       return { scope: "previous 120 days", checkedAt: new Date().toISOString(),
         games: [{ date: "2026-12-01", stats: { pts: 25 } }] };
     }
   };
   runInNewContext(between(html, "    function renderPropOddsHistory(", "    async function loadPlayerProps("), context);
   const line = { point: 20.5, sides: new Map() };
-  const card = context.createPropDashboard({ player: "Jaylen Brown", lines: [line] }, "basketball_nba",
-    { home_team: "Boston Celtics", away_team: "New York Knicks", commence_time: "2026-12-05T00:00:00Z" }, "player_points", "game", 0);
-  const performance = card.children[0].children[1].children[0];
-  const button = performance.children.find(child => child.tag === "button");
-  assert.equal(calls.length, 0);
-  await button.listeners.click();
-  assert.equal(calls.length, 1);
+  const dashboard = player => context.createPropDashboard({ player, lines: [line] }, "basketball_nba",
+    { home_team: "Boston Celtics", away_team: "New York Knicks", commence_time: "2026-12-05T00:00:00Z" }, "player_points", "game", 0)
+    .children[0].children[1].children[0];
+  const first = dashboard("Jaylen Brown");
+  first.isConnected = false;
+  const redrawn = dashboard("Jaylen Brown");
+  const second = dashboard("Another Player");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 1, "The second player waits while the provider is rate-limited");
   assert.match(calls[0], /^\/api\/player-performance\?/);
-  assert.equal(button.removed, true);
-  assert.ok(performance.children.some(child => child.textContent.includes("Average: 25")));
+  assert.equal(timers[0].delay, 65000);
+  assert.match(redrawn.children[1].textContent, /continue automatically/);
+  assert.equal(redrawn.children.some(child => child.tag === "button"), false);
+  timers[0].callback();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 3, "The redrawn card shares the same request");
+  assert.ok(redrawn.children.some(child => child.textContent.includes("Average: 25")));
+  assert.ok(second.children.some(child => child.textContent.includes("Average: 25")));
+  assert.ok(!first.children.some(child => child.textContent.includes("Average: 25")));
+  const cached = dashboard("Jaylen Brown");
+  assert.ok(cached.children.some(child => child.textContent.includes("Average: 25")));
+  assert.equal(calls.length, 3);
+});
+
+test("automatic player statistics show provider errors without inventing results", async () => {
+  const node = (tag, cls, text = "") => ({
+    tag, cls, textContent: text, children: [], dataset: {}, isConnected: true,
+    append(...items) { this.children.push(...items); }
+  });
+  const context = {
+    URLSearchParams, AbortSignal, element: node, document: { hidden: false },
+    sportSelect: { value: "basketball_nba" }, propEventSelect: { value: "game" }, playerPicksElement: { hidden: false },
+    createPickVisual: () => node("span", "visual"), createFollowButton: () => node("button", "follow"),
+    createLockedButton: () => node("a", "locked"), formatAmericanOdds: String,
+    propMarketSelect: { value: "player_points", selectedOptions: [{ textContent: "Points" }] }, window: { wiselyPremium: true },
+    getJson: async () => { throw new Error("Statistics provider rejected account access."); }
+  };
+  runInNewContext(between(html, "    function renderPropOddsHistory(", "    async function loadPlayerProps("), context);
+  const card = context.createPropDashboard({ player: "Player", lines: [{ point: 20.5, sides: new Map() }] }, "basketball_nba",
+    { home_team: "Home", away_team: "Away", commence_time: "2026-12-05T00:00:00Z" }, "player_points", "game", 0);
+  await new Promise(resolve => setImmediate(resolve));
+  const performance = card.children[0].children[1].children[0];
+  assert.match(performance.children[1].textContent, /rejected account access/);
+  assert.ok(!performance.children.some(child => child.textContent.includes("Average:")));
+});
+
+test("automatic statistics skip queued players after changing games", async () => {
+  const node = (tag, cls, text = "") => ({
+    tag, cls, textContent: text, children: [], dataset: {}, isConnected: true,
+    append(...items) { this.children.push(...items); }, remove() {}
+  });
+  let finishFirst;
+  const calls = [];
+  const data = { scope: "previous 120 days", checkedAt: new Date().toISOString(), games: [] };
+  const context = {
+    URLSearchParams, AbortSignal, element: node, document: { hidden: false },
+    sportSelect: { value: "basketball_nba" }, propEventSelect: { value: "old" }, playerPicksElement: { hidden: false },
+    createPickVisual: () => node("span", "visual"), createFollowButton: () => node("button", "follow"),
+    createLockedButton: () => node("a", "locked"), formatAmericanOdds: String,
+    propMarketSelect: { value: "player_points", selectedOptions: [{ textContent: "Points" }] }, window: { wiselyPremium: true },
+    getJson: path => {
+      calls.push(path);
+      return calls.length === 1 ? new Promise(resolve => { finishFirst = resolve; }) : Promise.resolve(data);
+    }
+  };
+  runInNewContext(between(html, "    function renderPropOddsHistory(", "    async function loadPlayerProps("), context);
+  const event = { home_team: "Home", away_team: "Away", commence_time: "2026-12-05T00:00:00Z" };
+  const make = (name, id) => context.createPropDashboard({ player: name, lines: [{ point: 20.5, sides: new Map() }] },
+    "basketball_nba", event, "player_points", id, 0).children[0].children[1].children[0];
+  const first = make("First Player", "old"), queued = make("Queued Player", "old");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 1);
+  first.isConnected = false;
+  queued.isConnected = false;
+  context.propEventSelect.value = "new";
+  const current = make("Current Player", "new");
+  finishFirst(data);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 2);
+  assert.match(calls[1], /Current\+Player/);
+  assert.ok(current.children.some(child => child.textContent.includes("No values")));
 });
 
 test("names are compared without accents, punctuation, case or generational suffixes", () => {

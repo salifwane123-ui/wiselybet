@@ -3918,8 +3918,6 @@
       display: grid; min-height: 95px; place-items: center; padding: 14px 8px; color: #b2bca9;
       text-align: center; font-size: .75rem; line-height: 1.5;
     }
-    .prop-performance-load { margin-top: 10px; padding: 8px 12px; border: 1px solid rgba(201,239,91,.38); border-radius: 8px; background: rgba(201,239,91,.1); color: inherit; font: inherit; font-size: .75rem; cursor: pointer; }
-    .prop-performance-load:disabled { opacity: .6; cursor: wait; }
     .prop-performance-list { margin-top: 8px; }
     .prop-odds-chart {
       display: block; width: 100%; height: 110px; margin-top: 12px; border-radius: 8px;
@@ -5796,16 +5794,16 @@
       renderLiveScores([]);
     }
 
-    async function getJson(path) {
+    async function getJson(path, options) {
       let response;
       try {
-        response = await fetch(path);
+        response = await fetch(path, options);
       } catch {
         throw new Error(navigator.onLine === false
           ? "You are offline. Reconnect to load fresh data."
           : "Can't reach the server right now. Check your connection and try again.");
       }
-      if (response.status === 429) throw new Error("Too many requests — please wait a moment and retry.");
+      if (response.status === 429) throw Object.assign(new Error("Too many requests — please wait a moment and retry."), { status: 429 });
       const text = await response.text();
       let body;
       try {
@@ -8752,6 +8750,9 @@
     }
 
     const propPerformanceCache = new Map();
+    const propPerformancePending = new Map();
+    const propPerformanceTargets = new Map();
+    let propPerformanceQueue = Promise.resolve();
     const propPerformanceFields = {
       player_points: ["pts"], player_rebounds: ["reb"], player_assists: ["ast"], player_threes: ["fg3m"],
       player_blocks: ["blk"], player_steals: ["stl"], player_turnovers: ["turnover"],
@@ -8785,6 +8786,41 @@
         element("p", "prop-dashboard-muted", `Checked ${new Date(data.checkedAt).toLocaleString()}. Past results do not predict future performance.`));
     }
 
+    function queuePropPerformance(key, current) {
+      if (propPerformancePending.has(key)) return;
+      const task = propPerformanceQueue.then(async () => {
+        while (current()) {
+          try {
+            return await getJson(`/api/player-performance?${key}`, { signal: AbortSignal.timeout(20000) });
+          } catch (error) {
+            if (error.status !== 429) throw error;
+            const target = propPerformanceTargets.get(key);
+            if (target) target.status.textContent = "Waiting for the statistics provider; loading will continue automatically.";
+            await new Promise(resolve => window.setTimeout(resolve, 65000));
+          }
+        }
+        throw new Error("Statistics loading paused.");
+      });
+      propPerformancePending.set(key, task);
+      propPerformanceQueue = task.then(() => {}, () => {});
+      task.then(data => {
+        propPerformanceCache.set(key, data);
+        if (propPerformanceCache.size > 300) propPerformanceCache.delete(propPerformanceCache.keys().next().value);
+        const target = propPerformanceTargets.get(key);
+        if (target?.container.isConnected) {
+          target.status.remove();
+          renderPropPerformance(target.container, data, target.market);
+        }
+        propPerformanceTargets.delete(key);
+        propPerformancePending.delete(key);
+      }, error => {
+        const target = propPerformanceTargets.get(key);
+        if (target?.container.isConnected) target.status.textContent = error.message || "Player statistics are temporarily unavailable.";
+        propPerformanceTargets.delete(key);
+        propPerformancePending.delete(key);
+      });
+    }
+
     function createPropDashboard(playerGroup, sport, event, market, eventId, rank) {
       const card = element("article", rank === 0 ? "prop-player prop-dashboard-card top-pick" : "prop-player prop-dashboard-card");
       card.dataset.player = playerGroup.player.toLocaleLowerCase();
@@ -8810,25 +8846,11 @@
         const cached = entry && Date.now() - Date.parse(entry.checkedAt) < 60 * 60_000 ? entry : null;
         if (cached) renderPropPerformance(performance, cached, market);
         else {
-          const button = element("button", "prop-performance-load", "Load recent player statistics");
-          button.type = "button";
-          const status = element("p", "prop-dashboard-muted", "Loads up to five reported final games for the selected statistic.");
-          button.addEventListener("click", async () => {
-            button.disabled = true;
-            status.textContent = "Loading player statistics…";
-            try {
-              const data = await getJson(`/api/player-performance?${key}`);
-              propPerformanceCache.set(key, data);
-              if (propPerformanceCache.size > 300) propPerformanceCache.delete(propPerformanceCache.keys().next().value);
-              button.remove();
-              status.remove();
-              renderPropPerformance(performance, data, market);
-            } catch (error) {
-              status.textContent = error.message || "Player statistics are temporarily unavailable.";
-              button.disabled = false;
-            }
-          });
-          performance.append(button, status);
+          const status = element("p", "prop-dashboard-muted", "Loading recent player statistics…");
+          performance.append(status);
+          propPerformanceTargets.set(key, { container: performance, status, market });
+          queuePropPerformance(key, () => sportSelect.value === sport && propEventSelect.value === eventId &&
+            propPerformanceTargets.get(key)?.market === propMarketSelect.value && !playerPicksElement.hidden && !document.hidden);
         }
       }
       const history = element("section", "prop-dashboard-panel");
