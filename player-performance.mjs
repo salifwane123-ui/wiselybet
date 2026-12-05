@@ -22,13 +22,17 @@ export function createPlayerPerformance({ apiKey, fetcher = fetch, now = Date.no
     let response;
     try {
       response = await fetcher(url, { headers: { Authorization: apiKey }, signal: AbortSignal.timeout(15000) });
-    } catch {
+    } catch (error) {
+      console.warn("Player statistics provider request failed:", error?.name || "Error");
       throw fail(503, "The statistics provider is temporarily unavailable.");
     }
     if (!response.ok) {
       console.warn(`Player statistics provider returned HTTP ${response.status}.`);
       throw fail(response.status === 429 ? 429 : 503,
-        response.status === 429 ? "Statistics are busy. Please try again in a minute." : "Player statistics are temporarily unavailable.");
+        response.status === 429 ? "Statistics are busy. Please try again in a minute."
+          : response.status === 401 || response.status === 403
+            ? `Statistics provider rejected account access (HTTP ${response.status}).`
+            : "Player statistics are temporarily unavailable.");
     }
     let body;
     try { body = await response.json(); } catch { throw fail(503, "The statistics provider returned an invalid response."); }

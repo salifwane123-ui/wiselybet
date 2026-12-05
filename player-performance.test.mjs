@@ -71,3 +71,9 @@ test("provider calls are limited and missing keys and invalid requests fail expl
   await assert.rejects(createPlayerPerformance({ now })(input), /not configured/);
   await assert.rejects(read({ ...input, sport: "baseball_mlb" }), error => error.status === 400);
 });
+
+test("rejected provider credentials report the HTTP status without exposing the key", async () => {
+  const read = createPlayerPerformance({ apiKey: "test-key", now,
+    fetcher: async () => ({ ok: false, status: 401 }) });
+  await assert.rejects(read(input), error => error.status === 503 && /HTTP 401/.test(error.message) && !error.message.includes("test-key"));
+});
