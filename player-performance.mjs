@@ -13,7 +13,7 @@ const nameKey = name => playerSearch.prepare(name).compact;
 export function createPlayerPerformance({ apiKey, fetcher = fetch, now = Date.now } = {}) {
   const cache = new Map(), pending = new Map(), requests = [];
   let nbaTeams, nbaTeamsPending;
-  async function request(path, params, requireMeta = true) {
+  async function request(path, params, { requireMeta = true, paginated = false } = {}) {
     const time = now();
     while (requests.length && requests[0] <= time - 60_000) requests.shift();
     if (requests.length >= 4) throw fail(429, "Statistics are busy. Please try again in a minute.");
@@ -37,16 +37,16 @@ export function createPlayerPerformance({ apiKey, fetcher = fetch, now = Date.no
     }
     let body;
     try { body = await response.json(); } catch { throw fail(503, "The statistics provider returned an invalid response."); }
-    if (!Array.isArray(body?.data) || (requireMeta && !body.meta) || body.meta?.next_cursor != null) {
+    if (!Array.isArray(body?.data) || (requireMeta && !body.meta) || (!paginated && body.meta?.next_cursor != null)) {
       throw fail(503, "Player statistics could not be verified completely.");
     }
-    return body.data;
+    return paginated ? body : body.data;
   }
 
   async function getNbaTeams() {
     if (nbaTeams && nbaTeams.expires > now()) return nbaTeams.value;
     if (!nbaTeamsPending) {
-      nbaTeamsPending = request("v1/teams", [["per_page", "100"]], false).then(value => {
+      nbaTeamsPending = request("v1/teams", [["per_page", "100"]], { requireMeta: false }).then(value => {
         nbaTeams = { value, expires: now() + 24 * 60 * 60_000 };
         return value;
       }).finally(() => { nbaTeamsPending = null; });
@@ -66,25 +66,40 @@ export function createPlayerPerformance({ apiKey, fetcher = fetch, now = Date.no
       teams.has(nameKey(item.team?.full_name)) && Number.isSafeInteger(item.id) && item.id > 0);
     if (matches.length !== 1) throw fail(503, "The player and team could not be matched uniquely to the statistics provider.");
     const playerId = matches[0].id;
+    const nextOpponent = nameKey(matches[0].team.full_name) === nameKey(home) ? away : home;
     const date = new Date(start);
     const nbaDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" })
       .formatToParts(date).reduce((parts, part) => ({ ...parts, [part.type]: part.value }), {});
     const nbaGameDate = `${nbaDate.year}-${nbaDate.month}-${nbaDate.day}`;
     const params = [["player_ids[]", String(playerId)], ["per_page", "100"]];
     if (sport === "basketball_nba") {
-      params.push(["start_date", new Date(date.getTime() - 120 * 86400_000).toISOString().slice(0, 10)],
-        ["end_date", date.toISOString().slice(0, 10)]);
+      const year = Number(nbaDate.year) - (Number(nbaDate.month) < 7 ? 1 : 0);
+      params.push(["seasons[]", String(year)], ["end_date", nbaGameDate]);
     } else {
       const year = date.getUTCFullYear() - (date.getUTCMonth() < 3 ? 1 : 0);
       params.push(["seasons[]", String(year)], ["season_types[]", "2"], ["season_types[]", "3"]);
     }
-    const rows = await request(`${prefix}/stats`, params);
+    const rows = [];
+    const cursors = new Set();
+    let cursor;
+    do {
+      const page = await request(`${prefix}/stats`, cursor == null ? params : [...params, ["cursor", String(cursor)]],
+        { paginated: true });
+      rows.push(...page.data);
+      cursor = page.meta.next_cursor;
+      if (cursor != null) {
+        if ((!Number.isSafeInteger(cursor) && typeof cursor !== "string") || String(cursor).trim() === "" || cursors.has(String(cursor))) {
+          throw fail(503, "Player statistics could not be verified completely.");
+        }
+        cursors.add(String(cursor));
+      }
+    } while (cursor != null);
     const recent = rows.filter(row => row.player?.id === playerId &&
       (row.game?.status_state === "final" || row.game?.status === "Final") &&
       Number.isFinite(Date.parse(row.game?.date)) && (sport === "basketball_nba"
         ? row.game.date.slice(0, 10) < nbaGameDate
         : Date.parse(row.game.date) < date.getTime()))
-      .sort((a, b) => Date.parse(b.game.date) - Date.parse(a.game.date)).slice(0, 5);
+      .sort((a, b) => Date.parse(b.game.date) - Date.parse(a.game.date)).slice(0, 10);
     const needsTeams = sport === "basketball_nba" && recent.some(row =>
       Number.isSafeInteger(row.team?.id) && Number.isSafeInteger(row.game?.home_team_id) &&
       Number.isSafeInteger(row.game?.visitor_team_id));
@@ -105,12 +120,13 @@ export function createPlayerPerformance({ apiKey, fetcher = fetch, now = Date.no
         home: isHome,
         opponent: found && typeof found.full_name === "string" && found.full_name.trim()
           ? { name: found.full_name, abbreviation: typeof found.abbreviation === "string" ? found.abbreviation : "" } : null,
+        isNextOpponent: Boolean(found?.full_name && nameKey(found.full_name) === nameKey(nextOpponent)),
         score: isHome !== null && Number.isFinite(score) && Number.isFinite(opponentScore) ? [score, opponentScore] : null,
         stats: Object.fromEntries(fields[sport].filter(key => typeof row[key] === "number" && Number.isFinite(row[key]))
           .map(key => [key, row[key]]))
       };
     });
-    return { games, checkedAt: new Date(now()).toISOString(), scope: sport === "basketball_nba" ? "previous 120 days" : "current NFL season" };
+    return { games, checkedAt: new Date(now()).toISOString(), scope: sport === "basketball_nba" ? "current NBA season" : "current NFL season" };
   }
 
   return async function read(input) {

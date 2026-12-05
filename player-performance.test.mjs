@@ -26,13 +26,14 @@ test("NBA performance verifies identity, excludes current games, preserves missi
   const [first, concurrent] = await Promise.all([read(input), read(input)]);
   assert.deepEqual(first, concurrent);
   assert.deepEqual(first.games, [
-    { date: "2026-12-03", home: null, opponent: null, score: null, stats: { pts: 23 } },
-    { date: "2026-12-01", home: null, opponent: null, score: null, stats: { pts: 0, reb: 5 } }
+    { date: "2026-12-03", home: null, opponent: null, isNextOpponent: false, score: null, stats: { pts: 23 } },
+    { date: "2026-12-01", home: null, opponent: null, isNextOpponent: false, score: null, stats: { pts: 0, reb: 5 } }
   ]);
-  assert.equal(first.scope, "previous 120 days");
+  assert.equal(first.scope, "current NBA season");
   assert.equal(calls.length, 2);
   assert.equal(calls[0].url.searchParams.get("search"), "Brown");
   assert.equal(calls[1].url.searchParams.get("player_ids[]"), "70");
+  assert.equal(calls[1].url.searchParams.get("seasons[]"), "2026");
   assert.equal(calls[0].options.headers.Authorization, "test-key");
   assert.deepEqual(await read(input), first);
   assert.equal(calls.length, 2);
@@ -60,11 +61,46 @@ test("NBA game teams use the historical player team and cache the opponent looku
     { home: true, opponent: { name: "New York Knicks", abbreviation: "NYK" }, score: [110, 100] },
     { home: false, opponent: { name: "Boston Celtics", abbreviation: "BOS" }, score: [105, 101] }
   ]);
+  assert.deepEqual(result.games.map(item => item.isNextOpponent), [true, false]);
   time += 60_001;
   const next = await read({ ...input, start: "2026-12-06T00:00:00Z" });
   assert.equal(next.games[0].opponent.name, "New York Knicks");
   assert.equal(next.games[0].score, null);
   assert.equal(calls.filter(call => call.url.pathname === "/v1/teams").length, 1);
+});
+
+test("NBA performance reads the whole season across pages and returns the ten latest finals", async () => {
+  const calls = [];
+  const older = Array.from({ length: 7 }, (_, index) =>
+    game(`2026-10-${String(20 + index).padStart(2, "0")}`, { pts: index }));
+  const newer = Array.from({ length: 7 }, (_, index) =>
+    game(`2026-11-${String(20 + index).padStart(2, "0")}`, { pts: 10 + index }));
+  const read = createPlayerPerformance({ apiKey: "test-key", now, fetcher: provider([
+    { data: [player] },
+    { data: older, meta: { next_cursor: 123 } },
+    { data: newer }
+  ], calls) });
+  const result = await read(input);
+  assert.equal(result.games.length, 10);
+  assert.deepEqual(result.games.map(item => item.date), [...older, ...newer].reverse().slice(0, 10).map(item => item.game.date));
+  assert.equal(calls[2].url.searchParams.get("cursor"), "123");
+  assert.equal(calls[2].url.searchParams.get("seasons[]"), "2026");
+});
+
+test("NBA season crosses the calendar year and repeated pagination cursors fail explicitly", async () => {
+  const calls = [];
+  const februaryNow = () => Date.parse("2027-02-01T12:00:00Z");
+  const read = createPlayerPerformance({ apiKey: "test-key", now: februaryNow, fetcher: provider([
+    { data: [player] }, { data: [game("2026-10-25", { pts: 15 })] }
+  ], calls) });
+  const result = await read({ ...input, start: "2027-02-02T00:00:00Z" });
+  assert.equal(result.games.length, 1);
+  assert.equal(calls[1].url.searchParams.get("seasons[]"), "2026");
+  assert.equal(calls[1].url.searchParams.has("start_date"), false);
+  const repeated = createPlayerPerformance({ apiKey: "test-key", now, fetcher: provider([
+    { data: [player] }, { data: [], meta: { next_cursor: 123 } }, { data: [], meta: { next_cursor: 123 } }
+  ]) });
+  await assert.rejects(repeated(input), /verified completely/);
 });
 
 test("NFL game matchup is derived from the game team rather than the current team", async () => {

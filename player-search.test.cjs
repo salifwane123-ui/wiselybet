@@ -131,7 +131,7 @@ test("player dashboards show actual market data and label missing history rather
   assert.ok(text(history).some(value => value.includes("price:1.7 to price:1.8")));
   const performance = node("section", "");
   context.renderPropPerformance(performance, { scope: "current NFL season", checkedAt: "2026-01-01T10:00:00Z", games: [
-    { date: "2025-12-01T00:00:00Z", home: true, opponent: { name: "Kansas City Chiefs", abbreviation: "KC" }, score: [27, 20], stats: { passing_yards: 200, rushing_yards: 20 } },
+    { date: "2025-12-01T00:00:00Z", home: true, opponent: { name: "Kansas City Chiefs", abbreviation: "KC" }, isNextOpponent: true, score: [27, 20], stats: { passing_yards: 200, rushing_yards: 20 } },
     { date: "2025-11-24T00:00:00Z", stats: { passing_yards: 100 } }
   ] }, "player_pass_rush_yds", "americanfootball_nfl");
   assert.ok(text(performance).includes("220"));
@@ -139,8 +139,13 @@ test("player dashboards show actual market data and label missing history rather
   assert.ok(text(performance).some(value => value.includes("across 1 reported game")));
   const wrapper = performance.children[0], controls = wrapper.children[0], chart = wrapper.children[1];
   assert.ok(text(chart).includes("KC"));
-  const bar = chart.children[0].children[1].children[0].children[0].children[1];
+  const graph = chart.children[0].children[0];
+  const column = graph.children[1].children[0];
+  const bar = column.children[0].children[1];
   assert.match(bar.attributes["aria-label"], /Home vs Kansas City Chiefs, team score 27–20/);
+  assert.match(bar.attributes["aria-label"], /next opponent/);
+  assert.match(column.cls, /is-next-opponent/);
+  assert.equal(graph.children[2].children[0].children[0].textContent, "220");
   assert.match(bar.cls, /is-above/);
   bar.handlers.click();
   assert.match(chart.children[1].textContent, /Kansas City Chiefs/);
@@ -164,24 +169,43 @@ test("player dashboards show actual market data and label missing history rather
   const negWrapper = negative.children[0], negControls = negWrapper.children[0], negResult = negWrapper.children[1];
   assert.ok(text(negResult).includes("-2"));
   assert.ok(text(negResult).includes("Opponent unavailable"));
-  const negGraph = negResult.children[0];
+  const negGraph = negResult.children[0].children[0];
   const negativeBars = negGraph.children[1].children.map(column => column.children[0].children[1]);
   assert.match(negativeBars[0].cls, /is-above/);
   assert.doesNotMatch(negativeBars[1].cls, /is-above/);
   assert.match(negativeBars[1].attributes["aria-label"], /below average/);
   assert.ok(text(negResult).some(value => value.includes("Average: -1 ")));
   const allLine = negGraph.children[2].children[0].style.top;
+  assert.equal(negGraph.children[2].children[0].children[0].textContent, "-1");
   assert.ok(Math.abs(parseFloat(allLine) - (2 / 3.3 * 100)) < 0.001);
   negControls.children[2].handlers.click();
   assert.ok(text(negResult).some(value => value.includes("unknown venue")));
   assert.ok(text(negResult).some(value => value.includes("Average: -2 ")));
-  assert.notEqual(negResult.children[0].children[2].children[0].style.top, allLine);
-  assert.ok(Math.abs(parseFloat(negResult.children[0].children[2].children[0].style.top) - (3 / 3.3 * 100)) < 0.001);
-  assert.match(negResult.children[0].children[1].children[0].children[0].children[1].cls, /is-above/);
+  const awayGraph = negResult.children[0].children[0];
+  assert.notEqual(awayGraph.children[2].children[0].style.top, allLine);
+  assert.ok(Math.abs(parseFloat(awayGraph.children[2].children[0].style.top) - (3 / 3.3 * 100)) < 0.001);
+  assert.equal(awayGraph.children[2].children[0].children[0].textContent, "-2");
+  assert.match(awayGraph.children[1].children[0].children[0].children[1].cls, /is-above/);
   const redrawn = node("section", "");
   context.renderPropPerformance(redrawn, negativeData, "player_rush_yds", "americanfootball_nfl", "player-key");
   assert.equal(redrawn.children[0].children[0].children[2].attributes["aria-pressed"], "true");
   assert.ok(!text(redrawn).includes("Opponent unavailable"));
+
+  const ten = node("section", "");
+  const tenGames = Array.from({ length: 10 }, (_, index) => ({
+    date: `2026-11-${String(index + 1).padStart(2, "0")}`, home: index % 2 === 0,
+    opponent: { name: index === 3 ? "Kansas City Chiefs" : "Other Team", abbreviation: "KC" },
+    isNextOpponent: index === 3, stats: { rushing_yards: index }
+  }));
+  context.renderPropPerformance(ten, { scope: "current NFL season", checkedAt: "2026-12-01T00:00:00Z", games: tenGames },
+    "player_rush_yds", "americanfootball_nfl");
+  const tenResult = ten.children[0].children[1], viewport = tenResult.children[0];
+  const tenGraph = viewport.children[0];
+  assert.equal(tenGraph.children[1].children.length, 10);
+  assert.match(tenGraph.cls, /is-dense/);
+  assert.equal(viewport.tabIndex, 0);
+  assert.equal(tenGraph.children[1].children.filter(item => item.cls.includes("is-next-opponent")).length, 1);
+  assert.equal(tenGraph.children[2].children[0].children[0].textContent, "4.5");
 });
 
 test("player dashboards load automatically, deduplicate redraws and retry rate limits in sequence", async () => {

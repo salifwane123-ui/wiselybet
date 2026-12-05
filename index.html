@@ -3949,7 +3949,9 @@
     .prop-performance-controls button { border: 1px solid transparent; border-radius: 999px; padding: 5px 10px; background: rgba(0,0,0,.2); color: #b2bca9; cursor: pointer; font-size: .68rem; }
     .prop-performance-controls button[aria-pressed="true"] { border-color: rgba(201,239,91,.38); background: rgba(201,239,91,.17); color: #e8f7c3; }
     .prop-performance-controls button:focus-visible, .prop-performance-bar:focus-visible { outline: 2px solid #c9ef5b; outline-offset: 3px; }
+    .prop-performance-viewport { overflow-x: auto; }
     .prop-performance-graph { position: relative; display: flex; gap: 9px; margin-top: 20px; }
+    .prop-performance-graph.is-dense { min-width: 400px; }
     .prop-performance-axis { display: flex; width: 30px; height: 90px; flex-direction: column; justify-content: space-between; color: #b2bca9; font-size: .65rem; text-align: right; }
     .prop-performance-columns { display: flex; flex: 1; justify-content: space-around; gap: 5px; min-width: 0; }
     .prop-performance-column { flex: 1; min-width: 0; max-width: 100px; text-align: center; }
@@ -3957,8 +3959,12 @@
     .prop-performance-zero { position: absolute; right: 0; left: 0; border-top: 1px solid rgba(220,235,196,.25); }
     .prop-performance-bar { position: absolute; left: 16%; width: 68%; min-height: 3px; border: 0; border-radius: 5px 5px 2px 2px; padding: 0; background: #e97170; cursor: pointer; }
     .prop-performance-bar.is-above { background: #a9d957; }
+    .prop-performance-column.is-next-opponent .prop-performance-bar { outline: 2px solid #f4d28a; outline-offset: 1px; }
+    .prop-performance-column.is-next-opponent .prop-performance-bar:focus-visible { outline: 2px solid #c9ef5b; outline-offset: 3px; }
+    .prop-performance-column.is-next-opponent .prop-performance-opponent { color: #f4d28a; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
     .prop-performance-average-guide { position: absolute; top: 0; right: 0; left: 39px; height: 90px; pointer-events: none; }
     .prop-performance-average-line { position: absolute; right: 0; left: 0; border-top: 2px dashed #f4d28a; filter: drop-shadow(0 1px 2px rgba(0,0,0,.7)); }
+    .prop-performance-average-label { position: absolute; bottom: calc(100% + 2px); left: 0; padding: 1px 3px; border-radius: 3px; background: #253024; color: #f4d28a; font-size: .65rem; font-weight: 800; line-height: 1; white-space: nowrap; }
     .prop-performance-value { position: absolute; right: 0; bottom: calc(100% + 4px); left: 0; color: #eef4e6; font-size: .7rem; font-weight: 750; white-space: nowrap; }
     .prop-performance-opponent { display: flex; align-items: center; flex-direction: column; gap: 2px; margin-top: 5px; color: #c4cfbc; font-size: .62rem; overflow-wrap: anywhere; }
     .prop-performance-opponent .team-identity-name { display: none; }
@@ -4003,6 +4009,9 @@
     html[data-theme="light"] .prop-performance-axis, html[data-theme="light"] .prop-performance-opponent { color: #58664f; }
     html[data-theme="light"] .prop-performance-value { color: #27371d; }
     html[data-theme="light"] .prop-performance-average-line { border-color: #87600f; filter: none; }
+    html[data-theme="light"] .prop-performance-average-label { background: #f1f8eb; color: #704b00; }
+    html[data-theme="light"] .prop-performance-column.is-next-opponent .prop-performance-bar { outline-color: #87600f; }
+    html[data-theme="light"] .prop-performance-column.is-next-opponent .prop-performance-opponent { color: #704b00; }
     html[data-theme="light"] .prop-performance-plot { border-color: rgba(69,100,35,.18); background: repeating-linear-gradient(to bottom, rgba(69,100,35,.09) 0 1px, transparent 1px 22.5px); }
     html[data-theme="light"] .prop-dashboard-lines .prop-line { border-color: rgba(69,100,35,.14); }
     html[data-theme="light"] .prop-dashboard-lines .prop-line-number { color: #3d6208; }
@@ -9026,7 +9035,13 @@
         const range = upper - lower;
         const zero = -lower / range * 100;
         const average = shown.reduce((sum, game) => sum + game.value, 0) / shown.length;
-        const graph = element("div", "prop-performance-graph");
+        const viewport = element("div", "prop-performance-viewport");
+        if (shown.length > 6) {
+          viewport.tabIndex = 0;
+          viewport.setAttribute("role", "region");
+          viewport.setAttribute("aria-label", "Recent games chart, scroll horizontally to see all games");
+        }
+        const graph = element("div", `prop-performance-graph${shown.length > 6 ? " is-dense" : ""}`);
         const selectedDetail = element("p", "prop-dashboard-muted", "Select a bar for game details.");
         selectedDetail.setAttribute("aria-live", "polite");
         const axis = element("div", "prop-performance-axis");
@@ -9034,7 +9049,7 @@
         axis.append(element("span", "", String(Number(upper.toFixed(1)))), element("span", "", String(Number(lower.toFixed(1)))));
         const columns = element("div", "prop-performance-columns");
         for (const game of [...shown].reverse()) {
-          const column = element("div", "prop-performance-column");
+          const column = element("div", `prop-performance-column${game.isNextOpponent ? " is-next-opponent" : ""}`);
           const plot = element("div", "prop-performance-plot");
           const baseline = element("span", "prop-performance-zero");
           baseline.style.bottom = `${zero}%`;
@@ -9046,7 +9061,7 @@
           const venue = game.home === true ? "Home" : game.home === false ? "Away" : "Venue unavailable";
           const score = Array.isArray(game.score) ? `, team score ${game.score[0]}–${game.score[1]}` : "";
           const comparison = game.value < average ? "below average" : "at or above average";
-          const detail = `${game.value}, ${venue} vs ${opponent}${score}, ${game.date.slice(0, 10)}, ${comparison}`;
+          const detail = `${game.value}, ${venue} vs ${opponent}${score}, ${game.date.slice(0, 10)}, ${comparison}${game.isNextOpponent ? ", next opponent" : ""}`;
           bar.title = detail;
           bar.setAttribute("aria-label", detail);
           bar.addEventListener("click", () => { selectedDetail.textContent = detail; });
@@ -9069,13 +9084,15 @@
         guide.setAttribute("aria-hidden", "true");
         const averageLine = element("span", "prop-performance-average-line");
         averageLine.style.top = `${(upper - average) / range * 100}%`;
+        averageLine.append(element("span", "prop-performance-average-label", String(Number(average.toFixed(1)))));
         guide.append(averageLine);
         graph.append(axis, columns, guide);
-        result.append(graph, selectedDetail);
+        viewport.append(graph);
+        result.append(viewport, selectedDetail);
         if (filter !== "all" && games.some(game => game.home !== true && game.home !== false)) {
           result.append(element("p", "prop-dashboard-muted", "Games with unknown venue are only shown under All."));
         }
-        result.append(element("p", "prop-dashboard-muted prop-performance-legend", "Dashed line: average · Green: at or above average · Red: below average"));
+        result.append(element("p", "prop-dashboard-muted prop-performance-legend", "Dashed line: average · Green: at or above average · Red: below average · Gold outline: next opponent"));
         result.append(element("p", "prop-dashboard-muted",
           `Average: ${Number(average.toFixed(1))} across ${shown.length} reported game${shown.length === 1 ? "" : "s"} · ${data.scope} · BALLDONTLIE`),
           element("p", "prop-dashboard-muted", `Checked ${new Date(data.checkedAt).toLocaleString()}. Past results do not predict future performance.`));
