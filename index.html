@@ -407,6 +407,9 @@
     .sidebar-link span:first-child { width: 23px; color: #898ea6; text-align: center; }
     .sidebar-footer { display: flex; align-items: center; gap: 10px; margin-top: auto; padding: 13px 10px; border: 1px solid var(--border); border-radius: 11px; background: rgba(255,255,255,.025); color: #a7adc0; font-size: .74rem; }
     .sidebar-footer .live-dot { flex: 0 0 auto; }
+    .sidebar-footer[data-state="loading"] .live-dot { background: #e4b85a; box-shadow: 0 0 0 4px rgba(228,184,90,.12); }
+    .sidebar-footer[data-state="error"] .live-dot,
+    .sidebar-footer[data-state="unavailable"] .live-dot { background: #e27878; box-shadow: 0 0 0 4px rgba(226,120,120,.12); }
     .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
     .app-content { min-width: 0; padding: 0 28px 42px; }
     .topbar { display: flex; justify-content: space-between; align-items: center; gap: 18px; min-height: 90px; border-bottom: 1px solid var(--border); }
@@ -4143,7 +4146,7 @@
         <a class="sidebar-link" href="#upcoming-games"><span aria-hidden="true">▦</span><span class="link-name">Upcoming</span></a>
         <a class="sidebar-link" href="#followed"><span aria-hidden="true">★</span><span class="link-name">Followed</span></a>
       </nav>
-      <div class="sidebar-footer"><span class="live-dot" aria-hidden="true"></span><span>Market feed connected</span></div>
+      <div id="game-feed-indicator" class="sidebar-footer" data-state="loading" title="Checking game feed" aria-label="Checking game feed"><span class="live-dot" aria-hidden="true"></span><span>Checking game feed</span></div>
     </aside>
 
     <div class="app-content">
@@ -5144,6 +5147,7 @@
     const refreshButton = document.querySelector("#refresh");
     const matchesElement = document.querySelector("#matches");
     const statusElement = document.querySelector("#status");
+    const gameFeedIndicator = document.querySelector("#game-feed-indicator");
     const dateFilterElement = document.querySelector("#date-filter");
     const dateSelect = document.querySelector("#match-date");
     const teamSearch = document.querySelector("#team-search");
@@ -15409,6 +15413,13 @@
     })();
     renderHistory();
 
+    function setGameFeedState(state, message) {
+      gameFeedIndicator.dataset.state = state;
+      gameFeedIndicator.title = message;
+      gameFeedIndicator.setAttribute("aria-label", message);
+      gameFeedIndicator.lastElementChild.textContent = message;
+    }
+
     async function loadGames() {
       const sport = sportSelect.value;
       if (!sport) return;
@@ -15419,6 +15430,7 @@
         updatePlayerPropsControls([]);
         statusElement.className = "muted";
         statusElement.textContent = "No tennis tournaments are currently available from the odds provider.";
+        setGameFeedState("unavailable", "No tennis tournaments available");
         matchesElement.append(element("div", "empty-state", "Check back later and reload the page for available ATP and WTA tournaments."));
         refreshButton.disabled = false;
         return;
@@ -15426,6 +15438,7 @@
       refreshButton.disabled = true;
       statusElement.className = "muted";
       statusElement.textContent = "Loading games…";
+      setGameFeedState("loading", "Checking game feed");
       showSkeletons(matchesElement);
       if (bestParlayState.sport !== bestParlaySport()) void loadBestParlay();
       else refreshBestParlayIfOld();
@@ -15436,6 +15449,7 @@
         document.querySelector("#updatedAt").textContent =
           new Date().toLocaleString();
         statusElement.textContent = `${events.length} ${events.length === 1 ? "game" : "games"}`;
+        setGameFeedState("ready", "Game feed updated");
         void loadLiveScores();
       } catch (error) {
         if (requestId !== oddsRequestId || sport !== sportSelect.value) return;
@@ -15443,6 +15457,7 @@
         updatePlayerPropsControls([]);
         statusElement.className = "error";
         statusElement.textContent = error.message;
+        setGameFeedState("error", "Game feed unavailable");
         showBanner(error.message, { retry: loadGames });
       } finally {
         if (requestId === oddsRequestId) refreshButton.disabled = false;
@@ -15637,6 +15652,7 @@
     }    async function initialize() {
       if (!window.wiselyUser) void showGuestIntro();
       statusElement.textContent = "Loading sports…";
+      setGameFeedState("loading", "Checking game feed");
       try {
         const sports = await getJson("/api/sports");
         for (const sport of sports) {
@@ -15673,6 +15689,7 @@
       } catch (error) {
         statusElement.className = "error";
         statusElement.textContent = error.message;
+        setGameFeedState("error", "Game feed unavailable");
         showBanner(error.message, { retry: initialize });
       }
     }

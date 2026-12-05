@@ -60,6 +60,39 @@ test("games are grouped by local date after date and team filters", () => {
   assert.match(items[0].textContent, /No games match/);
 });
 
+test("game feed indicator follows loading, failure and recovery without accepting stale responses", async () => {
+  const requests = [];
+  const indicator = { dataset: {}, lastElementChild: {}, setAttribute(name, value) { this[name] = value; } };
+  const context = {
+    gameFeedIndicator: indicator, sportSelect: { value: "basketball_nba" }, oddsRequestId: 0,
+    statusElement: {}, refreshButton: {}, matchesElement: { append() {} },
+    document: { querySelector: () => ({}) }, bestParlayState: { sport: "basketball_nba" },
+    bestParlaySport: () => "basketball_nba", refreshBestParlayIfOld() {}, showSkeletons() {},
+    clearOddsView() {}, updatePlayerPropsControls() {}, renderMatches() {}, loadLiveScores() {}, showBanner() {},
+    getJson: () => new Promise((resolve, reject) => requests.push({ resolve, reject }))
+  };
+  const start = html.indexOf("    function setGameFeedState(");
+  const end = html.indexOf("    // Guests browse fixtures", start);
+  assert.ok(start >= 0 && end > start);
+  runInNewContext(html.slice(start, end), context);
+  const initial = context.loadGames();
+  assert.equal(indicator.dataset.state, "loading");
+  requests[0].reject(new Error("Provider quota reached"));
+  await initial;
+  assert.equal(indicator.dataset.state, "error");
+  assert.equal(indicator.lastElementChild.textContent, "Game feed unavailable");
+  assert.equal(context.statusElement.textContent, "Provider quota reached");
+  const old = context.loadGames();
+  const latest = context.loadGames();
+  requests[2].resolve([]);
+  await latest;
+  requests[1].reject(new Error("Old failure"));
+  await old;
+  assert.equal(indicator.dataset.state, "ready");
+  assert.equal(indicator["aria-label"], "Game feed updated");
+  assert.equal(context.statusElement.textContent, "0 games");
+});
+
 function setup({ hover = true, phone = false, selected = "basketball_nba", leagues = true, triggerTop = phone ? 780 : 350 } = {}) {
   class Node {
     constructor(tag, className = "", text = "") {
@@ -223,7 +256,7 @@ test("sport button colors override generic hover styles and retain readable cont
       async function initializeWith(sports) {
         const options = [], navigation = [];
         const c = {
-          window: { wiselyUser: true }, statusElement: {}, getJson: async () => sports,
+          window: { wiselyUser: true }, statusElement: {}, getJson: async () => sports, setGameFeedState() {},
           tennisSupport: require("./tennis.js"), supportedSports: ["basketball_nba"],
           playerPropSports: {}, trackerStatsBySport: {}, marketToTrackerStatBySport: {},
           sportSelect: { replaceChildren() { options.length = 0; }, append(option) { options.push(option); } },
@@ -250,7 +283,7 @@ test("sport button colors override generic hover styles and retain readable cont
       const end = html.indexOf("    // Guests browse fixtures", start);
       const notices = [], c = {
         sportSelect: { value: "tennis_unavailable" }, oddsRequestId: 0,
-        clearOddsView() {}, updatePlayerPropsControls() {}, statusElement: {},
+        clearOddsView() {}, updatePlayerPropsControls() {}, statusElement: {}, setGameFeedState() {},
         matchesElement: { append: item => notices.push(item) },
         element: (tag, cls, text) => ({ text }), refreshButton: { disabled: true },
         getJson: () => { throw new Error("Unexpected provider request"); }
