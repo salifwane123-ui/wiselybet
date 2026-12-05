@@ -6,6 +6,16 @@ const soccerSupport = require("./soccer.js");
 const html = readFileSync("index.html", "utf8");
 const source = html.slice(html.indexOf("    function renderSportNavigation("), html.indexOf("    function normalizeTeamName("));
 
+test("market workspace shortcuts point to existing dashboard sections", () => {
+  const $ = require("cheerio").load(html);
+  const shortcuts = $(".workspace-shortcuts a").toArray();
+  assert.deepEqual(shortcuts.map(link => $(link).attr("href")), ["#game-list", "#player-picks", "#upcoming-games"]);
+  for (const link of shortcuts) {
+    assert.ok($(link).text().trim());
+    assert.equal($($(link).attr("href")).length, 1);
+  }
+});
+
 function setup({ hover = true, phone = false, selected = "basketball_nba", leagues = true, triggerTop = phone ? 780 : 350 } = {}) {
   class Node {
     constructor(tag, className = "", text = "") {

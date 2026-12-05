@@ -4022,6 +4022,59 @@
       .prop-dashboard-photo { min-height: 115px; }
       .prop-dashboard-photo .pick-visual { width: 100px; height: 100px; }
     }
+    .workspace-intro {
+      position: relative; overflow: hidden; margin: 20px 0 0; padding: 26px;
+      border: 1px solid rgba(201,239,91,.2); border-radius: 20px;
+      background: radial-gradient(ellipse at 86% 0%, rgba(166,207,75,.22), transparent 43%),
+        linear-gradient(125deg, #1d2b22, #111b18 62%, #101715);
+      box-shadow: 0 18px 45px rgba(0,0,0,.18);
+    }
+    .workspace-intro::after {
+      position: absolute; top: -90px; right: -40px; width: 240px; height: 240px;
+      border: 1px solid rgba(201,239,91,.12); border-radius: 50%; pointer-events: none; content: "";
+      box-shadow: 0 0 0 34px rgba(201,239,91,.025), 0 0 0 68px rgba(201,239,91,.02);
+    }
+    .workspace-intro-copy, .workspace-shortcuts { position: relative; z-index: 1; }
+    .workspace-kicker { margin: 0 0 8px; color: #c9ef5b; font-size: .68rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+    .workspace-intro h2 { margin: 0; color: #f3f8ec; font-size: clamp(1.35rem, 2.5vw, 2rem); line-height: 1.15; letter-spacing: -.035em; }
+    .workspace-intro-copy > p:last-child { max-width: 580px; margin: 8px 0 0; color: #c0cdbd; font-size: .83rem; }
+    .workspace-shortcuts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 21px; }
+    .workspace-shortcut {
+      display: flex; align-items: center; gap: 11px; min-width: 0; padding: 12px;
+      border: 1px solid rgba(226,240,215,.12); border-radius: 12px;
+      background: rgba(10,18,14,.48); color: #f1f6eb; text-decoration: none;
+    }
+    .workspace-shortcut:hover { border-color: rgba(201,239,91,.5); background: rgba(201,239,91,.09); }
+    .workspace-shortcut-icon {
+      display: grid; flex: 0 0 36px; width: 36px; height: 36px; place-items: center;
+      border: 1px solid rgba(201,239,91,.22); border-radius: 10px; background: rgba(201,239,91,.1);
+      color: #d3f080; font-size: 1rem;
+    }
+    .workspace-shortcut strong, .workspace-shortcut small { display: block; }
+    .workspace-shortcut strong { font-size: .8rem; }
+    .workspace-shortcut small { margin-top: 2px; color: #a9b9a7; font-size: .7rem; }
+    html[data-theme="light"] .workspace-intro {
+      border-color: rgba(77,122,11,.22);
+      background: radial-gradient(ellipse at 86% 0%, rgba(166,207,75,.26), transparent 43%), linear-gradient(125deg, #f8fbf2, #e8f2e4);
+      box-shadow: 0 12px 30px rgba(40,58,22,.08);
+    }
+    html[data-theme="light"] .workspace-intro::after { border-color: rgba(77,122,11,.14); }
+    html[data-theme="light"] .workspace-kicker { color: #526f19; }
+    html[data-theme="light"] .workspace-intro h2 { color: #263b23; }
+    html[data-theme="light"] .workspace-intro-copy > p:last-child { color: #50644d; }
+    html[data-theme="light"] .workspace-shortcut { border-color: rgba(77,122,11,.16); background: rgba(255,255,255,.72); color: #263b23; }
+    html[data-theme="light"] .workspace-shortcut:hover { border-color: rgba(77,122,11,.5); background: #f6fbea; }
+    html[data-theme="light"] .workspace-shortcut-icon { border-color: rgba(77,122,11,.2); background: #e8f2d6; color: #486b1b; }
+    html[data-theme="light"] .workspace-shortcut small { color: #53684c; }
+    @media (max-width: 600px) {
+      .workspace-intro { margin-top: 12px; padding: 18px 16px; border-radius: 16px; }
+      .workspace-intro h2 { font-size: 1.3rem; }
+      .workspace-shortcuts { gap: 6px; margin-top: 15px; }
+      .workspace-shortcut { justify-content: center; flex-direction: column; gap: 5px; padding: 10px 4px; text-align: center; }
+      .workspace-shortcut-icon { width: 30px; height: 30px; flex-basis: 30px; }
+      .workspace-shortcut strong { font-size: .72rem; }
+      .workspace-shortcut small { display: none; }
+    }
   </style>
 </head>
 <body>
@@ -4308,6 +4361,19 @@
           </div>
         </div>
       </header>
+
+      <section class="workspace-intro" aria-labelledby="workspace-title">
+        <div class="workspace-intro-copy">
+          <p class="workspace-kicker">Your market workspace</p>
+          <h2 id="workspace-title">The games, all in one place.</h2>
+          <p>Explore matchups, compare player markets, and follow the action from your tracking desk.</p>
+        </div>
+        <nav class="workspace-shortcuts" aria-label="Market workspace shortcuts">
+          <a class="workspace-shortcut" href="#game-list"><span class="workspace-shortcut-icon" aria-hidden="true">◷</span><span><strong>Games</strong><small>Explore matchups</small></span></a>
+          <a class="workspace-shortcut" href="#player-picks"><span class="workspace-shortcut-icon" aria-hidden="true">✦</span><span><strong>Player props</strong><small>Compare markets</small></span></a>
+          <a class="workspace-shortcut" href="#upcoming-games"><span class="workspace-shortcut-icon" aria-hidden="true">▦</span><span><strong>Upcoming</strong><small>View the schedule</small></span></a>
+        </nav>
+      </section>
 
       <nav class="top-navigation" aria-label="Dashboard navigation">
         <a href="#game-list">Games</a>
