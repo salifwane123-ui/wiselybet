@@ -72,6 +72,11 @@ test("player dashboards show actual market data and label missing history rather
   assert.ok(text(performance).includes("220"));
   assert.ok(!text(performance).includes("100"));
   assert.ok(text(performance).some(value => value.includes("across 1 reported game")));
+  const missing = node("section", "");
+  context.renderPropPerformance(missing, { scope: "current NFL season", games: [
+    { date: "2025-11-24T00:00:00Z", stats: { passing_yards: 100 } }
+  ] }, "player_pass_rush_yds");
+  assert.ok(text(missing).some(value => value.includes("recent games returned")));
 });
 
 test("player dashboards load recent statistics only when requested", async () => {

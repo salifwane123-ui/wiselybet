@@ -8770,7 +8770,7 @@
       const games = data.games.flatMap(game => fields.every(key => Number.isFinite(game.stats[key]))
         ? [{ date: game.date, value: fields.reduce((sum, key) => sum + game.stats[key], 0) }] : []);
       if (!games.length) {
-        container.append(element("p", "prop-dashboard-muted", `No recorded final games with this statistic in the ${data.scope}. Missing stats are not zero.`));
+        container.append(element("p", "prop-dashboard-muted", "No values for this statistic in the recent games returned. Missing stats are not zero."));
         return;
       }
       const list = element("dl", "prop-dashboard-stats prop-performance-list");
