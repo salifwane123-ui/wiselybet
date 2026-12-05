@@ -3930,14 +3930,16 @@
     .prop-performance-controls button { border: 1px solid transparent; border-radius: 999px; padding: 5px 10px; background: rgba(0,0,0,.2); color: #b2bca9; cursor: pointer; font-size: .68rem; }
     .prop-performance-controls button[aria-pressed="true"] { border-color: rgba(201,239,91,.38); background: rgba(201,239,91,.17); color: #e8f7c3; }
     .prop-performance-controls button:focus-visible, .prop-performance-bar:focus-visible { outline: 2px solid #c9ef5b; outline-offset: 3px; }
-    .prop-performance-graph { display: flex; gap: 9px; margin-top: 28px; }
+    .prop-performance-graph { position: relative; display: flex; gap: 9px; margin-top: 28px; }
     .prop-performance-axis { display: flex; width: 30px; height: 140px; flex-direction: column; justify-content: space-between; color: #b2bca9; font-size: .65rem; text-align: right; }
     .prop-performance-columns { display: flex; flex: 1; justify-content: space-around; gap: 5px; min-width: 0; }
     .prop-performance-column { flex: 1; min-width: 0; max-width: 100px; text-align: center; }
     .prop-performance-plot { position: relative; height: 140px; border-bottom: 1px solid rgba(220,235,196,.16); background: repeating-linear-gradient(to bottom, rgba(220,235,196,.07) 0 1px, transparent 1px 35px); }
     .prop-performance-zero { position: absolute; right: 0; left: 0; border-top: 1px solid rgba(220,235,196,.25); }
-    .prop-performance-bar { position: absolute; left: 16%; width: 68%; min-height: 3px; border: 0; border-radius: 5px 5px 2px 2px; padding: 0; background: #64b7e5; cursor: pointer; }
+    .prop-performance-bar { position: absolute; left: 16%; width: 68%; min-height: 3px; border: 0; border-radius: 5px 5px 2px 2px; padding: 0; background: #e97170; cursor: pointer; }
     .prop-performance-bar.is-above { background: #a9d957; }
+    .prop-performance-average-guide { position: absolute; top: 0; right: 0; left: 39px; height: 140px; pointer-events: none; }
+    .prop-performance-average-line { position: absolute; right: 0; left: 0; border-top: 2px dashed #f4d28a; filter: drop-shadow(0 1px 2px rgba(0,0,0,.7)); }
     .prop-performance-value { position: absolute; right: 0; bottom: calc(100% + 4px); left: 0; color: #eef4e6; font-size: .7rem; font-weight: 750; white-space: nowrap; }
     .prop-performance-opponent { display: flex; align-items: center; flex-direction: column; gap: 3px; margin-top: 8px; color: #c4cfbc; font-size: .62rem; overflow-wrap: anywhere; }
     .prop-performance-opponent .team-identity-name { display: none; }
@@ -3973,6 +3975,7 @@
     html[data-theme="light"] .prop-performance-controls button[aria-pressed="true"] { border-color: rgba(77,122,11,.35); background: rgba(120,170,30,.2); color: #345b12; }
     html[data-theme="light"] .prop-performance-axis, html[data-theme="light"] .prop-performance-opponent { color: #58664f; }
     html[data-theme="light"] .prop-performance-value { color: #27371d; }
+    html[data-theme="light"] .prop-performance-average-line { border-color: #87600f; filter: none; }
     html[data-theme="light"] .prop-performance-plot { border-color: rgba(69,100,35,.18); background: repeating-linear-gradient(to bottom, rgba(69,100,35,.09) 0 1px, transparent 1px 35px); }
     html[data-theme="light"] .prop-odds-chart { background: repeating-linear-gradient(to bottom, transparent 0, transparent 26px, rgba(77,122,11,.12) 27px, transparent 28px); }
     html[data-theme="light"] .prop-odds-chart polyline { stroke: #4d7a0b; }
@@ -8806,7 +8809,7 @@
       player_rush_reception_yds: ["rushing_yards", "receiving_yards"]
     };
 
-    function renderPropPerformance(container, data, market, sport, line, filterKey) {
+    function renderPropPerformance(container, data, market, sport, filterKey) {
       const fields = propPerformanceFields[market];
       const games = data.games.flatMap(game => fields.every(key => Number.isFinite(game.stats[key]))
         ? [{ ...game, value: fields.reduce((sum, key) => sum + game.stats[key], 0) }] : []);
@@ -8836,6 +8839,7 @@
         const lower = min < 0 ? min * 1.15 : 0;
         const range = upper - lower;
         const zero = -lower / range * 100;
+        const average = shown.reduce((sum, game) => sum + game.value, 0) / shown.length;
         const graph = element("div", "prop-performance-graph");
         const selectedDetail = element("p", "prop-dashboard-muted", "Select a bar for game details.");
         selectedDetail.setAttribute("aria-live", "polite");
@@ -8848,14 +8852,15 @@
           const plot = element("div", "prop-performance-plot");
           const baseline = element("span", "prop-performance-zero");
           baseline.style.bottom = `${zero}%`;
-          const bar = element("button", `prop-performance-bar${Number.isFinite(line) && game.value >= line ? " is-above" : ""}`);
+          const bar = element("button", `prop-performance-bar${game.value >= average ? " is-above" : ""}`);
           bar.type = "button";
           bar.style.bottom = `${game.value < 0 ? (game.value - lower) / range * 100 : zero}%`;
           bar.style.height = `${Math.abs(game.value) / range * 100}%`;
           const opponent = game.opponent?.name || "Opponent unavailable";
           const venue = game.home === true ? "Home" : game.home === false ? "Away" : "Venue unavailable";
           const score = Array.isArray(game.score) ? `, team score ${game.score[0]}–${game.score[1]}` : "";
-          const detail = `${game.value}, ${venue} vs ${opponent}${score}, ${game.date.slice(0, 10)}`;
+          const comparison = game.value < average ? "below average" : "at or above average";
+          const detail = `${game.value}, ${venue} vs ${opponent}${score}, ${game.date.slice(0, 10)}, ${comparison}`;
           bar.title = detail;
           bar.setAttribute("aria-label", detail);
           bar.addEventListener("click", () => { selectedDetail.textContent = detail; });
@@ -8874,13 +8879,17 @@
           column.append(plot, opponentLabel);
           columns.append(column);
         }
-        graph.append(axis, columns);
-        const average = shown.reduce((sum, game) => sum + game.value, 0) / shown.length;
+        const guide = element("div", "prop-performance-average-guide");
+        guide.setAttribute("aria-hidden", "true");
+        const averageLine = element("span", "prop-performance-average-line");
+        averageLine.style.top = `${(upper - average) / range * 100}%`;
+        guide.append(averageLine);
+        graph.append(axis, columns, guide);
         result.append(graph, selectedDetail);
         if (filter !== "all" && games.some(game => game.home !== true && game.home !== false)) {
           result.append(element("p", "prop-dashboard-muted", "Games with unknown venue are only shown under All."));
         }
-        if (Number.isFinite(line)) result.append(element("p", "prop-dashboard-muted prop-performance-legend", `Green: at or above ${line} · Blue: below ${line}`));
+        result.append(element("p", "prop-dashboard-muted prop-performance-legend", "Dashed line: average · Green: at or above average · Red: below average"));
         result.append(element("p", "prop-dashboard-muted",
           `Average: ${Number(average.toFixed(1))} across ${shown.length} reported game${shown.length === 1 ? "" : "s"} · ${data.scope} · BALLDONTLIE`),
           element("p", "prop-dashboard-muted", `Checked ${new Date(data.checkedAt).toLocaleString()}. Past results do not predict future performance.`));
@@ -8920,7 +8929,7 @@
         const target = propPerformanceTargets.get(key);
         if (target?.container.isConnected) {
           target.status.remove();
-          renderPropPerformance(target.container, data, target.market, target.sport, target.line, `${key}:${target.market}`);
+          renderPropPerformance(target.container, data, target.market, target.sport, `${key}:${target.market}`);
         }
         propPerformanceTargets.delete(key);
         propPerformancePending.delete(key);
@@ -8955,11 +8964,11 @@
         const key = params.toString();
         const entry = propPerformanceCache.get(key);
         const cached = entry && Date.now() - Date.parse(entry.checkedAt) < 60 * 60_000 ? entry : null;
-        if (cached) renderPropPerformance(performance, cached, market, sport, playerGroup.lines[0].point, `${key}:${market}`);
+        if (cached) renderPropPerformance(performance, cached, market, sport, `${key}:${market}`);
         else {
           const status = element("p", "prop-dashboard-muted", "Loading recent player statistics…");
           performance.append(status);
-          propPerformanceTargets.set(key, { container: performance, status, market, sport, line: playerGroup.lines[0].point });
+          propPerformanceTargets.set(key, { container: performance, status, market, sport });
           queuePropPerformance(key, () => sportSelect.value === sport && propEventSelect.value === eventId &&
             propPerformanceTargets.get(key)?.market === propMarketSelect.value && !playerPicksElement.hidden && !document.hidden);
         }
