@@ -2179,6 +2179,17 @@ test("moneyline tracker displays the score but only records a verified final", (
     { homeAway: "away", score: "98", scoreConfirmed: true }
   ] };
   c.updateTracker(tracker, game, "");
+  assert.equal(snapshots.get("ml").moneylineScore, "Away 98 · Home 102");
+  assert.deepEqual(plain(snapshots.get("ml").moneylineTeams), [
+    { name: "Away", side: "Away", score: "98" }, { name: "Home", side: "Home", score: "102" }
+  ]);
+  c.updateTracker(tracker, null, "Score feed unavailable");
+  assert.equal(snapshots.get("ml").moneylineTeams[0].score, "98");
+  assert.equal(snapshots.get("ml").error, "Score feed unavailable");
+  c.updateTracker(tracker, { ...game, teams: [game.teams[0], { ...game.teams[1], scoreConfirmed: false }] }, "");
+  assert.equal(snapshots.get("ml").moneylineTeams, null);
+  c.updateTracker(tracker, { ...game, teams: [game.teams[0], { ...game.teams[1], score: "" }] }, "");
+  assert.equal(snapshots.get("ml").moneylineTeams, null);
   c.updateTracker(tracker, { ...game, state: "post" }, "");
   assert.equal(snapshots.get("ml").moneylineOutcome, null);
   assert.match(snapshots.get("ml").error, /could not be verified/);
@@ -2189,6 +2200,31 @@ test("moneyline tracker displays the score but only records a verified final", (
   assert.equal(alerts.length, 1);
   c.updateTracker(tracker, { ...game, state: "post", resultConfirmed: true }, "");
   assert.equal(history.length, 1);
+});
+
+test("moneyline scoreboard separates long names and confirmed scores without selecting a draw", () => {
+  const c = { moneylineSupport: require("./moneyline.js"), element: context.element };
+  runInNewContext(slice("    function createMoneylineScore(", "    function updateTracker("), c);
+  const tracker = { name: "Liberty Flames", away: "Jacksonville State Gamecocks", home: "Liberty Flames" };
+  const teams = [
+    { name: tracker.away, side: "Away", score: "10" },
+    { name: tracker.home, side: "Home", score: "10" }
+  ];
+  const scoreboard = c.createMoneylineScore(tracker, { moneylineTeams: teams });
+  assert.equal(scoreboard.children[1].children[0].children[1].textContent, tracker.away);
+  assert.equal(scoreboard.children[1].children[1].textContent, "10");
+  assert.equal(scoreboard.children[2].children[1].textContent, "10");
+  assert.match(scoreboard.children[2].className, /is-selected/);
+  assert.equal(scoreboard.children[2].children[0].children[0].textContent, "Home · Your pick");
+  const draw = c.createMoneylineScore({ ...tracker, name: "Draw" }, { moneylineTeams: teams });
+  assert.doesNotMatch(draw.children[1].className + draw.children[2].className, /is-selected/);
+  const waiting = c.createMoneylineScore(tracker, { moneylineTeams: null });
+  assert.equal(waiting.children[1].children[1].textContent, "—");
+  assert.equal(waiting.children[3].textContent, "Awaiting confirmed score");
+  const stale = c.createMoneylineScore(tracker, { error: "Unavailable", moneylineScore: "old score", moneylineTeams: teams });
+  assert.equal(stale.children[0].children[0].textContent, "Last confirmed score");
+  const legacy = c.createMoneylineScore(tracker, { moneylineScore: "Away 10 · Home 10" });
+  assert.equal(legacy.children[1].textContent, "Away 10 · Home 10");
 });
 
 test("score picks read the live game or team score instead of a player box score", () => {

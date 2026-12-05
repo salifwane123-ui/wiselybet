@@ -3021,6 +3021,23 @@
     .tracker-progress-label { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 5px; color: #aebbb9; font-size: .64rem; }
     .tracker-card.is-moneyline .tracker-target, .tracker-card.is-moneyline .tracker-progress-label,
     .tracker-card.is-moneyline .tracker-bar, .tracker-card.is-moneyline .tracker-mini { display: none; }
+    #tracker-panel .moneyline-scoreboard {
+      display: grid; gap: 7px; margin: 4px 0 10px; padding: 11px; border: 1px solid rgba(201,239,91,.18);
+      border-radius: 11px; background: linear-gradient(145deg, rgba(38,51,43,.9), rgba(15,24,23,.95));
+    }
+    .moneyline-score-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .moneyline-score-header .tracker-score-label { flex-basis: auto; }
+    #tracker-panel .moneyline-score-header .tracker-side { margin: 0; background: rgba(201,239,91,.12); color: #d3ec9c; }
+    .moneyline-team {
+      display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 10px;
+      padding: 8px 10px; border: 1px solid rgba(225,233,229,.08); border-radius: 8px; background: rgba(255,255,255,.025);
+    }
+    .moneyline-team.is-selected { border-color: rgba(201,239,91,.28); background: rgba(201,239,91,.07); }
+    .moneyline-team-info { display: grid; min-width: 0; gap: 2px; }
+    .moneyline-team-label { color: #b8c8b3; font-size: .58rem; font-weight: 750; letter-spacing: .09em; text-transform: uppercase; }
+    .moneyline-team-name { color: #eff5e9; font-size: .82rem; font-weight: 750; line-height: 1.25; overflow-wrap: anywhere; }
+    #tracker-panel .moneyline-score-value { min-width: 2ch; color: #edf5e6; font-size: 1.35rem; font-weight: 850; line-height: 1; text-align: right; }
+    .moneyline-score-unavailable { color: #b8c8b3; font-size: .78rem; line-height: 1.4; overflow-wrap: anywhere; }
     #tracker-panel .tracker-mini { flex-wrap: wrap; gap: 6px 12px; margin: 10px 0; font-size: .64rem; }
     #tracker-panel .tracker-bar span::before { animation: none; opacity: .35; }
     #tracker-panel .tracker-bar span::after { animation-duration: 4s; }
@@ -3052,6 +3069,12 @@
     html[data-theme="light"] #tracker-panel .tracker-card.level-hit { border-left-color: #27804a; }
     html[data-theme="light"] #tracker-panel .tracker-card.level-close { border-left-color: #9a6b00; }
     html[data-theme="light"] #tracker-panel .tracker-card.level-far { border-left-color: #b92b2b; }
+    html[data-theme="light"] #tracker-panel .moneyline-scoreboard { border-color: rgba(77,122,11,.2); background: linear-gradient(145deg, #f3f8e9, #fff); }
+    html[data-theme="light"] #tracker-panel .moneyline-score-header .tracker-side { background: rgba(77,122,11,.1); color: #3d6208; }
+    html[data-theme="light"] .moneyline-team { border-color: rgba(40,58,22,.1); background: rgba(255,255,255,.72); }
+    html[data-theme="light"] .moneyline-team.is-selected { border-color: rgba(77,122,11,.35); background: rgba(120,170,30,.09); }
+    html[data-theme="light"] .moneyline-team-label, html[data-theme="light"] .moneyline-score-unavailable { color: #58694d; }
+    html[data-theme="light"] .moneyline-team-name, html[data-theme="light"] #tracker-panel .moneyline-score-value { color: #26321e; }
     html[data-theme="light"] .tracker-card-head { background: linear-gradient(100deg, rgba(40,58,22,.055), rgba(40,58,22,.018)); }
     html[data-theme="light"] .tracker-insight { border-color: rgba(40,58,22,.12); background: rgba(40,58,22,.035); }
     html[data-theme="light"] .tracker-insight-label { color: #3d6208; }
@@ -13673,6 +13696,35 @@
         pickOutcome(leg, trackerSnapshots.get(leg.key)) === "lost");
     }
 
+    function createMoneylineScore(tracker, snapshot) {
+      const score = element("div", "tracker-score moneyline-scoreboard");
+      const header = element("div", "moneyline-score-header");
+      header.append(element("span", "tracker-score-label", snapshot.error && snapshot.moneylineScore ? "Last confirmed score" : "Score"),
+        element("span", "tracker-side", "Moneyline"));
+      score.append(header);
+      if (!("moneylineTeams" in snapshot) && snapshot.moneylineScore) {
+        score.append(element("span", "moneyline-score-unavailable", snapshot.moneylineScore));
+        return score;
+      }
+      const teams = snapshot.moneylineTeams || [
+        { name: tracker.away || "Away team", side: "Away", score: null },
+        { name: tracker.home || "Home team", side: "Home", score: null }
+      ];
+      const selectedName = moneylineSupport.nameKey(tracker.name);
+      const distinctTeams = moneylineSupport.nameKey(tracker.home) !== moneylineSupport.nameKey(tracker.away);
+      for (const team of teams) {
+        const selected = distinctTeams && selectedName && selectedName !== "draw" && selectedName === moneylineSupport.nameKey(team.name);
+        const row = element("div", `moneyline-team${selected ? " is-selected" : ""}`);
+        const info = element("div", "moneyline-team-info");
+        info.append(element("span", "moneyline-team-label", `${team.side}${selected ? " · Your pick" : ""}`),
+          element("span", "moneyline-team-name", team.name));
+        row.append(info, element("span", "tracker-current moneyline-score-value", team.score ?? "—"));
+        score.append(row);
+      }
+      if (!snapshot.moneylineTeams) score.append(element("span", "moneyline-score-unavailable", "Awaiting confirmed score"));
+      return score;
+    }
+
     function updateTracker(tracker, game, error, { silent = false, previous = trackerSnapshots.get(tracker.key) } = {}) {
       const tennis = tennisSupport.isTennis(tracker.sport);
       if (!game) {
@@ -13683,10 +13735,15 @@
         const outcome = moneylineSupport.result(tracker, game);
         const teams = Array.isArray(game.teams) ? game.teams : [];
         const home = teams.find(team => team.homeAway === "home"), away = teams.find(team => team.homeAway === "away");
+        const validScore = team => team?.scoreConfirmed === true && team.score !== "" && team.score != null &&
+          Number.isFinite(Number(team.score)) && Number(team.score) >= 0;
         const score = home?.scoreConfirmed && away?.scoreConfirmed ? `${tracker.away} ${away.score} · ${tracker.home} ${home.score}` : "";
         const snapshot = { error: game.state === "post" && !outcome ? "Final result could not be verified; check your sportsbook." : "",
           state: game.state, periodLabel: game.periodLabel || "", current: outcome === "won" ? 1 : 0, stats: {}, fouls: 0,
-          found: Boolean(score), moneylineScore: score, moneylineOutcome: outcome, recorded: previous?.recorded || false };
+          found: Boolean(score), moneylineScore: score, moneylineTeams: validScore(home) && validScore(away) ? [
+            { name: tracker.away, side: "Away", score: String(away.score) },
+            { name: tracker.home, side: "Home", score: String(home.score) }
+          ] : null, moneylineOutcome: outcome, recorded: previous?.recorded || false };
         trackerSnapshots.set(tracker.key, snapshot);
         if (!silent && previous && outcome && !snapshot.recorded) {
           if (outcome === "won" || outcome === "lost") recordHistory(tracker, snapshot.current, outcome === "won" ? "win" : "loss");
@@ -14113,19 +14170,15 @@
         }));
         top.append(identity, title, remove);
 
-        const score = element("div", "tracker-score");
-        score.append(element("span", "tracker-score-label", tracker.stat === "ML" ? "Score" : "Recorded"),
-          element("span", "tracker-current", tracker.stat === "ML" ? snapshot.moneylineScore || "Awaiting score" : String(snapshot.current)));
+        const score = tracker.stat === "ML" ? createMoneylineScore(tracker, snapshot) : element("div", "tracker-score");
+        if (tracker.stat !== "ML") score.append(element("span", "tracker-score-label", "Recorded"),
+          element("span", "tracker-current", String(snapshot.current)));
         // An Under shows its line (he must stay below it); an Over shows the total he must reach.
         const targetWrap = element("span", "tracker-target", `/ ${under ? line : tracker.target}`);
         targetWrap.setAttribute("aria-label", under
           ? `Under line for ${tracker.name}: ${line} ${trackerStats[tracker.stat].label.toLowerCase()}. The pick loses at ${tracker.target}.`
           : `Target ${trackerStats[tracker.stat].label} for ${tracker.name}: ${tracker.target}`);
-        score.append(targetWrap, element("span", `tracker-side${under ? " is-under" : ""}`, tracker.stat === "TD" ? "Anytime TD" : under ? "▼ Under" : "▲ Over"));
-        if (tracker.stat === "ML") {
-          targetWrap.hidden = true;
-          score.querySelector(".tracker-side").textContent = "Moneyline";
-        }
+        if (tracker.stat !== "ML") score.append(targetWrap, element("span", `tracker-side${under ? " is-under" : ""}`, tracker.stat === "TD" ? "Anytime TD" : under ? "▼ Under" : "▲ Over"));
         if (bumped) {
           score.append(element("span", "tracker-plus", `+${snapshot.gainValue} ${trackerStats[tracker.stat].short}`));
         }
