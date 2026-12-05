@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 import { addSubscription, removeSubscription, sendTest, startPushChecker, trackerDisplayStatus, vapidPublicKey, pushEnabled } from "./push.mjs";
 import { bestParlayMarkets, buildBestParlay, combineBestParlays, competitionFor, contextParlaySport, filterParlayPeriod, injuredPlayers, nbaRotationEvents, nflGameContext, parlayBooks, parlayRules, propsTtlMs, reviewParlayLeg, selectSlate, smartTicket } from "./best-parlay.mjs";
 import { createSportsDataIO, sportsDataIOApiKey } from "./sportsdataio.mjs";
+import { createBallDontLieOdds } from "./balldontlie-odds.mjs";
 import { createFeedReader } from "./expert-feed.mjs";
 import { loadCompetitionEvidence } from "./competition-history.mjs";
 import { createAdminService } from "./admin.mjs";
@@ -39,6 +40,11 @@ if (!["the-odds-api", "sportsdataio"].includes(oddsProvider)) {
   throw new Error("ODDS_PROVIDER must be either the-odds-api or sportsdataio.");
 }
 const sportsDataIO = createSportsDataIO({ apiKey: oddsProvider === "sportsdataio" ? sportsDataIOApiKey(process.env) : "" });
+const ballDontLieOddsSports = new Set((process.env.BALLDONTLIE_ODDS_SPORTS || "").split(",").map(value => value.trim()).filter(Boolean));
+if ([...ballDontLieOddsSports].some(sport => !["basketball_nba", "americanfootball_nfl"].includes(sport))) {
+  throw new Error("BALLDONTLIE_ODDS_SPORTS supports basketball_nba and americanfootball_nfl only.");
+}
+const ballDontLieOdds = createBallDontLieOdds({ apiKey: process.env.BALLDONTLIE_API_KEY });
 const playerPerformance = createPlayerPerformance({ apiKey: process.env.BALLDONTLIE_API_KEY });
 let propOddsHistoryPromise;
 function propOddsHistory() {
@@ -159,15 +165,22 @@ async function sendJson(response, status, body) {
 }
 
 async function fetchOddsApi(endpoint, parameters = {}) {
-  const requestProvider = oddsProvider === "sportsdataio"
-    ? (path, params) => sportsDataIO.request(path, params)
-    : requestOddsApi;
+  const requestProvider = oddsRequestFor(endpoint);
   if (/\/events\/[^/]+\/odds\/?$/.test(endpoint)) {
     const entry = await fetchEventOdds(endpoint, parameters, requestProvider);
     return { ...entry.data, oddsFetchedAt: new Date(entry.fetchedAt).toISOString() };
   }
   const ttl = endpoint === "sports/" ? cacheTtlMs.sports : cacheTtlMs.odds;
   return cached(`odds:${endpoint}:${JSON.stringify(parameters)}`, ttl, () => requestProvider(endpoint, parameters));
+}
+
+function oddsRequestFor(endpoint) {
+  const match = /^sports\/([a-z0-9_]+)\/events(?:\/([^/]+)\/odds)?\/?$/i.exec(endpoint);
+  if (match && ballDontLieOddsSports.has(match[1])) {
+    return match[2] ? (path, params) => ballDontLieOdds.eventOdds(match[1], decodeURIComponent(match[2]), params)
+      : () => ballDontLieOdds.events(match[1]);
+  }
+  return oddsProvider === "sportsdataio" ? (path, params) => sportsDataIO.request(path, params) : requestOddsApi;
 }
 
 async function requestOddsApi(endpoint, parameters) {
@@ -742,13 +755,12 @@ function eventOddsTtlMs(entry, now = Date.now()) {
   const duration = hasPrices && start > entry.fetchedAt
     ? Math.min(propsTtlMs(start, entry.fetchedAt), 15 * 60_000, start - entry.fetchedAt)
     : cacheTtlMs.props;
-  return Math.max(0, entry.fetchedAt + duration - now);
+  const providerExpiry = Date.parse(entry.data?.oddsExpiresAt);
+  return Math.max(0, Math.min(entry.fetchedAt + duration, Number.isFinite(providerExpiry) ? providerExpiry : Infinity) - now);
 }
 
 async function fetchEventOdds(endpoint, parameters, load) {
-  load ||= oddsProvider === "sportsdataio"
-    ? (path, params) => sportsDataIO.request(path, params)
-    : requestOddsApi;
+  load ||= oddsRequestFor(endpoint);
   endpoint = endpoint.replace(/\/+$/, "");
   const params = Object.fromEntries(Object.entries(parameters).sort(([a], [b]) => a.localeCompare(b))
     .map(([name, value]) => [name, ["markets", "regions", "bookmakers"].includes(name)
@@ -2044,7 +2056,7 @@ const server = createServer(async (request, response) => {
           : "Player props are not supported for this sport." });
         return;
       }
-      const validEventId = oddsProvider === "sportsdataio"
+      const validEventId = oddsProvider === "sportsdataio" || ballDontLieOddsSports.has(sport)
         ? /^\d{1,20}$/.test(eventId)
         : /^[a-f0-9-]{20,}$/i.test(eventId);
       if (!validEventId) {
@@ -2136,7 +2148,7 @@ const server = createServer(async (request, response) => {
         };
       }
       if (!gameTotalMarkets.has(market) && market !== "moneyline" && !tennisSupport.isTennis(sport)) {
-        if (!firebaseEnabled || oddsProvider !== "the-odds-api") {
+        if (!firebaseEnabled || oddsProvider !== "the-odds-api" || ballDontLieOddsSports.has(sport)) {
           responseProps.oddsHistory = { available: false, error: "Odds history is not available for this data source." };
         } else {
           try {

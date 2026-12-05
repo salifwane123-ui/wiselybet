@@ -22,7 +22,7 @@ async function setup({ start = initialTime + 3 * 60 * minute, empty = false, mis
   const context = {
     tennisSupport: require("./tennis.js"),
     Date: class extends Date { static now() { return now; } },
-    propsTtlMs, bestParlayMarkets, regions: "us", oddsProvider, marketsWithoutAlternates: new Set(),
+    propsTtlMs, bestParlayMarkets, regions: "us", oddsProvider, ballDontLieOddsSports: new Set(), marketsWithoutAlternates: new Set(),
     alternateMarketKey: market => `${market}_alternate`,
     sportsDataIO: { request: async () => { throw new Error("SportsDataIO was not expected"); } },
     requestOddsApi: async (path, parameters) => {
@@ -44,6 +44,46 @@ async function setup({ start = initialTime + 3 * 60 * minute, empty = false, mis
     slice("const apiCache = new Map();", "async function buildParlayResponse("), context);
   return { context, requests, advance: ms => { now += ms; } };
 }
+
+test("BALLDONTLIE trial routes only selected leagues and leaves all others on the configured provider", async () => {
+  const { context: c, requests } = await setup();
+  const calls = [];
+  c.ballDontLieOddsSports.add("basketball_nba");
+  c.ballDontLieOdds = {
+    events: async sport => { calls.push(["events", sport]); return [{ id: "123" }]; },
+    eventOdds: async (sport, id, options) => {
+      calls.push(["odds", sport, id, options.markets]);
+      return { id, commence_time: new Date(initialTime + minute).toISOString(), bookmakers: [] };
+    }
+  };
+  await c.fetchOddsApi("sports/basketball_nba/events/", {});
+  await c.fetchOddsApi("sports/basketball_nba/events/123/odds/", params);
+  await c.fetchOddsApi("sports/icehockey_nhl/events/", {});
+  await c.fetchOddsApi("sports/", {});
+  assert.deepEqual(calls, [["events", "basketball_nba"], ["odds", "basketball_nba", "123", "player_points"]]);
+  assert.deepEqual(requests.map(request => request.path), ["sports/icehockey_nhl/events/", "sports/"]);
+});
+
+test("provider price expiry shortens the event odds cache", async () => {
+  const { context: c, advance } = await setup();
+  let calls = 0;
+  c.ballDontLieOddsSports.add("basketball_nba");
+  c.ballDontLieOdds = {
+    eventOdds: async () => {
+      calls += 1;
+      return { id: "123", commence_time: new Date(initialTime + 3 * 60 * minute).toISOString(),
+        oddsExpiresAt: new Date(initialTime + minute).toISOString(),
+        bookmakers: [{ key: "fanduel", markets: [{ key: "player_points", outcomes: [{ price: 2 }] }] }] };
+    }
+  };
+  await c.fetchOddsApi("sports/basketball_nba/events/123/odds/", params);
+  advance(minute - 1);
+  await c.fetchOddsApi("sports/basketball_nba/events/123/odds/", params);
+  assert.equal(calls, 1);
+  advance(1);
+  await c.fetchOddsApi("sports/basketball_nba/events/123/odds/", params);
+  assert.equal(calls, 2);
+});
 
 test("pre-game checks use four provider requests per hour instead of sixty", async () => {
   const { context: c, requests, advance } = await setup();

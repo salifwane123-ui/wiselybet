@@ -102,6 +102,23 @@ test("player performance validates input and reports missing provider configurat
   assert.equal((await request(`/api/player-performance?${query}`)).status, 400);
 });
 
+test("opt-in BALLDONTLIE odds routes numeric NBA events and reports missing configuration", async () => {
+  const trial = await startServer({ ODDS_PROVIDER: "the-odds-api", BALLDONTLIE_ODDS_SPORTS: "basketball_nba" });
+  try {
+    const events = await fetch(`${trial.base}/api/events?sport=basketball_nba`);
+    assert.equal(events.status, 503);
+    assert.match((await events.json()).error, /BALLDONTLIE odds are not configured/);
+    const props = await fetch(`${trial.base}/api/player-props?sport=basketball_nba&eventId=123&market=player_points`);
+    assert.equal(props.status, 503);
+    assert.match((await props.json()).error, /BALLDONTLIE odds are not configured/);
+    const hockey = await fetch(`${trial.base}/api/events?sport=icehockey_nhl`);
+    assert.equal(hockey.status, 503);
+    assert.match((await hockey.json()).error, /THE_ODDS_API_KEY/);
+  } finally {
+    await trial.stop();
+  }
+});
+
 test("best parlay rejects an unsupported game selection before requesting odds", async () => {
   const reply = await request("/api/best-parlay?sport=basketball_nba&book=fanduel&games=finished");
   assert.equal(reply.status, 400);
