@@ -50,7 +50,7 @@ test("NBA games and live props map into tracker-compatible books and lines", asy
 });
 
 test("NFL game odds and props preserve sides, prices and source timestamps", async () => {
-  const { provider, sport } = setup({ sport: "nfl", odds: [{
+  const { provider, sport, calls } = setup({ sport: "nfl", odds: [{
     game_id: 123, vendor: "caesars", moneyline_home_odds: -200, moneyline_away_odds: 170,
     total_value: "45.5", total_over_odds: -110, total_under_odds: 100, updated_at: updated
   }], props: [prop(85.5, -115, -110, { prop_type: "rushing_yards", vendor: "fanduel" })] });
@@ -61,6 +61,7 @@ test("NFL game odds and props preserve sides, prices and source timestamps", asy
   const player = result.bookmakers.find(book => book.key === "fanduel").markets[0];
   assert.equal(player.key, "player_rush_yds");
   assert.equal(player.outcomes[0].point, 85.5);
+  assert.equal(calls.find(call => call.url.pathname.endsWith("/odds")).url.searchParams.get("game_ids[]"), "123");
 });
 
 test("unsupported markets and missing credentials fail explicitly", async () => {

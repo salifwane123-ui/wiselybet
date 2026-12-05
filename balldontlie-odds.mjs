@@ -124,7 +124,7 @@ export function createBallDontLieOdds({ apiKey, fetcher = fetch, now = Date.now 
     const wantGame = [...requested].some(key => ["h2h", "spreads", "totals"].includes(baseMarket(key)));
     const wantProps = [...requested].some(key => baseMarket(key).startsWith("player_"));
     const [gameOdds, propOdds] = await Promise.all([
-      wantGame ? get(`${league}/${league === "nba" ? "v2" : "v1"}/odds`, [["game_ids", id]]) : [],
+      wantGame ? get(`${league}/${league === "nba" ? "v2" : "v1"}/odds`, [["game_ids[]", id]]) : [],
       wantProps ? get(`${league}/${league === "nba" ? "v2" : "v1"}/odds/player_props`, [["game_id", id]], false) : []
     ]);
     const relevantProps = propOdds.filter(row => String(row.game_id) === id && markets[sport][row.prop_type] &&
