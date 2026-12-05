@@ -3918,7 +3918,23 @@
       display: grid; min-height: 95px; place-items: center; padding: 14px 8px; color: #b2bca9;
       text-align: center; font-size: .75rem; line-height: 1.5;
     }
-    .prop-performance-list { margin-top: 8px; }
+    .prop-performance-controls { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; margin-top: -22px; }
+    .prop-performance-controls button { border: 1px solid transparent; border-radius: 999px; padding: 5px 10px; background: rgba(0,0,0,.2); color: #b2bca9; cursor: pointer; font-size: .68rem; }
+    .prop-performance-controls button[aria-pressed="true"] { border-color: rgba(201,239,91,.38); background: rgba(201,239,91,.17); color: #e8f7c3; }
+    .prop-performance-controls button:focus-visible, .prop-performance-bar:focus-visible { outline: 2px solid #c9ef5b; outline-offset: 3px; }
+    .prop-performance-graph { display: flex; gap: 9px; margin-top: 28px; }
+    .prop-performance-axis { display: flex; width: 30px; height: 140px; flex-direction: column; justify-content: space-between; color: #b2bca9; font-size: .65rem; text-align: right; }
+    .prop-performance-columns { display: flex; flex: 1; justify-content: space-around; gap: 5px; min-width: 0; }
+    .prop-performance-column { flex: 1; min-width: 0; max-width: 100px; text-align: center; }
+    .prop-performance-plot { position: relative; height: 140px; border-bottom: 1px solid rgba(220,235,196,.16); background: repeating-linear-gradient(to bottom, rgba(220,235,196,.07) 0 1px, transparent 1px 35px); }
+    .prop-performance-zero { position: absolute; right: 0; left: 0; border-top: 1px solid rgba(220,235,196,.25); }
+    .prop-performance-bar { position: absolute; left: 16%; width: 68%; min-height: 3px; border: 0; border-radius: 5px 5px 2px 2px; padding: 0; background: #64b7e5; cursor: pointer; }
+    .prop-performance-bar.is-above { background: #a9d957; }
+    .prop-performance-value { position: absolute; right: 0; bottom: calc(100% + 4px); left: 0; color: #eef4e6; font-size: .7rem; font-weight: 750; white-space: nowrap; }
+    .prop-performance-opponent { display: flex; align-items: center; flex-direction: column; gap: 3px; margin-top: 8px; color: #c4cfbc; font-size: .62rem; overflow-wrap: anywhere; }
+    .prop-performance-opponent .team-identity-name { display: none; }
+    .prop-performance-opponent .team-logo, .prop-performance-opponent .team-logo-fallback { width: 27px; height: 27px; }
+    .prop-performance-legend { margin-top: 12px; }
     .prop-odds-chart {
       display: block; width: 100%; height: 110px; margin-top: 12px; border-radius: 8px;
       background: repeating-linear-gradient(to bottom, transparent 0, transparent 26px, rgba(201,239,91,.08) 27px, transparent 28px);
@@ -3936,6 +3952,11 @@
     html[data-theme="light"] .prop-dashboard-muted, html[data-theme="light"] .prop-dashboard-empty, html[data-theme="light"] .prop-dashboard-stats dt { color: #58664f; }
     html[data-theme="light"] .prop-dashboard-stats div { border-color: rgba(69,100,35,.1); }
     html[data-theme="light"] .prop-dashboard-stats dd { color: #27371d; }
+    html[data-theme="light"] .prop-performance-controls button { background: rgba(77,122,11,.08); color: #58664f; }
+    html[data-theme="light"] .prop-performance-controls button[aria-pressed="true"] { border-color: rgba(77,122,11,.35); background: rgba(120,170,30,.2); color: #345b12; }
+    html[data-theme="light"] .prop-performance-axis, html[data-theme="light"] .prop-performance-opponent { color: #58664f; }
+    html[data-theme="light"] .prop-performance-value { color: #27371d; }
+    html[data-theme="light"] .prop-performance-plot { border-color: rgba(69,100,35,.18); background: repeating-linear-gradient(to bottom, rgba(69,100,35,.09) 0 1px, transparent 1px 35px); }
     html[data-theme="light"] .prop-odds-chart { background: repeating-linear-gradient(to bottom, transparent 0, transparent 26px, rgba(77,122,11,.12) 27px, transparent 28px); }
     html[data-theme="light"] .prop-odds-chart polyline { stroke: #4d7a0b; }
     @container (max-width: 550px) {
@@ -3946,6 +3967,7 @@
     @container (max-width: 440px) {
       .prop-dashboard-content { grid-template-columns: 1fr; }
       .prop-dashboard-performance { grid-column: auto; }
+      .prop-performance-controls { justify-content: flex-start; margin-top: 12px; }
     }
     @media (max-width: 600px) {
       .prop-dashboard { grid-template-columns: 1fr; }
@@ -8752,6 +8774,7 @@
     const propPerformanceCache = new Map();
     const propPerformancePending = new Map();
     const propPerformanceTargets = new Map();
+    const propPerformanceFilters = new Map();
     let propPerformanceQueue = Promise.resolve();
     const propPerformanceFields = {
       player_points: ["pts"], player_rebounds: ["reb"], player_assists: ["ast"], player_threes: ["fg3m"],
@@ -8766,24 +8789,95 @@
       player_rush_reception_yds: ["rushing_yards", "receiving_yards"]
     };
 
-    function renderPropPerformance(container, data, market) {
+    function renderPropPerformance(container, data, market, sport, line, filterKey) {
       const fields = propPerformanceFields[market];
       const games = data.games.flatMap(game => fields.every(key => Number.isFinite(game.stats[key]))
-        ? [{ date: game.date, value: fields.reduce((sum, key) => sum + game.stats[key], 0) }] : []);
+        ? [{ ...game, value: fields.reduce((sum, key) => sum + game.stats[key], 0) }] : []);
       if (!games.length) {
         container.append(element("p", "prop-dashboard-muted", "No values for this statistic in the recent games returned. Missing stats are not zero."));
         return;
       }
-      const list = element("dl", "prop-dashboard-stats prop-performance-list");
-      for (const game of games) {
-        const row = element("div", "");
-        row.append(element("dt", "", game.date.slice(0, 10)), element("dd", "", String(game.value)));
-        list.append(row);
+      const wrapper = element("div", "prop-performance");
+      const controls = element("div", "prop-performance-controls");
+      controls.setAttribute("aria-label", "Filter performance by venue");
+      const result = element("div", "");
+      const draw = filter => {
+        if (filterKey) {
+          propPerformanceFilters.set(filterKey, filter);
+          if (propPerformanceFilters.size > 300) propPerformanceFilters.delete(propPerformanceFilters.keys().next().value);
+        }
+        result.replaceChildren();
+        for (const button of controls.children) button.setAttribute("aria-pressed", String(button.dataset.filter === filter));
+        const shown = games.filter(game => filter === "all" || game.home === (filter === "home"));
+        if (!shown.length) {
+          result.append(element("p", "prop-dashboard-muted", "No reported games for this venue in the recent results."));
+          return;
+        }
+        const max = Math.max(0, ...shown.map(game => game.value));
+        const min = Math.min(0, ...shown.map(game => game.value));
+        const upper = max > 0 ? max * 1.15 : 1;
+        const lower = min < 0 ? min * 1.15 : 0;
+        const range = upper - lower;
+        const zero = -lower / range * 100;
+        const graph = element("div", "prop-performance-graph");
+        const selectedDetail = element("p", "prop-dashboard-muted", "Select a bar for game details.");
+        selectedDetail.setAttribute("aria-live", "polite");
+        const axis = element("div", "prop-performance-axis");
+        axis.setAttribute("aria-hidden", "true");
+        axis.append(element("span", "", String(Number(upper.toFixed(1)))), element("span", "", String(Number(lower.toFixed(1)))));
+        const columns = element("div", "prop-performance-columns");
+        for (const game of [...shown].reverse()) {
+          const column = element("div", "prop-performance-column");
+          const plot = element("div", "prop-performance-plot");
+          const baseline = element("span", "prop-performance-zero");
+          baseline.style.bottom = `${zero}%`;
+          const bar = element("button", `prop-performance-bar${Number.isFinite(line) && game.value >= line ? " is-above" : ""}`);
+          bar.type = "button";
+          bar.style.bottom = `${game.value < 0 ? (game.value - lower) / range * 100 : zero}%`;
+          bar.style.height = `${Math.abs(game.value) / range * 100}%`;
+          const opponent = game.opponent?.name || "Opponent unavailable";
+          const venue = game.home === true ? "Home" : game.home === false ? "Away" : "Venue unavailable";
+          const score = Array.isArray(game.score) ? `, team score ${game.score[0]}–${game.score[1]}` : "";
+          const detail = `${game.value}, ${venue} vs ${opponent}${score}, ${game.date.slice(0, 10)}`;
+          bar.title = detail;
+          bar.setAttribute("aria-label", detail);
+          bar.addEventListener("click", () => { selectedDetail.textContent = detail; });
+          bar.append(element("span", "prop-performance-value", String(game.value)));
+          plot.append(baseline, bar);
+          const opponentLabel = element("div", "prop-performance-opponent");
+          if (game.opponent) {
+            const abbr = game.opponent.abbreviation;
+            const aliases = { GSW: "gs", NYK: "ny", NOP: "no", SAS: "sa" };
+            const code = aliases[abbr] || abbr.toLowerCase();
+            const league = sport === "basketball_nba" ? "nba" : sport === "americanfootball_nfl" ? "nfl" : "";
+            const logo = league && /^[a-z]{2,4}$/.test(code) ? `https://a.espncdn.com/i/teamlogos/${league}/500/${code}.png` : "";
+            opponentLabel.append(createTeamIdentity({ ...game.opponent, logo }, opponent));
+          }
+          opponentLabel.append(element("span", "", game.opponent?.abbreviation || opponent));
+          column.append(plot, opponentLabel);
+          columns.append(column);
+        }
+        graph.append(axis, columns);
+        const average = shown.reduce((sum, game) => sum + game.value, 0) / shown.length;
+        result.append(graph, selectedDetail);
+        if (filter !== "all" && games.some(game => game.home !== true && game.home !== false)) {
+          result.append(element("p", "prop-dashboard-muted", "Games with unknown venue are only shown under All."));
+        }
+        if (Number.isFinite(line)) result.append(element("p", "prop-dashboard-muted prop-performance-legend", `Green: at or above ${line} · Blue: below ${line}`));
+        result.append(element("p", "prop-dashboard-muted",
+          `Average: ${Number(average.toFixed(1))} across ${shown.length} reported game${shown.length === 1 ? "" : "s"} · ${data.scope} · BALLDONTLIE`),
+          element("p", "prop-dashboard-muted", `Checked ${new Date(data.checkedAt).toLocaleString()}. Past results do not predict future performance.`));
+      };
+      for (const [filter, label] of [["all", "All"], ["home", "At home"], ["away", "Away"]]) {
+        const button = element("button", "", label);
+        button.type = "button";
+        button.dataset.filter = filter;
+        button.addEventListener("click", () => draw(filter));
+        controls.append(button);
       }
-      const average = games.reduce((sum, game) => sum + game.value, 0) / games.length;
-      container.append(list, element("p", "prop-dashboard-muted",
-        `Average: ${Number(average.toFixed(1))} across ${games.length} reported game${games.length === 1 ? "" : "s"} · ${data.scope} · BALLDONTLIE`),
-        element("p", "prop-dashboard-muted", `Checked ${new Date(data.checkedAt).toLocaleString()}. Past results do not predict future performance.`));
+      wrapper.append(controls, result);
+      container.append(wrapper);
+      draw(propPerformanceFilters.get(filterKey) || "all");
     }
 
     function queuePropPerformance(key, current) {
@@ -8809,7 +8903,7 @@
         const target = propPerformanceTargets.get(key);
         if (target?.container.isConnected) {
           target.status.remove();
-          renderPropPerformance(target.container, data, target.market);
+          renderPropPerformance(target.container, data, target.market, target.sport, target.line, `${key}:${target.market}`);
         }
         propPerformanceTargets.delete(key);
         propPerformancePending.delete(key);
@@ -8844,11 +8938,11 @@
         const key = params.toString();
         const entry = propPerformanceCache.get(key);
         const cached = entry && Date.now() - Date.parse(entry.checkedAt) < 60 * 60_000 ? entry : null;
-        if (cached) renderPropPerformance(performance, cached, market);
+        if (cached) renderPropPerformance(performance, cached, market, sport, playerGroup.lines[0].point, `${key}:${market}`);
         else {
           const status = element("p", "prop-dashboard-muted", "Loading recent player statistics…");
           performance.append(status);
-          propPerformanceTargets.set(key, { container: performance, status, market });
+          propPerformanceTargets.set(key, { container: performance, status, market, sport, line: playerGroup.lines[0].point });
           queuePropPerformance(key, () => sportSelect.value === sport && propEventSelect.value === eventId &&
             propPerformanceTargets.get(key)?.market === propMarketSelect.value && !playerPicksElement.hidden && !document.hidden);
         }

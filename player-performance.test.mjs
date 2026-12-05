@@ -26,8 +26,8 @@ test("NBA performance verifies identity, excludes current games, preserves missi
   const [first, concurrent] = await Promise.all([read(input), read(input)]);
   assert.deepEqual(first, concurrent);
   assert.deepEqual(first.games, [
-    { date: "2026-12-03", stats: { pts: 23 } },
-    { date: "2026-12-01", stats: { pts: 0, reb: 5 } }
+    { date: "2026-12-03", home: null, opponent: null, score: null, stats: { pts: 23 } },
+    { date: "2026-12-01", home: null, opponent: null, score: null, stats: { pts: 0, reb: 5 } }
   ]);
   assert.equal(first.scope, "previous 120 days");
   assert.equal(calls.length, 2);
@@ -36,6 +36,50 @@ test("NBA performance verifies identity, excludes current games, preserves missi
   assert.equal(calls[0].options.headers.Authorization, "test-key");
   assert.deepEqual(await read(input), first);
   assert.equal(calls.length, 2);
+});
+
+test("NBA game teams use the historical player team and cache the opponent lookup", async () => {
+  const calls = [];
+  let time = now();
+  const read = createPlayerPerformance({ apiKey: "test-key", now: () => time, fetcher: provider([
+    { data: [player] },
+    { data: [
+      { ...game("2026-12-03", { pts: 23 }), team: { id: 2 },
+        game: { date: "2026-12-03", status: "Final", home_team_id: 2, visitor_team_id: 20, home_team_score: 110, visitor_team_score: 100 } },
+      { ...game("2026-12-01", { pts: 15 }), team: { id: 20 },
+        game: { date: "2026-12-01", status: "Final", home_team_id: 2, visitor_team_id: 20, home_team_score: 101, visitor_team_score: 105 } }
+    ] },
+    { data: [{ id: 2, full_name: "Boston Celtics", abbreviation: "BOS" }, { id: 20, full_name: "New York Knicks", abbreviation: "NYK" }] },
+    { data: [player] }, { data: [
+      { ...game("2026-12-02", { pts: 12 }), team: { id: 2 },
+        game: { date: "2026-12-02", status: "Final", home_team_id: 2, visitor_team_id: 20 } }
+    ] }
+  ], calls) });
+  const result = await read(input);
+  assert.deepEqual(result.games.map(({ home, opponent, score }) => ({ home, opponent, score })), [
+    { home: true, opponent: { name: "New York Knicks", abbreviation: "NYK" }, score: [110, 100] },
+    { home: false, opponent: { name: "Boston Celtics", abbreviation: "BOS" }, score: [105, 101] }
+  ]);
+  time += 60_001;
+  const next = await read({ ...input, start: "2026-12-06T00:00:00Z" });
+  assert.equal(next.games[0].opponent.name, "New York Knicks");
+  assert.equal(next.games[0].score, null);
+  assert.equal(calls.filter(call => call.url.pathname === "/v1/teams").length, 1);
+});
+
+test("NFL game matchup is derived from the game team rather than the current team", async () => {
+  const away = { id: 6, full_name: "Baltimore Ravens", abbreviation: "BAL" };
+  const home = { id: 14, full_name: "Kansas City Chiefs", abbreviation: "KC" };
+  const read = createPlayerPerformance({ apiKey: "test-key", now, fetcher: provider([
+    { data: [player] },
+    { data: [{ ...game("2026-11-29T18:00:00Z", { passing_yards: 201 }), team: away,
+      game: { date: "2026-11-29T18:00:00Z", status: "Final", home_team: home, visitor_team: away,
+        home_team_score: 27, visitor_team_score: 20 } }] }
+  ]) });
+  const result = await read({ ...input, sport: "americanfootball_nfl" });
+  assert.equal(result.games[0].home, false);
+  assert.deepEqual(result.games[0].opponent, { name: "Kansas City Chiefs", abbreviation: "KC" });
+  assert.deepEqual(result.games[0].score, [20, 27]);
 });
 
 test("NFL performance uses the current season and does not invent nullable statistics", async () => {

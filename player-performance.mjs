@@ -12,7 +12,8 @@ const nameKey = name => playerSearch.prepare(name).compact;
 
 export function createPlayerPerformance({ apiKey, fetcher = fetch, now = Date.now } = {}) {
   const cache = new Map(), pending = new Map(), requests = [];
-  async function request(path, params) {
+  let nbaTeams, nbaTeamsPending;
+  async function request(path, params, requireMeta = true) {
     const time = now();
     while (requests.length && requests[0] <= time - 60_000) requests.shift();
     if (requests.length >= 4) throw fail(429, "Statistics are busy. Please try again in a minute.");
@@ -36,10 +37,21 @@ export function createPlayerPerformance({ apiKey, fetcher = fetch, now = Date.no
     }
     let body;
     try { body = await response.json(); } catch { throw fail(503, "The statistics provider returned an invalid response."); }
-    if (!Array.isArray(body?.data) || !body.meta || body.meta.next_cursor != null) {
+    if (!Array.isArray(body?.data) || (requireMeta && !body.meta) || body.meta?.next_cursor != null) {
       throw fail(503, "Player statistics could not be verified completely.");
     }
     return body.data;
+  }
+
+  async function getNbaTeams() {
+    if (nbaTeams && nbaTeams.expires > now()) return nbaTeams.value;
+    if (!nbaTeamsPending) {
+      nbaTeamsPending = request("v1/teams", [["per_page", "100"]], false).then(value => {
+        nbaTeams = { value, expires: now() + 24 * 60 * 60_000 };
+        return value;
+      }).finally(() => { nbaTeamsPending = null; });
+    }
+    return nbaTeamsPending;
   }
 
   async function load({ sport, player, home, away, start }) {
@@ -67,17 +79,37 @@ export function createPlayerPerformance({ apiKey, fetcher = fetch, now = Date.no
       params.push(["seasons[]", String(year)], ["season_types[]", "2"], ["season_types[]", "3"]);
     }
     const rows = await request(`${prefix}/stats`, params);
-    const games = rows.filter(row => row.player?.id === playerId &&
+    const recent = rows.filter(row => row.player?.id === playerId &&
       (row.game?.status_state === "final" || row.game?.status === "Final") &&
       Number.isFinite(Date.parse(row.game?.date)) && (sport === "basketball_nba"
         ? row.game.date.slice(0, 10) < nbaGameDate
         : Date.parse(row.game.date) < date.getTime()))
-      .sort((a, b) => Date.parse(b.game.date) - Date.parse(a.game.date)).slice(0, 5)
-      .map(row => ({
+      .sort((a, b) => Date.parse(b.game.date) - Date.parse(a.game.date)).slice(0, 5);
+    const needsTeams = sport === "basketball_nba" && recent.some(row =>
+      Number.isSafeInteger(row.team?.id) && Number.isSafeInteger(row.game?.home_team_id) &&
+      Number.isSafeInteger(row.game?.visitor_team_id));
+    const teamList = needsTeams ? await getNbaTeams() : [];
+    const games = recent.map(row => {
+      const homeId = row.game.home_team?.id ?? row.game.home_team_id;
+      const awayId = row.game.visitor_team?.id ?? row.game.visitor_team_id;
+      const teamId = row.team?.id;
+      const isHome = teamId != null && homeId != null && awayId != null && homeId !== awayId
+        ? teamId === homeId ? true : teamId === awayId ? false : null : null;
+      const opponentId = isHome === true ? awayId : isHome === false ? homeId : null;
+      const opponent = isHome === true ? row.game.visitor_team : isHome === false ? row.game.home_team : null;
+      const found = opponent || teamList.find(team => team.id === opponentId);
+      const score = isHome === true ? row.game.home_team_score : row.game.visitor_team_score;
+      const opponentScore = isHome === true ? row.game.visitor_team_score : row.game.home_team_score;
+      return {
         date: row.game.date,
+        home: isHome,
+        opponent: found && typeof found.full_name === "string" && found.full_name.trim()
+          ? { name: found.full_name, abbreviation: typeof found.abbreviation === "string" ? found.abbreviation : "" } : null,
+        score: isHome !== null && Number.isFinite(score) && Number.isFinite(opponentScore) ? [score, opponentScore] : null,
         stats: Object.fromEntries(fields[sport].filter(key => typeof row[key] === "number" && Number.isFinite(row[key]))
           .map(key => [key, row[key]]))
-      }));
+      };
+    });
     return { games, checkedAt: new Date(now()).toISOString(), scope: sport === "basketball_nba" ? "previous 120 days" : "current NFL season" };
   }
 

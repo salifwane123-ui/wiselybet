@@ -23,13 +23,17 @@ const names = (query, limit) => playerSearch.rank(roster, query, limit).results.
 
 test("player dashboards show actual market data and label missing history rather than sample statistics", () => {
   const node = (tag, cls, text = "") => ({
-    tag, cls, textContent: text, children: [], dataset: {},
-    append(...items) { this.children.push(...items); }
+    tag, cls, textContent: text, children: [], dataset: {}, style: {}, attributes: {}, handlers: {},
+    append(...items) { this.children.push(...items); },
+    replaceChildren(...items) { this.children = items; },
+    setAttribute(key, value) { this.attributes[key] = value; },
+    addEventListener(type, handler) { this.handlers[type] = handler; }
   });
   const context = {
     element: node,
     document: { createElementNS: (namespace, tag) => ({ ...node(tag, ""), setAttribute() {} }) },
     createPickVisual: () => node("span", "visual"),
+    createTeamIdentity: team => node("span", "team-identity", team.name),
     createFollowButton: () => node("button", "follow"),
     createLockedButton: () => node("a", "locked"),
     formatAmericanOdds: price => `price:${price}`,
@@ -66,23 +70,53 @@ test("player dashboards show actual market data and label missing history rather
   assert.ok(text(history).some(value => value.includes("price:1.7 to price:1.8")));
   const performance = node("section", "");
   context.renderPropPerformance(performance, { scope: "current NFL season", checkedAt: "2026-01-01T10:00:00Z", games: [
-    { date: "2025-12-01T00:00:00Z", stats: { passing_yards: 200, rushing_yards: 20 } },
+    { date: "2025-12-01T00:00:00Z", home: true, opponent: { name: "Kansas City Chiefs", abbreviation: "KC" }, score: [27, 20], stats: { passing_yards: 200, rushing_yards: 20 } },
     { date: "2025-11-24T00:00:00Z", stats: { passing_yards: 100 } }
-  ] }, "player_pass_rush_yds");
+  ] }, "player_pass_rush_yds", "americanfootball_nfl", 200.5);
   assert.ok(text(performance).includes("220"));
   assert.ok(!text(performance).includes("100"));
   assert.ok(text(performance).some(value => value.includes("across 1 reported game")));
+  const wrapper = performance.children[0], controls = wrapper.children[0], chart = wrapper.children[1];
+  assert.ok(text(chart).includes("KC"));
+  const bar = chart.children[0].children[1].children[0].children[0].children[1];
+  assert.match(bar.attributes["aria-label"], /Home vs Kansas City Chiefs, team score 27–20/);
+  assert.match(bar.cls, /is-above/);
+  bar.handlers.click();
+  assert.match(chart.children[1].textContent, /Kansas City Chiefs/);
+  controls.children[2].handlers.click();
+  assert.ok(text(chart).some(value => value.includes("No reported games")));
+  assert.equal(controls.children[2].attributes["aria-pressed"], "true");
+  controls.children[1].handlers.click();
+  assert.ok(text(chart).includes("220"));
   const missing = node("section", "");
   context.renderPropPerformance(missing, { scope: "current NFL season", games: [
     { date: "2025-11-24T00:00:00Z", stats: { passing_yards: 100 } }
   ] }, "player_pass_rush_yds");
   assert.ok(text(missing).some(value => value.includes("recent games returned")));
+
+  const negative = node("section", "");
+  const negativeData = { scope: "current NFL season", checkedAt: "2026-01-01T10:00:00Z", games: [
+    { date: "2025-12-01", home: false, opponent: { name: "Kansas City Chiefs", abbreviation: "KC" }, stats: { rushing_yards: -2 } },
+    { date: "2025-11-24", home: null, opponent: null, stats: { rushing_yards: 0 } }
+  ] };
+  context.renderPropPerformance(negative, negativeData, "player_rush_yds", "americanfootball_nfl", 0.5, "player-key");
+  const negWrapper = negative.children[0], negControls = negWrapper.children[0], negResult = negWrapper.children[1];
+  assert.ok(text(negResult).includes("-2"));
+  assert.ok(text(negResult).includes("Opponent unavailable"));
+  negControls.children[2].handlers.click();
+  assert.ok(text(negResult).some(value => value.includes("unknown venue")));
+  const redrawn = node("section", "");
+  context.renderPropPerformance(redrawn, negativeData, "player_rush_yds", "americanfootball_nfl", 0.5, "player-key");
+  assert.equal(redrawn.children[0].children[0].children[2].attributes["aria-pressed"], "true");
+  assert.ok(!text(redrawn).includes("Opponent unavailable"));
 });
 
 test("player dashboards load automatically, deduplicate redraws and retry rate limits in sequence", async () => {
   const node = (tag, cls, text = "") => ({
-    tag, cls, textContent: text, children: [], dataset: {}, isConnected: true,
+    tag, cls, textContent: text, children: [], dataset: {}, style: {}, isConnected: true,
     append(...items) { this.children.push(...items); },
+    replaceChildren(...items) { this.children = items; },
+    setAttribute() {}, addEventListener() {},
     remove() { this.removed = true; }
   });
   const calls = [], timers = [];
@@ -123,11 +157,12 @@ test("player dashboards load automatically, deduplicate redraws and retry rate l
   timers[0].callback();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls.length, 3, "The redrawn card shares the same request");
-  assert.ok(redrawn.children.some(child => child.textContent.includes("Average: 25")));
-  assert.ok(second.children.some(child => child.textContent.includes("Average: 25")));
-  assert.ok(!first.children.some(child => child.textContent.includes("Average: 25")));
+  const text = item => [item.textContent, ...item.children.flatMap(child => text(child))];
+  assert.ok(text(redrawn).some(value => value.includes("Average: 25")));
+  assert.ok(text(second).some(value => value.includes("Average: 25")));
+  assert.ok(!text(first).some(value => value.includes("Average: 25")));
   const cached = dashboard("Jaylen Brown");
-  assert.ok(cached.children.some(child => child.textContent.includes("Average: 25")));
+  assert.ok(text(cached).some(value => value.includes("Average: 25")));
   assert.equal(calls.length, 3);
 });
 
