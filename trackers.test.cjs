@@ -262,6 +262,63 @@ test("tracker poll settles all legs before emitting updates, regardless of respo
   assert.deepEqual(calls, [["first", true], ["second", true], ["first", false], ["second", false]]);
 });
 
+test("tracker polls baseline existing outcomes without replaying alerts and still notify new events", async () => {
+  const pick = (key, extra = {}) => ({ key, name: key, eventId: "game", sport: "basketball_nba", stat: "PTS",
+    target: 10, home: "Home", away: "Away", ...extra });
+  const reached = pick("Reached");
+  const team = pick("Home", { key: "team", stat: "TPTS", target: 28 });
+  const fresh = pick("Fresh");
+  const underWon = pick("Under Won", { side: "under" });
+  const underLost = pick("Under Lost", { side: "under" });
+  const moneyline = pick("Home", { key: "moneyline", stat: "ML", target: 1 });
+  const late = pick("Late");
+  const recovering = pick("Recovering");
+  const trackers = [reached, team, fresh, underWon, underLost, moneyline, late, recovering];
+  const alerts = [], history = [], snapshots = new Map();
+  let stage = 0;
+  const c = {
+    tennisSupport, trackers, parlays: [], trackerSnapshots: snapshots, trackerPollRunning: false, trackerPollQueued: false,
+    pickOutcome: page.pickOutcome, isUnderPick: page.isUnderPick, normalizeTeamName: value => value.toLowerCase(),
+    isSoccer: () => false, isFootballSport: () => false, gameMinutesRemaining: () => 20,
+    followedPlayers: [], pickReached: () => false, scoreTrackerStats: { TPTS: "team" },
+    trackerStats: { PTS: { label: "Points" }, TPTS: { label: "Team total points" } },
+    moneylineSupport: { result: (tracker, game) => game.outcome },
+    pickLine: target => target - 0.5, pickMessage: () => ({ short: "On track", text: "Good", tone: "hype" }),
+    pushNotification: (type, message) => alerts.push(message), showScorePop: noop,
+    recordHistory: (tracker, current, result) => history.push([tracker.key, result]),
+    firstAnnouncement: () => true, playCashSound: noop, pickIdentity: item => item.key,
+    window: {}, renderTrackers: noop,
+    fetchLiveGame: async tracker => {
+      if ((tracker === late && stage === 0) || (tracker === recovering && stage === 1)) throw new Error("Feed unavailable");
+      const current = tracker === reached || tracker === underLost || tracker === late ||
+        (tracker === fresh && stage >= 1) || (tracker === recovering && stage >= 2) ? 12 : 4;
+      return { state: tracker === underWon || tracker === moneyline ? "post" : "in",
+        outcome: tracker === moneyline ? "won" : null,
+        teams: [{ name: "Home", homeAway: "home", score: "30", scoreConfirmed: true, players: [
+          { name: tracker.name, onCourt: true, stats: [{ label: "PTS", value: String(current) }, { label: "MIN", value: "24" }, { label: "PF", value: "0" }] }
+        ] }, { name: "Away", homeAway: "away", score: "20", scoreConfirmed: true, players: [] }] };
+    }
+  };
+  runInNewContext([
+    slice("    function trackerUpdatesEnabled(", "    // Packs the tracking windows"),
+    slice("    async function pollTrackers(", '    trackerToggle.addEventListener("click"')
+  ].join("\n"), c);
+  await c.pollTrackers();
+  assert.deepEqual(alerts, [], "existing reached and settled picks are a baseline, not new alerts");
+  assert.ok(history.some(([key, result]) => key === "moneyline" && result === "win"));
+  stage = 1;
+  await c.pollTrackers();
+  assert.deepEqual(alerts, ["Fresh reached 10 points! 🎉"], "a new crossing still alerts");
+  stage = 2;
+  await c.pollTrackers();
+  assert.deepEqual(alerts, ["Fresh reached 10 points! 🎉", "Recovering reached 10 points! 🎉"],
+    "a verified prior score survives a temporary error, but a first successful observation does not replay");
+  snapshots.clear();
+  await c.pollTrackers();
+  await c.pollTrackers();
+  assert.equal(alerts.length, 2, "reload and later polls do not repeat reached or settled alerts");
+});
+
 test("parlays start collapsed after refresh, including synced parlays, without closing manually expanded windows", () => {
   const app = {
     parlays: [{ id: "p1" }, { id: "p2" }],
