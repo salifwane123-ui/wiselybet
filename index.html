@@ -3863,31 +3863,66 @@
         max-height: 0;
         opacity: 0;
       }
-    .prop-dashboard { display: grid; grid-template-columns: minmax(170px, 230px) minmax(0, 1fr); gap: 10px; padding: 10px; background: #101320; }
-    .prop-dashboard-profile, .prop-dashboard-panel { min-width: 0; padding: 14px; border-radius: 10px; background: #1b2033; color: #f3f5ff; }
-    .prop-dashboard-profile { display: flex; flex-direction: column; gap: 10px; }
-    .prop-dashboard-photo { display: grid; min-height: 150px; place-items: center; border-radius: 8px; background: #131828; }
-    .prop-dashboard-photo .pick-visual { width: 130px; height: 130px; border-radius: 10px; }
+    .prop-dashboard-card { grid-column: 1 / -1; container-type: inline-size; }
+    .prop-dashboard {
+      display: grid; grid-template-columns: minmax(180px, 225px) minmax(0, 1fr); gap: 10px; padding: 10px;
+      background: radial-gradient(ellipse at 12% 0%, rgba(161,187,86,.1), transparent 55%), linear-gradient(145deg, #1a1e18, #101410);
+    }
+    .prop-dashboard-profile, .prop-dashboard-panel {
+      min-width: 0; padding: 16px; border: 1px solid rgba(220,235,196,.09); border-radius: 12px;
+      background: linear-gradient(145deg, rgba(38,44,33,.88), rgba(22,27,21,.94)); color: #eef4e6;
+      box-shadow: inset 0 1px rgba(255,255,255,.025);
+    }
+    .prop-dashboard-profile { display: flex; flex-direction: column; gap: 9px; }
+    .prop-dashboard-photo {
+      display: grid; min-height: 160px; place-items: center; overflow: hidden; border: 1px solid rgba(201,239,91,.12); border-radius: 9px;
+      background: radial-gradient(ellipse at 50% 85%, rgba(201,239,91,.16), transparent 65%), #151b14;
+    }
+    .prop-dashboard-photo .pick-visual { width: 130px; height: 130px; border-radius: 14px; background: rgba(50,66,42,.75); }
     .prop-dashboard-photo .pick-visual img, .prop-dashboard-photo .pick-visual svg { width: 100%; height: 100%; object-fit: contain; }
+    .prop-dashboard-photo .pick-visual img { background: transparent; object-position: center bottom; }
+    .prop-dashboard-eyebrow { color: #b7d879; font-size: .63rem; font-weight: 750; letter-spacing: .13em; text-transform: uppercase; }
     .prop-dashboard-profile h3, .prop-dashboard-panel h4 { margin: 0; color: inherit; }
-    .prop-dashboard-profile h3 { overflow-wrap: anywhere; font-size: 1rem; }
-    .prop-dashboard-muted { color: #bdc5d8; font-size: .75rem; }
-    .prop-dashboard-profile .follow-toggle { align-self: flex-start; }
+    .prop-dashboard-profile h3 { overflow-wrap: anywhere; font-size: 1.05rem; line-height: 1.25; }
+    .prop-dashboard-muted { color: #b2bca9; font-size: .75rem; line-height: 1.5; }
+    .prop-dashboard-profile .follow-toggle { align-self: flex-start; margin-top: auto; }
     .prop-dashboard-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(170px, .7fr); gap: 10px; }
     .prop-dashboard-performance { grid-column: 1 / -1; }
-    .prop-dashboard-panel h4 { font-size: .9rem; }
-    .prop-dashboard-empty { display: grid; min-height: 95px; place-items: center; padding: 10px 0; color: #bdc5d8; text-align: center; font-size: .75rem; }
-    .prop-odds-chart { display: block; width: 100%; height: 110px; margin-top: 12px; }
-    .prop-odds-chart polyline { fill: none; stroke: #348aff; stroke-width: 3; vector-effect: non-scaling-stroke; }
-    .prop-odds-chart circle { fill: #348aff; }
-    .prop-dashboard-stats { display: grid; gap: 8px; margin: 12px 0 0; }
-    .prop-dashboard-stats div { display: flex; justify-content: space-between; gap: 10px; font-size: .75rem; }
-    .prop-dashboard-stats dt { color: #bdc5d8; }
-    .prop-dashboard-stats dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
-    html[data-theme="light"] .prop-dashboard { background: #e9edf8; }
-    html[data-theme="light"] .prop-dashboard-profile, html[data-theme="light"] .prop-dashboard-panel { background: #fff; color: #182238; }
-    html[data-theme="light"] .prop-dashboard-photo { background: #e3eaf7; }
-    html[data-theme="light"] .prop-dashboard-muted, html[data-theme="light"] .prop-dashboard-empty, html[data-theme="light"] .prop-dashboard-stats dt { color: #526078; }
+    .prop-dashboard-panel h4 { display: flex; align-items: center; gap: 8px; font-size: .9rem; }
+    .prop-dashboard-panel h4::before { width: 5px; height: 15px; border-radius: 5px; background: var(--accent); content: ""; }
+    .prop-dashboard-panel h4:not(:first-child) { margin-top: 18px; }
+    .prop-dashboard-empty {
+      display: grid; min-height: 95px; place-items: center; padding: 14px 8px; color: #b2bca9;
+      text-align: center; font-size: .75rem; line-height: 1.5;
+    }
+    .prop-odds-chart {
+      display: block; width: 100%; height: 110px; margin-top: 12px; border-radius: 8px;
+      background: repeating-linear-gradient(to bottom, transparent 0, transparent 26px, rgba(201,239,91,.08) 27px, transparent 28px);
+    }
+    .prop-odds-chart polyline { fill: none; stroke: #c9ef5b; stroke-width: 3; vector-effect: non-scaling-stroke; }
+    .prop-dashboard-stats { display: grid; gap: 0; margin: 10px 0 0; }
+    .prop-dashboard-stats div { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid rgba(220,235,196,.07); font-size: .75rem; }
+    .prop-dashboard-stats dt { color: #b2bca9; }
+    .prop-dashboard-stats dd { margin: 0; color: #edf5df; font-weight: 650; text-align: right; overflow-wrap: anywhere; }
+    html[data-theme="light"] .prop-dashboard { background: radial-gradient(ellipse at 12% 0%, rgba(145,179,73,.16), transparent 55%), #edf3e6; }
+    html[data-theme="light"] .prop-dashboard-profile, html[data-theme="light"] .prop-dashboard-panel { border-color: rgba(69,100,35,.14); background: linear-gradient(145deg, #fff, #f5f9ef); color: #24311e; }
+    html[data-theme="light"] .prop-dashboard-photo { border-color: rgba(77,122,11,.16); background: radial-gradient(ellipse at 50% 85%, rgba(120,170,30,.19), transparent 65%), #e6eedf; }
+    html[data-theme="light"] .prop-dashboard-photo .pick-visual { background: #d7e6cb; }
+    html[data-theme="light"] .prop-dashboard-eyebrow { color: #527926; }
+    html[data-theme="light"] .prop-dashboard-muted, html[data-theme="light"] .prop-dashboard-empty, html[data-theme="light"] .prop-dashboard-stats dt { color: #58664f; }
+    html[data-theme="light"] .prop-dashboard-stats div { border-color: rgba(69,100,35,.1); }
+    html[data-theme="light"] .prop-dashboard-stats dd { color: #27371d; }
+    html[data-theme="light"] .prop-odds-chart { background: repeating-linear-gradient(to bottom, transparent 0, transparent 26px, rgba(77,122,11,.12) 27px, transparent 28px); }
+    html[data-theme="light"] .prop-odds-chart polyline { stroke: #4d7a0b; }
+    @container (max-width: 550px) {
+      .prop-dashboard { grid-template-columns: 1fr; }
+      .prop-dashboard-photo { min-height: 115px; }
+      .prop-dashboard-photo .pick-visual { width: 100px; height: 100px; }
+    }
+    @container (max-width: 440px) {
+      .prop-dashboard-content { grid-template-columns: 1fr; }
+      .prop-dashboard-performance { grid-column: auto; }
+    }
     @media (max-width: 600px) {
       .prop-dashboard { grid-template-columns: 1fr; }
       .prop-dashboard-content { grid-template-columns: 1fr; }
@@ -8691,13 +8726,13 @@
     }
 
     function createPropDashboard(playerGroup, sport, event, market, eventId, rank) {
-      const card = element("article", rank === 0 ? "prop-player top-pick" : "prop-player");
+      const card = element("article", rank === 0 ? "prop-player prop-dashboard-card top-pick" : "prop-player prop-dashboard-card");
       card.dataset.player = playerGroup.player.toLocaleLowerCase();
       const dashboard = element("div", "prop-dashboard");
       const profile = element("section", "prop-dashboard-profile");
       const photo = element("div", "prop-dashboard-photo");
       photo.append(createPickVisual({ name: playerGroup.player, sport, home: event.home_team, away: event.away_team, date: event.commence_time }));
-      profile.append(photo, element("h3", "", playerGroup.player));
+      profile.append(photo, element("span", "prop-dashboard-eyebrow", "Player overview"), element("h3", "", playerGroup.player));
       profile.append(element("span", "prop-dashboard-muted", [event.away_team, event.home_team].filter(Boolean).join(" at ")));
       profile.append(window.wiselyPremium
         ? createFollowButton(playerGroup.player, sport, eventId)
