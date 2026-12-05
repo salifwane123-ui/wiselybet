@@ -3901,9 +3901,15 @@
       display: grid; min-height: 160px; place-items: center; overflow: hidden; border: 1px solid rgba(201,239,91,.12); border-radius: 9px;
       background: radial-gradient(ellipse at 50% 85%, rgba(201,239,91,.16), transparent 65%), #151b14;
     }
-    .prop-dashboard-photo .pick-visual { width: 130px; height: 130px; border-radius: 14px; background: rgba(50,66,42,.75); }
+    .prop-dashboard-photo .pick-visual { flex: none; width: 130px; height: 130px; border-radius: 14px; background: rgba(50,66,42,.75); }
     .prop-dashboard-photo .pick-visual img, .prop-dashboard-photo .pick-visual svg { width: 100%; height: 100%; object-fit: contain; }
     .prop-dashboard-photo .pick-visual img { background: transparent; object-position: center bottom; }
+    .prop-dashboard-portrait { position: relative; display: inline-flex; }
+    .prop-dashboard-jersey-badge {
+      position: absolute; top: 7px; left: 7px; display: grid; min-width: 32px; height: 27px; padding: 0 6px; place-items: center;
+      border: 1px solid rgba(222,246,170,.65); border-radius: 9px; background: rgba(25,42,29,.92);
+      box-shadow: 0 3px 10px rgba(0,0,0,.3); color: #efffca; font-size: .73rem; font-weight: 800; line-height: 1;
+    }
     .prop-dashboard-eyebrow { color: #b7d879; font-size: .63rem; font-weight: 750; letter-spacing: .13em; text-transform: uppercase; }
     .prop-dashboard-profile h3, .prop-dashboard-panel h4 { margin: 0; color: inherit; }
     .prop-dashboard-profile h3 { overflow-wrap: anywhere; font-size: 1.05rem; line-height: 1.25; }
@@ -8947,7 +8953,19 @@
       const dashboard = element("div", "prop-dashboard");
       const profile = element("section", "prop-dashboard-profile");
       const photo = element("div", "prop-dashboard-photo");
-      photo.append(createPickVisual({ name: playerGroup.player, sport, home: event.home_team, away: event.away_team, date: event.commence_time }));
+      photo.setAttribute("role", "img");
+      photo.setAttribute("aria-label", `${playerGroup.player}, jersey number unavailable`);
+      const portrait = element("span", "prop-dashboard-portrait");
+      portrait.append(createPickVisual({
+        name: playerGroup.player, sport, home: event.home_team, away: event.away_team, date: event.commence_time,
+        onJersey: number => photo.setAttribute("aria-label", `${playerGroup.player}, jersey number ${number}`),
+        onPhotoJersey: number => {
+          const badge = element("span", "prop-dashboard-jersey-badge", `#${number}`);
+          badge.setAttribute("aria-hidden", "true");
+          portrait.append(badge);
+        }
+      }));
+      photo.append(portrait);
       profile.append(photo, element("span", "prop-dashboard-eyebrow", "Player overview"), element("h3", "", playerGroup.player));
       profile.append(element("span", "prop-dashboard-muted", [event.away_team, event.home_team].filter(Boolean).join(" at ")));
       profile.append(window.wiselyPremium

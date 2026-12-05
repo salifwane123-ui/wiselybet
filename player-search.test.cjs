@@ -181,7 +181,7 @@ test("player dashboards load automatically, deduplicate redraws and retry rate l
 test("automatic player statistics show provider errors without inventing results", async () => {
   const node = (tag, cls, text = "") => ({
     tag, cls, textContent: text, children: [], dataset: {}, isConnected: true,
-    append(...items) { this.children.push(...items); }
+    append(...items) { this.children.push(...items); }, setAttribute() {}
   });
   const context = {
     URLSearchParams, AbortSignal, element: node, document: { hidden: false },
@@ -203,7 +203,7 @@ test("automatic player statistics show provider errors without inventing results
 test("automatic statistics skip queued players after changing games", async () => {
   const node = (tag, cls, text = "") => ({
     tag, cls, textContent: text, children: [], dataset: {}, isConnected: true,
-    append(...items) { this.children.push(...items); }, remove() {}
+    append(...items) { this.children.push(...items); }, setAttribute() {}, remove() {}
   });
   let finishFirst;
   const calls = [];
@@ -333,7 +333,7 @@ test("the server's player directory lists every rostered player with team names 
 
 test("pick visuals use matching roster photos, real jersey numbers and game team logos", async () => {
   const node = (tag, cls, text = "") => ({
-    tag, cls, textContent: text, children: [], attrs: {}, events: {}, style: {},
+    tag, cls, textContent: text, children: [], attrs: {}, events: {}, style: {}, dataset: {},
     setAttribute(name, value) { this.attrs[name] = value; },
     append(...items) { this.children.push(...items); },
     addEventListener(name, fn) { this.events[name] = fn; },
@@ -352,7 +352,7 @@ test("pick visuals use matching roster photos, real jersey numbers and game team
           jersey: "00", teamColor: "123456", headshot: "https://example.test/face.png" },
         { name: "Alex Smith", team: "Other Team", teamNames: ["Other Team"], jersey: "12" },
         { name: "No Number", team: "LA Clippers", teamNames: ["LA Clippers"], jersey: "", headshot: "https://example.test/no-number.png" },
-        { name: "No Photo", team: "LA Clippers", teamNames: ["LA Clippers"], jersey: "13", headshot: "" }
+        { name: "No Photo", team: "LA Clippers", teamNames: ["LA Clippers"], jersey: "13", teamColor: "123456", headshot: "" }
       ] };
     },
     fetchLiveGame: async () => ({ teams: [{ name: "LA Clippers", logo: "https://example.test/logo.png" }] })
@@ -390,6 +390,7 @@ test("pick visuals use matching roster photos, real jersey numbers and game team
   missing.children[1].events.load();
   assert.deepEqual(missingNumbers, [], "a missing number is not displayed on the photo");
   assert.equal(noPhoto.children[0].children[1].textContent, "13");
+  assert.equal(noPhoto.children[0].children[0].attrs.fill, "#123456");
   assert.equal(noPhoto.children.length, 1);
   assert.deepEqual(noPhotoNumbers, [], "a missing photo does not get a duplicate badge");
   assert.equal(wrongGame.children[0].children[1].textContent, "?", "a different game's player is not guessed");
@@ -397,6 +398,35 @@ test("pick visuals use matching roster photos, real jersey numbers and game team
   assert.equal(team.children[1].src, "https://example.test/logo.png");
   team.children[1].events.load();
   assert.equal(team.children[0].style.display, "none");
+
+  Object.assign(c, {
+    createFollowButton: () => node("button", "follow"),
+    createLockedButton: () => node("a", "locked"),
+    formatAmericanOdds: String,
+    propMarketSelect: { selectedOptions: [{ textContent: "Points" }] },
+    window: { wiselyPremium: true }
+  });
+  runInNewContext(between(html, "    function renderPropOddsHistory(", "    async function loadPlayerProps("), c);
+  const dashboardPhoto = name => c.createPropDashboard(
+    { player: name, lines: [{ point: 20.5, sides: new Map() }] }, "basketball_nba",
+    { home_team: "LA Clippers", away_team: "Lakers" }, "player_points", "game", 0
+  ).children[0].children[0].children[0];
+  const photo = dashboardPhoto("Alex Smith"), failed = dashboardPhoto("Alex Smith");
+  const noPhotoCard = dashboardPhoto("No Photo"), noNumberCard = dashboardPhoto("No Number");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(photo.attrs["aria-label"], "Alex Smith, jersey number 00");
+  assert.equal(photo.children[0].children.length, 1, "the badge waits for the photo");
+  photo.children[0].children[0].children[1].events.load();
+  assert.equal(photo.children[0].children[1].textContent, "#00");
+  assert.equal(photo.children[0].children[1].cls, "prop-dashboard-jersey-badge");
+  failed.children[0].children[0].children[1].events.error();
+  assert.equal(failed.children[0].children.length, 1, "a failed photo keeps the jersey without a badge");
+  assert.equal(failed.children[0].children[0].children[0].children[1].textContent, "00");
+  assert.equal(noPhotoCard.children[0].children[0].children[0].children[0].attrs.fill, "#123456");
+  assert.equal(noPhotoCard.children[0].children[0].children[0].children[1].textContent, "13");
+  noNumberCard.children[0].children[0].children[1].events.load();
+  assert.equal(noNumberCard.children[0].children.length, 1, "unknown numbers do not get badges");
+  assert.equal(noNumberCard.attrs["aria-label"], "No Number, jersey number unavailable");
 });
 
 function pageGames({ sport = "basketball_nba", events = [], eventId = "", date = "all" } = {}) {
