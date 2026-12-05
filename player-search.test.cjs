@@ -81,7 +81,8 @@ test("player dashboards show actual market data and label missing history rather
   assert.ok(shown.includes("Odds history is temporarily unavailable."));
   const linesPanel = card.children[0].children[1].children[1];
   const profile = card.children[0].children[0];
-  const trackButton = profile.children.find(child => child.cls === "track-toggle");
+  const actions = profile.children.find(child => child.cls === "prop-dashboard-actions");
+  const trackButton = actions.children.find(child => child.cls === "track-toggle");
   assert.deepEqual(trackButton.trackArgs, ["Player", "basketball_nba", "game", "player_points"]);
   assert.equal(card.children[1].hidden, true);
   trackButton.handlers.click();
