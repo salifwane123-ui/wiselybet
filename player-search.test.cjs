@@ -13,6 +13,19 @@ const between = (source, start, end) => {
 };
 // Objects built inside a vm context have that context's prototypes; compare plain copies.
 const plain = value => JSON.parse(JSON.stringify(value));
+const trackControls = node => ({
+  trackerStatsBySport: { basketball_nba: [] },
+  createTrackControls(group, sport, eventId, market) {
+    const button = node("button", "track-toggle", "Track");
+    const form = node("div", "track-form");
+    const hint = node("p", "track-hint");
+    form.hidden = true;
+    hint.hidden = true;
+    button.addEventListener("click", () => { form.hidden = !form.hidden; });
+    button.trackArgs = [group.player, sport, eventId, market];
+    return { button, form, hint };
+  }
+});
 
 const roster = [
   "Shai Gilgeous-Alexander", "Darius Garland", "Jalen Brunson", "Jalen Green", "Jay Huff", "LeBron James",
@@ -31,13 +44,14 @@ test("player dashboards show actual market data and label missing history rather
   });
   const context = {
     element: node,
+    ...trackControls(node),
     document: { createElementNS: (namespace, tag) => ({ ...node(tag, ""), setAttribute() {} }), createTextNode: text => node("#text", "", text) },
     footballSupport: { anytimeMarket: "player_anytime_td" }, rotowireProjectionUrls: {},
     marketHeatClass: () => "heat-warm", createPublicPickReview: () => node("div", "public-pick-review"),
     createPickVisual: () => node("span", "visual"),
     createTeamIdentity: team => node("span", "team-identity", team.name),
     createFollowButton: () => node("button", "follow"),
-    createLockedButton: () => node("a", "locked"),
+    createLockedButton: label => node("a", "locked", label),
     formatAmericanOdds: price => `price:${price}`,
     propMarketSelect: { value: "player_points", selectedOptions: [{ textContent: "Points" }] },
     window: { wiselyPremium: true }
@@ -66,6 +80,22 @@ test("player dashboards show actual market data and label missing history rather
   assert.ok(shown.some(value => value.includes("unavailable for this sport or market")));
   assert.ok(shown.includes("Odds history is temporarily unavailable."));
   const linesPanel = card.children[0].children[1].children[1];
+  const profile = card.children[0].children[0];
+  const trackButton = profile.children.find(child => child.cls === "track-toggle");
+  assert.deepEqual(trackButton.trackArgs, ["Player", "basketball_nba", "game", "player_points"]);
+  assert.equal(card.children[1].hidden, true);
+  trackButton.handlers.click();
+  assert.equal(card.children[1].hidden, false);
+  context.window.wiselyPremium = false;
+  const lockedCard = context.createPropDashboard({ player: "Player", lines: [line] }, "basketball_nba",
+    { home_team: "Home", away_team: "Away" }, "player_points", "game", 0);
+  assert.ok(text(lockedCard).includes("🔒 Track"));
+  assert.equal(lockedCard.children.length, 1);
+  context.window.wiselyPremium = true;
+  const unsupportedCard = context.createPropDashboard({ player: "Player", lines: [line] }, "unsupported",
+    { home_team: "Home", away_team: "Away" }, "player_points", "game", 0);
+  assert.ok(!text(unsupportedCard).includes("Track"));
+  assert.equal(unsupportedCard.children.length, 1);
   assert.equal(linesPanel.children.filter(child => child.cls === "prop-line").length, 2);
   const historyPanel = linesPanel.children.find(child => child.tag === "details");
   assert.ok(text(historyPanel).includes("Odds history"));
@@ -164,6 +194,7 @@ test("player dashboards load automatically, deduplicate redraws and retry rate l
   const calls = [], timers = [];
   const context = {
     URLSearchParams, AbortSignal, element: node,
+    ...trackControls(node),
     document: { hidden: false },
     footballSupport: { anytimeMarket: "player_anytime_td" }, rotowireProjectionUrls: {},
     sportSelect: { value: "basketball_nba" },
@@ -216,6 +247,7 @@ test("automatic player statistics show provider errors without inventing results
   });
   const context = {
     URLSearchParams, AbortSignal, element: node, document: { hidden: false },
+    ...trackControls(node),
     footballSupport: { anytimeMarket: "player_anytime_td" }, rotowireProjectionUrls: {},
     sportSelect: { value: "basketball_nba" }, propEventSelect: { value: "game" }, playerPicksElement: { hidden: false },
     createPickVisual: () => node("span", "visual"), createFollowButton: () => node("button", "follow"),
@@ -242,6 +274,7 @@ test("automatic statistics skip queued players after changing games", async () =
   const data = { scope: "previous 120 days", checkedAt: new Date().toISOString(), games: [] };
   const context = {
     URLSearchParams, AbortSignal, element: node, document: { hidden: false },
+    ...trackControls(node),
     footballSupport: { anytimeMarket: "player_anytime_td" }, rotowireProjectionUrls: {},
     sportSelect: { value: "basketball_nba" }, propEventSelect: { value: "old" }, playerPicksElement: { hidden: false },
     createPickVisual: () => node("span", "visual"), createFollowButton: () => node("button", "follow"),
@@ -433,6 +466,7 @@ test("pick visuals use matching roster photos, real jersey numbers and game team
   assert.equal(team.children[0].style.display, "none");
 
   Object.assign(c, {
+    ...trackControls(node),
     createFollowButton: () => node("button", "follow"),
     createLockedButton: () => node("a", "locked"),
     formatAmericanOdds: String,

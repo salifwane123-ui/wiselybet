@@ -3922,6 +3922,7 @@
     .prop-dashboard-profile h3 { overflow-wrap: anywhere; font-size: 1.05rem; line-height: 1.25; }
     .prop-dashboard-muted { color: #b2bca9; font-size: .75rem; line-height: 1.5; }
     .prop-dashboard-profile .follow-toggle { align-self: flex-start; margin-top: auto; }
+    .prop-dashboard-profile .track-toggle { align-self: flex-start; }
     .prop-dashboard-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(170px, .7fr); gap: 10px; }
     .prop-dashboard-performance {
       grid-column: 1 / -1; border-color: rgba(195,225,129,.2);
@@ -9126,6 +9127,11 @@
       profile.append(window.wiselyPremium
         ? createFollowButton(playerGroup.player, sport, eventId)
         : createLockedButton("🔔 Follow"));
+      const track = window.wiselyPremium && (sport in trackerStatsBySport)
+        ? createTrackControls(playerGroup, sport, eventId, market)
+        : null;
+      if (track) profile.append(track.button);
+      else if (!window.wiselyPremium) profile.append(createLockedButton("🔒 Track"));
 
       const content = element("div", "prop-dashboard-content");
       const performance = element("section", "prop-dashboard-panel prop-dashboard-performance");
@@ -9190,6 +9196,7 @@
       content.append(performance, linesPanel, stats);
       dashboard.append(profile, content);
       card.append(dashboard);
+      if (track) card.append(track.form, track.hint);
       return card;
     }
 
