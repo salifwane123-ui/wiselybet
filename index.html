@@ -3951,6 +3951,14 @@
     .prop-performance-opponent .team-identity-name { display: none; }
     .prop-performance-opponent .team-logo, .prop-performance-opponent .team-logo-fallback { width: 27px; height: 27px; }
     .prop-performance-legend { margin-top: 12px; }
+    .prop-dashboard-lines .prop-line { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 12px 0; border-color: rgba(220,235,196,.1); }
+    .prop-dashboard-lines .prop-line-number { grid-column: 1 / -1; color: #d3e6ba; }
+    .prop-dashboard-lines .prop-line-number::before { content: none; }
+    .prop-dashboard-lines .market-pick-suggestion { grid-column: 1 / -1; flex-wrap: wrap; }
+    .prop-dashboard-lines .prop-side { background: rgba(14,24,17,.6); border-color: rgba(201,239,91,.16); }
+    .prop-dashboard-lines .prop-side-favorite { background: rgba(137,176,63,.12); border-color: rgba(201,239,91,.4); }
+    .prop-dashboard-odds-history { margin-top: 12px; color: #b2bca9; font-size: .75rem; }
+    .prop-dashboard-odds-history summary { cursor: pointer; font-weight: 700; }
     .prop-odds-chart {
       display: block; width: 100%; height: 110px; margin-top: 12px; border-radius: 8px;
       background: repeating-linear-gradient(to bottom, transparent 0, transparent 26px, rgba(201,239,91,.08) 27px, transparent 28px);
@@ -3983,6 +3991,11 @@
     html[data-theme="light"] .prop-performance-value { color: #27371d; }
     html[data-theme="light"] .prop-performance-average-line { border-color: #87600f; filter: none; }
     html[data-theme="light"] .prop-performance-plot { border-color: rgba(69,100,35,.18); background: repeating-linear-gradient(to bottom, rgba(69,100,35,.09) 0 1px, transparent 1px 35px); }
+    html[data-theme="light"] .prop-dashboard-lines .prop-line { border-color: rgba(69,100,35,.14); }
+    html[data-theme="light"] .prop-dashboard-lines .prop-line-number { color: #3d6208; }
+    html[data-theme="light"] .prop-dashboard-lines .prop-side { background: rgba(237,245,230,.8); border-color: rgba(69,100,35,.18); }
+    html[data-theme="light"] .prop-dashboard-lines .prop-side-favorite { background: rgba(187,218,139,.28); border-color: rgba(77,122,11,.4); }
+    html[data-theme="light"] .prop-dashboard-odds-history { color: #58664f; }
     html[data-theme="light"] .prop-odds-chart { background: repeating-linear-gradient(to bottom, transparent 0, transparent 26px, rgba(77,122,11,.12) 27px, transparent 28px); }
     html[data-theme="light"] .prop-odds-chart polyline { stroke: #4d7a0b; }
     @container (max-width: 550px) {
@@ -8797,10 +8810,71 @@
       if (history.truncated) container.append(element("p", "prop-dashboard-muted", "Some observations may be missing."));
     }
 
+    function createPropLine(playerGroup, line, market, sport, event, scoreMarket) {
+      const row = element("div", "prop-line");
+      row.append(element("span", "prop-line-number",
+        market === "match_winner" ? "Match winner" : market === footballSupport.anytimeMarket ? "Anytime TD" : line.point === undefined ? "Line" : String(line.point)));
+      const isOverUnder = line.sides.has("over") || line.sides.has("under");
+      const over = line.sides.get("over");
+      const under = line.sides.get("under");
+      const marketPick = market !== "match_winner" && isOverUnder && over?.impliedProbability !== undefined &&
+        under?.impliedProbability !== undefined && over.impliedProbability !== under.impliedProbability
+        ? over.impliedProbability > under.impliedProbability ? { side: "over", offer: over } : { side: "under", offer: under }
+        : null;
+      const sideNames = isOverUnder ? ["over", "under"] : [...line.sides.keys()].sort((a, b) => a.localeCompare(b)).slice(0, 2);
+      for (let index = 0; index < (market === "match_winner" ? 1 : 2); index += 1) {
+        const sideName = sideNames[index];
+        const offer = sideName ? line.sides.get(sideName) : null;
+        if (!offer) {
+          row.append(element("div", "prop-side-empty", "Unavailable"));
+          continue;
+        }
+        const side = element("div", marketPick?.side === sideName ? "prop-side prop-side-favorite" : "prop-side");
+        side.append(element("span", "prop-side-label",
+          market === "match_winner" ? "Win" : market === footballSupport.anytimeMarket ? (sideName === "over" ? "Yes" : "No") : isOverUnder ? (sideName === "over" ? "Over" : "Under") : sideName));
+        side.append(element("strong", "prop-price", formatAmericanOdds(offer.price)));
+        side.append(element("span", "prop-side-meta", `Best at ${offer.bookmaker}`));
+        if (offer.impliedProbability === undefined) {
+          side.append(element("span", "prop-side-meta", "Probability unavailable"));
+        } else {
+          const probabilityPercent = (offer.impliedProbability * 100).toFixed(1);
+          const probability = element("span", `market-probability ${marketHeatClass(offer.impliedProbability)}`);
+          probability.setAttribute("aria-label", `${probabilityPercent}% market-implied probability`);
+          probability.title = `${probabilityPercent}% market-implied probability`;
+          const flame = element("span", "heat-flame");
+          flame.setAttribute("aria-hidden", "true");
+          flame.append(element("span", "flame-core"));
+          probability.append(flame, document.createTextNode(`${probabilityPercent}%`));
+          side.append(probability);
+        }
+        row.append(side);
+      }
+      if (isOverUnder && market !== "match_winner") {
+        const suggestion = element("div", marketPick ? "market-pick-suggestion" : "market-pick-suggestion no-lean");
+        suggestion.append(element("span", "", "Market suggestion · odds-based, not a prediction"));
+        if (rotowireProjectionUrls[sport]) {
+          const rotowireLink = element("a", "", "RotoWire projections ↗");
+          rotowireLink.href = rotowireProjectionUrls[sport];
+          rotowireLink.target = "_blank";
+          rotowireLink.rel = "noopener noreferrer";
+          rotowireLink.setAttribute("aria-label", `Open RotoWire ${{ basketball_nba: "NBA", icehockey_nhl: "NHL", baseball_mlb: "MLB" }[sport] || "NFL"} projections in a new tab`);
+          suggestion.append(rotowireLink);
+        }
+        suggestion.append(element("strong", "", marketPick
+          ? `${marketPick.side === "over" ? "Over" : "Under"} · ${(marketPick.offer.impliedProbability * 100).toFixed(1)}%`
+          : over?.impliedProbability !== undefined && under?.impliedProbability !== undefined
+            ? "No clear lean · market is split" : "No lean · both prices needed"));
+        row.append(suggestion);
+        if (!scoreMarket) row.append(createPublicPickReview(playerGroup.player, sport, market, line.point, event));
+      }
+      return row;
+    }
+
     const propPerformanceCache = new Map();
     const propPerformancePending = new Map();
     const propPerformanceTargets = new Map();
     const propPerformanceFilters = new Map();
+    const propOddsHistoryOpen = new Map();
     let propPerformanceQueue = Promise.resolve();
     const propPerformanceFields = {
       player_points: ["pts"], player_rebounds: ["reb"], player_assists: ["ast"], player_threes: ["fg3m"],
@@ -8991,8 +9065,25 @@
             propPerformanceTargets.get(key)?.market === propMarketSelect.value && !playerPicksElement.hidden && !document.hidden);
         }
       }
-      const history = element("section", "prop-dashboard-panel");
-      history.append(element("h4", "", "Odds history"));
+      const linesPanel = element("section", "prop-dashboard-panel prop-dashboard-lines");
+      linesPanel.append(element("h4", "", "Player prop lines"));
+      const visibleLines = playerGroup.lines.slice(0, 2);
+      linesPanel.append(element("p", "prop-dashboard-muted",
+        playerGroup.lines.length > visibleLines.length
+          ? `Showing ${visibleLines.length} of ${playerGroup.lines.length} lines`
+          : `${visibleLines.length} ${visibleLines.length === 1 ? "line" : "lines"}`));
+      for (const offeredLine of visibleLines) {
+        linesPanel.append(createPropLine(playerGroup, offeredLine, market, sport, event, false));
+      }
+      const history = element("details", "prop-dashboard-odds-history");
+      const historyKey = JSON.stringify([sport, eventId, market, playerGroup.player]);
+      history.open = propOddsHistoryOpen.get(historyKey) === true;
+      history.addEventListener("toggle", () => {
+        propOddsHistoryOpen.set(historyKey, history.open);
+        if (propOddsHistoryOpen.size > 300) propOddsHistoryOpen.delete(propOddsHistoryOpen.keys().next().value);
+      });
+      history.append(element("summary", "", "Odds history"));
+      linesPanel.append(history);
 
       const stats = element("section", "prop-dashboard-panel");
       stats.append(element("h4", "", "Statistics"));
@@ -9015,7 +9106,7 @@
       addStat("Odds", selected ? formatAmericanOdds(selected[1].price) : "Unavailable");
       addStat("Sportsbook", selected ? selected[1].bookmaker : "Unavailable");
       stats.append(list, element("p", "prop-dashboard-muted", "Market odds are not a prediction."));
-      content.append(performance, history, stats);
+      content.append(performance, linesPanel, stats);
       dashboard.append(profile, content);
       card.append(dashboard);
       return card;
@@ -9207,95 +9298,7 @@
           if (track) card.append(track.form, track.hint);
 
           for (const line of visibleLines) {
-            const row = element("div", "prop-line");
-            row.append(element(
-              "span",
-              "prop-line-number",
-              market === "match_winner" ? "Match winner" : market === footballSupport.anytimeMarket ? "Anytime TD" : line.point === undefined ? "Line" : String(line.point)
-            ));
-
-            const isOverUnder = line.sides.has("over") || line.sides.has("under");
-            const over = line.sides.get("over");
-            const under = line.sides.get("under");
-            const marketPick = market !== "match_winner" && isOverUnder && over?.impliedProbability !== undefined &&
-              under?.impliedProbability !== undefined &&
-              over.impliedProbability !== under.impliedProbability
-              ? over.impliedProbability > under.impliedProbability
-                ? { side: "over", offer: over }
-                : { side: "under", offer: under }
-              : null;
-            const sideNames = isOverUnder
-              ? ["over", "under"]
-              : [...line.sides.keys()].sort((a, b) => a.localeCompare(b)).slice(0, 2);
-            for (let index = 0; index < (market === "match_winner" ? 1 : 2); index += 1) {
-              const sideName = sideNames[index];
-              const offer = sideName ? line.sides.get(sideName) : null;
-              if (!offer) {
-                row.append(element("div", "prop-side-empty", "Unavailable"));
-                continue;
-              }
-
-              const side = element(
-                "div",
-                marketPick?.side === sideName
-                  ? "prop-side prop-side-favorite"
-                  : "prop-side"
-              );
-              side.append(element(
-                "span",
-                "prop-side-label",
-                market === "match_winner" ? "Win" : market === footballSupport.anytimeMarket ? (sideName === "over" ? "Yes" : "No") : isOverUnder ? (sideName === "over" ? "Over" : "Under") : sideName
-              ));
-              side.append(element("strong", "prop-price", formatAmericanOdds(offer.price)));
-              side.append(element("span", "prop-side-meta", `Best at ${offer.bookmaker}`));
-              if (offer.impliedProbability === undefined) {
-                side.append(element("span", "prop-side-meta", "Probability unavailable"));
-              } else {
-                const probabilityPercent = (offer.impliedProbability * 100).toFixed(1);
-                const heatClass = marketHeatClass(offer.impliedProbability);
-                const probability = element("span", `market-probability ${heatClass}`);
-                probability.setAttribute(
-                  "aria-label",
-                  `${probabilityPercent}% market-implied probability`
-                );
-                probability.title = `${probabilityPercent}% market-implied probability`;
-                const flame = element("span", "heat-flame");
-                flame.setAttribute("aria-hidden", "true");
-                flame.append(element("span", "flame-core"));
-                probability.append(flame);
-                probability.lastChild.setAttribute("aria-hidden", "true");
-                probability.append(document.createTextNode(`${probabilityPercent}%`));
-                side.append(probability);
-              }
-              row.append(side);
-            }
-            if (isOverUnder && market !== "match_winner") {
-              const suggestion = element(
-                "div",
-                marketPick ? "market-pick-suggestion" : "market-pick-suggestion no-lean"
-              );
-              suggestion.append(element("span", "", "Market suggestion · odds-based, not a prediction"));
-              if (rotowireProjectionUrls[sport]) {
-                const rotowireLink = element("a", "", "RotoWire projections ↗");
-                rotowireLink.href = rotowireProjectionUrls[sport];
-                rotowireLink.target = "_blank";
-                rotowireLink.rel = "noopener noreferrer";
-                rotowireLink.setAttribute("aria-label", `Open RotoWire ${{ basketball_nba: "NBA", icehockey_nhl: "NHL", baseball_mlb: "MLB" }[sport] || "NFL"} projections in a new tab`);
-                suggestion.append(rotowireLink);
-              }
-              suggestion.append(element(
-                "strong",
-                "",
-                marketPick
-                  ? `${marketPick.side === "over" ? "Over" : "Under"} · ${(marketPick.offer.impliedProbability * 100).toFixed(1)}%`
-                  : over?.impliedProbability !== undefined && under?.impliedProbability !== undefined
-                    ? "No clear lean · market is split"
-                    : "No lean · both prices needed"
-              ));
-              row.append(suggestion);
-              if (!scoreMarket) row.append(createPublicPickReview(playerGroup.player, sport, market, line.point, event));
-            }
-            card.append(row);
+            card.append(createPropLine(playerGroup, line, market, sport, event, scoreMarket));
           }
           results.append(card);
         }

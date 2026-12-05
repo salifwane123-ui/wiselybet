@@ -31,7 +31,9 @@ test("player dashboards show actual market data and label missing history rather
   });
   const context = {
     element: node,
-    document: { createElementNS: (namespace, tag) => ({ ...node(tag, ""), setAttribute() {} }) },
+    document: { createElementNS: (namespace, tag) => ({ ...node(tag, ""), setAttribute() {} }), createTextNode: text => node("#text", "", text) },
+    footballSupport: { anytimeMarket: "player_anytime_td" }, rotowireProjectionUrls: {},
+    marketHeatClass: () => "heat-warm", createPublicPickReview: () => node("div", "public-pick-review"),
     createPickVisual: () => node("span", "visual"),
     createTeamIdentity: team => node("span", "team-identity", team.name),
     createFollowButton: () => node("button", "follow"),
@@ -45,16 +47,44 @@ test("player dashboards show actual market data and label missing history rather
     ["over", { price: 1.7, bookmaker: "Book A", impliedProbability: .6 }],
     ["under", { price: 2.2, bookmaker: "Book B", impliedProbability: .4 }]
   ]) };
-  const card = context.createPropDashboard({ player: "Player", lines: [line] }, "basketball_nba",
+  const secondLine = { point: 21.5, sides: new Map([["over", { price: 2, bookmaker: "Book C" }]]) };
+  const thirdLine = { point: 22.5, sides: new Map([["over", { price: 3, bookmaker: "Book D" }]]) };
+  const card = context.createPropDashboard({ player: "Player", lines: [line, secondLine, thirdLine] }, "basketball_nba",
     { home_team: "Home", away_team: "Away" }, "player_points", "game", 0);
   const text = item => [item.textContent, ...item.children.flatMap(child => text(child))];
   const shown = text(card);
   assert.ok(shown.includes("Player"));
   assert.ok(shown.includes("20.5"));
   assert.ok(shown.includes("Book A"));
+  assert.ok(shown.includes("Best at Book C"));
+  assert.ok(!shown.includes("Best at Book D"));
+  assert.ok(shown.includes("Showing 2 of 3 lines"));
+  assert.ok(shown.includes("Over"));
+  assert.ok(shown.includes("Under"));
+  assert.ok(shown.includes("Unavailable"));
   assert.ok(shown.includes("price:1.7"));
   assert.ok(shown.some(value => value.includes("unavailable for this sport or market")));
   assert.ok(shown.includes("Odds history is temporarily unavailable."));
+  const linesPanel = card.children[0].children[1].children[1];
+  assert.equal(linesPanel.children.filter(child => child.cls === "prop-line").length, 2);
+  const historyPanel = linesPanel.children.find(child => child.tag === "details");
+  assert.ok(text(historyPanel).includes("Odds history"));
+  historyPanel.open = true;
+  historyPanel.handlers.toggle();
+  const redrawnCard = context.createPropDashboard({ player: "Player", lines: [line] }, "basketball_nba",
+    { home_team: "Home", away_team: "Away" }, "player_points", "game", 0);
+  assert.equal(redrawnCard.children[0].children[1].children[1].children.find(child => child.tag === "details").open, true);
+  const totalLine = context.createPropLine({ player: "Game" }, line, "totals", "basketball_nba", {}, true);
+  assert.ok(text(totalLine).includes("Over"));
+  assert.ok(text(totalLine).includes("Under"));
+  assert.ok(!totalLine.children.some(child => child.cls === "public-pick-review"));
+  const winnerLine = context.createPropLine({ player: "Player" },
+    { sides: new Map([["Player", { price: 2, bookmaker: "Book A" }]]) }, "match_winner", "tennis", {}, false);
+  assert.ok(text(winnerLine).includes("Win"));
+  assert.equal(winnerLine.children.filter(child => child.cls === "prop-side").length, 1);
+  const touchdownLine = context.createPropLine({ player: "Player" }, line, "player_anytime_td", "americanfootball_nfl", {}, false);
+  assert.ok(text(touchdownLine).includes("Yes"));
+  assert.ok(text(touchdownLine).includes("No"));
   assert.equal(card.dataset.player, "player");
   assert.ok(!html.includes('<script src="/player-stats.js"></script>'));
   assert.ok(!html.includes('<script src="/player-card-enhanced.js"></script>'));
@@ -135,6 +165,7 @@ test("player dashboards load automatically, deduplicate redraws and retry rate l
   const context = {
     URLSearchParams, AbortSignal, element: node,
     document: { hidden: false },
+    footballSupport: { anytimeMarket: "player_anytime_td" }, rotowireProjectionUrls: {},
     sportSelect: { value: "basketball_nba" },
     propEventSelect: { value: "game" },
     playerPicksElement: { hidden: false },
@@ -181,10 +212,11 @@ test("player dashboards load automatically, deduplicate redraws and retry rate l
 test("automatic player statistics show provider errors without inventing results", async () => {
   const node = (tag, cls, text = "") => ({
     tag, cls, textContent: text, children: [], dataset: {}, isConnected: true,
-    append(...items) { this.children.push(...items); }, setAttribute() {}
+    append(...items) { this.children.push(...items); }, setAttribute() {}, addEventListener() {}
   });
   const context = {
     URLSearchParams, AbortSignal, element: node, document: { hidden: false },
+    footballSupport: { anytimeMarket: "player_anytime_td" }, rotowireProjectionUrls: {},
     sportSelect: { value: "basketball_nba" }, propEventSelect: { value: "game" }, playerPicksElement: { hidden: false },
     createPickVisual: () => node("span", "visual"), createFollowButton: () => node("button", "follow"),
     createLockedButton: () => node("a", "locked"), formatAmericanOdds: String,
@@ -203,13 +235,14 @@ test("automatic player statistics show provider errors without inventing results
 test("automatic statistics skip queued players after changing games", async () => {
   const node = (tag, cls, text = "") => ({
     tag, cls, textContent: text, children: [], dataset: {}, isConnected: true,
-    append(...items) { this.children.push(...items); }, setAttribute() {}, remove() {}
+    append(...items) { this.children.push(...items); }, setAttribute() {}, addEventListener() {}, remove() {}
   });
   let finishFirst;
   const calls = [];
   const data = { scope: "previous 120 days", checkedAt: new Date().toISOString(), games: [] };
   const context = {
     URLSearchParams, AbortSignal, element: node, document: { hidden: false },
+    footballSupport: { anytimeMarket: "player_anytime_td" }, rotowireProjectionUrls: {},
     sportSelect: { value: "basketball_nba" }, propEventSelect: { value: "old" }, playerPicksElement: { hidden: false },
     createPickVisual: () => node("span", "visual"), createFollowButton: () => node("button", "follow"),
     createLockedButton: () => node("a", "locked"), formatAmericanOdds: String,
@@ -403,6 +436,7 @@ test("pick visuals use matching roster photos, real jersey numbers and game team
     createFollowButton: () => node("button", "follow"),
     createLockedButton: () => node("a", "locked"),
     formatAmericanOdds: String,
+    footballSupport: { anytimeMarket: "player_anytime_td" }, rotowireProjectionUrls: {},
     propMarketSelect: { selectedOptions: [{ textContent: "Points" }] },
     window: { wiselyPremium: true }
   });
