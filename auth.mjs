@@ -345,14 +345,22 @@ export function breakUntil(raw) {
 }
 
 export async function getUserData(userKey) {
+  let data;
   if (firebaseEnabled) {
     const { db } = await firebase();
     const snapshot = await db.collection("users").doc(userKey).get();
     if (snapshot.exists && snapshot.data().deleting === true) throw httpError(409, "Account deletion is in progress. Please retry deletion.");
-    return snapshot.exists ? snapshot.data().data || {} : {};
+    data = snapshot.exists ? snapshot.data().data : undefined;
+  } else {
+    await load();
+    data = users[userKey]?.data;
   }
-  await load();
-  return users[userKey]?.data || {};
+  if (data === undefined) return {};
+  if (!data || typeof data !== "object" || Array.isArray(data) ||
+      Object.values(data).some(value => typeof value !== "string")) {
+    throw new Error("Saved account data has an invalid format.");
+  }
+  return data;
 }
 
 // Stores only the app's own "courtside.*" keys. A null value deletes a key.

@@ -133,6 +133,36 @@ test("account load errors keep the local copy and surface a warning", () => {
   assert.equal(app.syncStatus.hidden, false);
 });
 
+test("malformed account snapshots do not overwrite local picks or schedule uploads", () => {
+  for (const [server, username] of [[null, "tester"], [[], "tester"], [{ [trackerKey]: null }, "tester"],
+    [{ unexpected: "data" }, "tester"], [{}, ""]]) {
+    const app = setup({ initial: { [trackerKey]: '["pick"]', "wiselybet.user": "tester" }, server, username });
+    assert.equal(app.localStorage.getItem(trackerKey), '["pick"]');
+    assert.equal(app.localStorage.getItem("wiselybet.user"), "tester");
+    assert.equal(app.requests.length, 0);
+    assert.match(app.syncStatus.textContent, /invalid format/i);
+    assert.equal(app.syncStatus.hidden, false);
+  }
+});
+
+test("the backend rejects malformed saved account data instead of treating it as empty", async () => {
+  const authSource = readFileSync(join(__dirname, "auth.mjs"), "utf8");
+  const start = authSource.indexOf("export async function getUserData(");
+  const end = authSource.indexOf("// Stores only the app's own", start);
+  let data;
+  const db = { collection: () => ({ doc: () => ({ get: async () => ({ exists: true, data: () => ({ data }) }) }) }) };
+  const context = { firebaseEnabled: true, firebase: async () => ({ db }) };
+  runInNewContext(authSource.slice(start, end).replace("export ", ""), context);
+  for (const invalid of [null, [], "bad", { [trackerKey]: null }]) {
+    data = invalid;
+    await assert.rejects(context.getUserData("tester"), /invalid format/);
+  }
+  data = { [trackerKey]: '["pick"]' };
+  assert.equal((await context.getUserData("tester"))[trackerKey], '["pick"]');
+  data = undefined;
+  assert.equal(Object.keys(await context.getUserData("tester")).length, 0);
+});
+
 test("network failures retain durable edits until an online retry succeeds", async () => {
   const app = setup();
   app.localStorage.setItem(trackerKey, '["pick"]');

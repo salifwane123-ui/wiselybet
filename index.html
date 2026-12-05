@@ -4778,6 +4778,14 @@
         reportSyncError("Account data could not be loaded. Your local picks have been kept.", error);
         return;
       }
+      if (!account || typeof account.username !== "string" || !account.username.trim() ||
+          !account.data || typeof account.data !== "object" || Array.isArray(account.data) ||
+          Object.keys(account.data).some(function (key) {
+            return key.indexOf(prefix) !== 0 || typeof account.data[key] !== "string";
+          })) {
+        reportSyncError("Account data has an invalid format. Your local picks have been kept. Please try again later.", new Error("Invalid account data."));
+        return;
+      }
       window.wiselyUser = account.username;
       window.wiselySub = account.subscription || null;
       window.wiselyPremium = !window.wiselySub || window.wiselySub.status !== "expired";
