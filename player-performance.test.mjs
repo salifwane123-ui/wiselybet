@@ -1,0 +1,73 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createPlayerPerformance } from "./player-performance.mjs";
+
+const now = () => Date.parse("2026-12-04T20:00:00Z");
+const input = { sport: "basketball_nba", player: "Jaylen Brown", home: "Boston Celtics",
+  away: "New York Knicks", start: "2026-12-05T00:00:00Z" };
+const player = { id: 70, first_name: "Jaylen", last_name: "Brown", team: { full_name: "Boston Celtics" } };
+const game = (date, stats = {}) => ({ player: { id: 70 }, game: { date, status_state: "final" }, ...stats });
+function provider(responses, calls = []) {
+  return async (url, options) => {
+    calls.push({ url, options });
+    const body = responses.shift();
+    assert.ok(body, "Unexpected provider request");
+    return { ok: true, status: 200, json: async () => ({ meta: {}, ...body }) };
+  };
+}
+
+test("NBA performance verifies identity, excludes current games, preserves missing fields and caches", async () => {
+  const calls = [];
+  const read = createPlayerPerformance({ apiKey: "test-key", now, fetcher: provider([
+    { data: [player] },
+    { data: [game("2026-12-05", { pts: 99 }), game("2026-12-04", { pts: 98 }),
+      game("2026-12-03", { pts: 23, reb: null }), game("2026-12-01", { pts: 0, reb: 5 })] }
+  ], calls) });
+  const [first, concurrent] = await Promise.all([read(input), read(input)]);
+  assert.deepEqual(first, concurrent);
+  assert.deepEqual(first.games, [
+    { date: "2026-12-03", stats: { pts: 23 } },
+    { date: "2026-12-01", stats: { pts: 0, reb: 5 } }
+  ]);
+  assert.equal(first.scope, "previous 120 days");
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].url.searchParams.get("search"), "Brown");
+  assert.equal(calls[1].url.searchParams.get("player_ids[]"), "70");
+  assert.equal(calls[0].options.headers.Authorization, "test-key");
+  assert.deepEqual(await read(input), first);
+  assert.equal(calls.length, 2);
+});
+
+test("NFL performance uses the current season and does not invent nullable statistics", async () => {
+  const calls = [];
+  const read = createPlayerPerformance({ apiKey: "test-key", now, fetcher: provider([
+    { data: [player] },
+    { data: [game("2026-11-29T18:00:00Z", { passing_yards: 201, rushing_yards: -2, receptions: null })] }
+  ], calls) });
+  const result = await read({ ...input, sport: "americanfootball_nfl" });
+  assert.deepEqual(result.games[0].stats, { passing_yards: 201, rushing_yards: -2 });
+  assert.equal(calls[1].url.searchParams.get("seasons[]"), "2026");
+  assert.deepEqual(calls[1].url.searchParams.getAll("season_types[]"), ["2", "3"]);
+});
+
+test("ambiguous or unmatched identities and incomplete provider pages do not return player data", async () => {
+  for (const data of [[{ ...player, team: { full_name: "Other Team" } }], [player, { ...player, id: 71 }]]) {
+    const read = createPlayerPerformance({ apiKey: "test-key", now, fetcher: provider([{ data }]) });
+    await assert.rejects(read(input), /matched uniquely/);
+  }
+  const read = createPlayerPerformance({ apiKey: "test-key", now, fetcher: provider([
+    { data: [player], meta: { next_cursor: 100 } }
+  ]) });
+  await assert.rejects(read(input), /verified completely/);
+});
+
+test("provider calls are limited and missing keys and invalid requests fail explicitly", async () => {
+  const read = createPlayerPerformance({ apiKey: "test-key", now, fetcher: provider([
+    { data: [player] }, { data: [] }, { data: [player] }, { data: [] }
+  ]) });
+  await read(input);
+  await read({ ...input, start: "2026-12-06T00:00:00Z" });
+  await assert.rejects(read({ ...input, start: "2026-12-07T00:00:00Z" }), error => error.status === 429);
+  await assert.rejects(createPlayerPerformance({ now })(input), /not configured/);
+  await assert.rejects(read({ ...input, sport: "baseball_mlb" }), error => error.status === 400);
+});

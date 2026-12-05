@@ -3918,6 +3918,9 @@
       display: grid; min-height: 95px; place-items: center; padding: 14px 8px; color: #b2bca9;
       text-align: center; font-size: .75rem; line-height: 1.5;
     }
+    .prop-performance-load { margin-top: 10px; padding: 8px 12px; border: 1px solid rgba(201,239,91,.38); border-radius: 8px; background: rgba(201,239,91,.1); color: inherit; font: inherit; font-size: .75rem; cursor: pointer; }
+    .prop-performance-load:disabled { opacity: .6; cursor: wait; }
+    .prop-performance-list { margin-top: 8px; }
     .prop-odds-chart {
       display: block; width: 100%; height: 110px; margin-top: 12px; border-radius: 8px;
       background: repeating-linear-gradient(to bottom, transparent 0, transparent 26px, rgba(201,239,91,.08) 27px, transparent 28px);
@@ -8748,6 +8751,40 @@
       if (history.truncated) container.append(element("p", "prop-dashboard-muted", "Some observations may be missing."));
     }
 
+    const propPerformanceCache = new Map();
+    const propPerformanceFields = {
+      player_points: ["pts"], player_rebounds: ["reb"], player_assists: ["ast"], player_threes: ["fg3m"],
+      player_blocks: ["blk"], player_steals: ["stl"], player_turnovers: ["turnover"],
+      player_points_rebounds_assists: ["pts", "reb", "ast"],
+      player_pass_yds: ["passing_yards"], player_pass_tds: ["passing_touchdowns"],
+      player_pass_completions: ["passing_completions"], player_pass_attempts: ["passing_attempts"],
+      player_pass_interceptions: ["passing_interceptions"], player_rush_yds: ["rushing_yards"],
+      player_rush_tds: ["rushing_touchdowns"], player_rush_attempts: ["rushing_attempts"],
+      player_receptions: ["receptions"], player_reception_yds: ["receiving_yards"],
+      player_reception_tds: ["receiving_touchdowns"], player_pass_rush_yds: ["passing_yards", "rushing_yards"],
+      player_rush_reception_yds: ["rushing_yards", "receiving_yards"]
+    };
+
+    function renderPropPerformance(container, data, market) {
+      const fields = propPerformanceFields[market];
+      const games = data.games.flatMap(game => fields.every(key => Number.isFinite(game.stats[key]))
+        ? [{ date: game.date, value: fields.reduce((sum, key) => sum + game.stats[key], 0) }] : []);
+      if (!games.length) {
+        container.append(element("p", "prop-dashboard-muted", `No recorded final games with this statistic in the ${data.scope}. Missing stats are not zero.`));
+        return;
+      }
+      const list = element("dl", "prop-dashboard-stats prop-performance-list");
+      for (const game of games) {
+        const row = element("div", "");
+        row.append(element("dt", "", game.date.slice(0, 10)), element("dd", "", String(game.value)));
+        list.append(row);
+      }
+      const average = games.reduce((sum, game) => sum + game.value, 0) / games.length;
+      container.append(list, element("p", "prop-dashboard-muted",
+        `Average: ${Number(average.toFixed(1))} across ${games.length} reported game${games.length === 1 ? "" : "s"} · ${data.scope} · BALLDONTLIE`),
+        element("p", "prop-dashboard-muted", `Checked ${new Date(data.checkedAt).toLocaleString()}. Past results do not predict future performance.`));
+    }
+
     function createPropDashboard(playerGroup, sport, event, market, eventId, rank) {
       const card = element("article", rank === 0 ? "prop-player prop-dashboard-card top-pick" : "prop-player prop-dashboard-card");
       card.dataset.player = playerGroup.player.toLocaleLowerCase();
@@ -8764,13 +8801,42 @@
       const content = element("div", "prop-dashboard-content");
       const performance = element("section", "prop-dashboard-panel prop-dashboard-performance");
       performance.append(element("h4", "", "Performance"));
-      performance.append(element("div", "prop-dashboard-empty", "Game-by-game performance is unavailable until a licensed statistics source is connected."));
+      if (!["basketball_nba", "americanfootball_nfl"].includes(sport) || !propPerformanceFields[market] || !event.commence_time) {
+        performance.append(element("div", "prop-dashboard-empty", "Game-by-game performance is unavailable for this sport or market."));
+      } else {
+        const params = new URLSearchParams({ sport, player: playerGroup.player, home: event.home_team, away: event.away_team, start: event.commence_time });
+        const key = params.toString();
+        const entry = propPerformanceCache.get(key);
+        const cached = entry && Date.now() - Date.parse(entry.checkedAt) < 60 * 60_000 ? entry : null;
+        if (cached) renderPropPerformance(performance, cached, market);
+        else {
+          const button = element("button", "prop-performance-load", "Load recent player statistics");
+          button.type = "button";
+          const status = element("p", "prop-dashboard-muted", "Loads up to five reported final games for the selected statistic.");
+          button.addEventListener("click", async () => {
+            button.disabled = true;
+            status.textContent = "Loading player statistics…";
+            try {
+              const data = await getJson(`/api/player-performance?${key}`);
+              propPerformanceCache.set(key, data);
+              if (propPerformanceCache.size > 300) propPerformanceCache.delete(propPerformanceCache.keys().next().value);
+              button.remove();
+              status.remove();
+              renderPropPerformance(performance, data, market);
+            } catch (error) {
+              status.textContent = error.message || "Player statistics are temporarily unavailable.";
+              button.disabled = false;
+            }
+          });
+          performance.append(button, status);
+        }
+      }
       const history = element("section", "prop-dashboard-panel");
       history.append(element("h4", "", "Odds history"));
 
       const stats = element("section", "prop-dashboard-panel");
       stats.append(element("h4", "", "Statistics"));
-      stats.append(element("p", "prop-dashboard-muted", "Season statistics are unavailable without a licensed source."));
+      stats.append(element("p", "prop-dashboard-muted", "Full-season statistics are not available in this dashboard."));
       stats.append(element("h4", "", "Market snapshot"));
       const list = element("dl", "prop-dashboard-stats");
       const addStat = (label, value) => {

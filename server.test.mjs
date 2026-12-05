@@ -54,6 +54,7 @@ async function startServer(extraEnv = {}) {
     MAIL_DRY_RUN: "1",
     SUPPORT_EMAIL: "",
     THE_ODDS_API_KEY: "",
+    BALLDONTLIE_API_KEY: "",
     TRIAL_MINUTES: "5",
     NODE_ENV: "test",
     ...extraEnv
@@ -90,6 +91,16 @@ async function startServer(extraEnv = {}) {
 let server;
 before(async () => { server = await startServer(); });
 after(async () => { await server?.stop(); });
+
+test("player performance validates input and reports missing provider configuration", async () => {
+  const query = new URLSearchParams({ sport: "basketball_nba", player: "Jaylen Brown", home: "Boston Celtics",
+    away: "New York Knicks", start: new Date().toISOString() });
+  const unavailable = await request(`/api/player-performance?${query}`);
+  assert.equal(unavailable.status, 503);
+  assert.match((await unavailable.json()).error, /not configured/);
+  query.set("sport", "baseball_mlb");
+  assert.equal((await request(`/api/player-performance?${query}`)).status, 400);
+});
 
 test("best parlay rejects an unsupported game selection before requesting odds", async () => {
   const reply = await request("/api/best-parlay?sport=basketball_nba&book=fanduel&games=finished");

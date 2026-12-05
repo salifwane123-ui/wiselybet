@@ -49,7 +49,7 @@ test("player dashboards show actual market data and label missing history rather
   assert.ok(shown.includes("20.5"));
   assert.ok(shown.includes("Book A"));
   assert.ok(shown.includes("price:1.7"));
-  assert.ok(shown.some(value => value.includes("licensed statistics source")));
+  assert.ok(shown.some(value => value.includes("unavailable for this sport or market")));
   assert.ok(shown.includes("Odds history is temporarily unavailable."));
   assert.equal(card.dataset.player, "player");
   assert.ok(!html.includes('<script src="/player-stats.js"></script>'));
@@ -64,6 +64,50 @@ test("player dashboards show actual market data and label missing history rather
   ] }, "Player", line, ["over", line.sides.get("over")]);
   assert.ok(history.children.some(child => child.tag === "svg"));
   assert.ok(text(history).some(value => value.includes("price:1.7 to price:1.8")));
+  const performance = node("section", "");
+  context.renderPropPerformance(performance, { scope: "current NFL season", checkedAt: "2026-01-01T10:00:00Z", games: [
+    { date: "2025-12-01T00:00:00Z", stats: { passing_yards: 200, rushing_yards: 20 } },
+    { date: "2025-11-24T00:00:00Z", stats: { passing_yards: 100 } }
+  ] }, "player_pass_rush_yds");
+  assert.ok(text(performance).includes("220"));
+  assert.ok(!text(performance).includes("100"));
+  assert.ok(text(performance).some(value => value.includes("across 1 reported game")));
+});
+
+test("player dashboards load recent statistics only when requested", async () => {
+  const node = (tag, cls, text = "") => ({
+    tag, cls, textContent: text, children: [], dataset: {}, listeners: {},
+    append(...items) { this.children.push(...items); },
+    addEventListener(name, callback) { this.listeners[name] = callback; },
+    remove() { this.removed = true; }
+  });
+  const calls = [];
+  const context = {
+    URLSearchParams, element: node,
+    createPickVisual: () => node("span", "visual"),
+    createFollowButton: () => node("button", "follow"),
+    createLockedButton: () => node("a", "locked"),
+    formatAmericanOdds: String,
+    propMarketSelect: { selectedOptions: [{ textContent: "Points" }] },
+    window: { wiselyPremium: true },
+    getJson: async path => {
+      calls.push(path);
+      return { scope: "previous 120 days", checkedAt: new Date().toISOString(),
+        games: [{ date: "2026-12-01", stats: { pts: 25 } }] };
+    }
+  };
+  runInNewContext(between(html, "    function renderPropOddsHistory(", "    async function loadPlayerProps("), context);
+  const line = { point: 20.5, sides: new Map() };
+  const card = context.createPropDashboard({ player: "Jaylen Brown", lines: [line] }, "basketball_nba",
+    { home_team: "Boston Celtics", away_team: "New York Knicks", commence_time: "2026-12-05T00:00:00Z" }, "player_points", "game", 0);
+  const performance = card.children[0].children[1].children[0];
+  const button = performance.children.find(child => child.tag === "button");
+  assert.equal(calls.length, 0);
+  await button.listeners.click();
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /^\/api\/player-performance\?/);
+  assert.equal(button.removed, true);
+  assert.ok(performance.children.some(child => child.textContent.includes("Average: 25")));
 });
 
 test("names are compared without accents, punctuation, case or generational suffixes", () => {

@@ -13,6 +13,7 @@ import { createAdminService } from "./admin.mjs";
 import { createPickReports } from "./pick-reports.mjs";
 import { createParlayArchive } from "./parlay-archive.mjs";
 import { createPropOddsHistory } from "./prop-odds-history.mjs";
+import { createPlayerPerformance } from "./player-performance.mjs";
 import soccerSupport from "./soccer.js";
 import tennisSupport from "./tennis.js";
 import moneylineSupport from "./moneyline.js";
@@ -38,6 +39,7 @@ if (!["the-odds-api", "sportsdataio"].includes(oddsProvider)) {
   throw new Error("ODDS_PROVIDER must be either the-odds-api or sportsdataio.");
 }
 const sportsDataIO = createSportsDataIO({ apiKey: oddsProvider === "sportsdataio" ? sportsDataIOApiKey(process.env) : "" });
+const playerPerformance = createPlayerPerformance({ apiKey: process.env.BALLDONTLIE_API_KEY });
 let propOddsHistoryPromise;
 function propOddsHistory() {
   propOddsHistoryPromise ||= firebaseServices().then(({ db }) => createPropOddsHistory(db));
@@ -1801,7 +1803,7 @@ const server = createServer(async (request, response) => {
       return;
     }
     // Guests may open the main page and the live scores; the odds and everything else need an account.
-    const guestAllowed = ["/", "/index.html", "/api/live-scores", "/api/matchup-insight", "/api/live-game", "/api/preview", "/api/preview-props", "/api/sports", "/api/events", "/api/player-props", "/api/player-injuries", "/api/players", "/api/best-parlay", "/api/competition", "/api/news", "/game"].includes(url.pathname) ||
+    const guestAllowed = ["/", "/index.html", "/api/live-scores", "/api/matchup-insight", "/api/live-game", "/api/preview", "/api/preview-props", "/api/sports", "/api/events", "/api/player-props", "/api/player-performance", "/api/player-injuries", "/api/players", "/api/best-parlay", "/api/competition", "/api/news", "/game"].includes(url.pathname) ||
       /^\/sounds\/[\w-]+\.(mp3|wav|ogg|m4a)$/i.test(url.pathname) ||
       /^\/(sw|soccer|tennis|football|parlay-alerts|parlay-screenshots|player-search|player-stats|client-errors)\.js$/i.test(url.pathname);
     if (!userKey && !guestAllowed) {
@@ -2156,6 +2158,14 @@ const server = createServer(async (request, response) => {
         }
       }
       await sendJson(response, 200, responseProps);
+      return;
+    }
+
+    if (url.pathname === "/api/player-performance") {
+      await sendJson(response, 200, await playerPerformance({
+        sport: url.searchParams.get("sport"), player: url.searchParams.get("player"),
+        home: url.searchParams.get("home"), away: url.searchParams.get("away"), start: url.searchParams.get("start")
+      }));
       return;
     }
 
