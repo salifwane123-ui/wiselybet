@@ -14925,6 +14925,20 @@
     void pollTrackers();
     window.setInterval(() => void pollTrackers(), followedPollIntervalMs);
 
+    if ("EventSource" in window) {
+      const liveUpdates = new EventSource("/api/live-updates");
+      liveUpdates.addEventListener("message", event => {
+        if (document.hidden) return;
+        let update;
+        try { update = JSON.parse(event.data); }
+        catch (error) { console.warn("Invalid live update:", error); return; }
+        if (!["basketball_nba", "americanfootball_nfl", "icehockey_nhl"].includes(update?.sport)) return;
+        if (sportSelect.value === update.sport) void loadLiveScores();
+        if (trackers.some(item => !item.demo && item.sport === update.sport)) void pollTrackers();
+        if (followedPlayers.some(item => item.sport === update.sport)) void pollFollowedPlayers();
+      });
+    }
+
     // Administrator proposals are applied only after this account explicitly approves them.
     if (signedIn && !embedMode) {
       const adminLink = document.querySelector("#admin-link");

@@ -13,6 +13,30 @@ function slice(start, end) {
   assert.ok(from >= 0 && to > from, `Couldn't find the code starting at ${JSON.stringify(start)}`);
   return html.slice(from, to);
 }
+test("webhook updates refresh only relevant visible live views", () => {
+  let handler;
+  const calls = [];
+  function EventSource(path) {
+    assert.equal(path, "/api/live-updates");
+    this.addEventListener = (name, callback) => { if (name === "message") handler = callback; };
+  }
+  const context = {
+    window: { EventSource }, EventSource, document: { hidden: false },
+    sportSelect: { value: "basketball_nba" },
+    trackers: [{ sport: "basketball_nba" }, { sport: "americanfootball_nfl", demo: true }],
+    followedPlayers: [{ sport: "basketball_nba" }],
+    loadLiveScores: () => calls.push("scores"), pollTrackers: () => calls.push("trackers"),
+    pollFollowedPlayers: () => calls.push("followed"), console
+  };
+  runInNewContext(slice('    if ("EventSource" in window)', "    // Administrator proposals"), context);
+  handler({ data: JSON.stringify({ sport: "basketball_nba" }) });
+  assert.deepEqual(calls, ["scores", "trackers", "followed"]);
+  handler({ data: JSON.stringify({ sport: "americanfootball_nfl" }) });
+  context.document.hidden = true;
+  handler({ data: JSON.stringify({ sport: "basketball_nba" }) });
+  assert.deepEqual(calls, ["scores", "trackers", "followed"]);
+});
+
 const code = [
   slice("    function normalizeTeamName(", "    function teamNamesMatch("),
   slice("    // True once a pick's stat reached its target", "    function burstBellSparks("),

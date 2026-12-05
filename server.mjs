@@ -8,6 +8,7 @@ import { addSubscription, removeSubscription, sendTest, startPushChecker, tracke
 import { bestParlayMarkets, buildBestParlay, combineBestParlays, competitionFor, contextParlaySport, filterParlayPeriod, injuredPlayers, nbaRotationEvents, nflGameContext, parlayBooks, parlayRules, propsTtlMs, reviewParlayLeg, selectSlate, smartTicket } from "./best-parlay.mjs";
 import { createSportsDataIO, sportsDataIOApiKey } from "./sportsdataio.mjs";
 import { createBallDontLieOdds } from "./balldontlie-odds.mjs";
+import { createBallDontLieWebhook } from "./balldontlie-webhook.mjs";
 import { createFeedReader } from "./expert-feed.mjs";
 import { loadCompetitionEvidence } from "./competition-history.mjs";
 import { createAdminService } from "./admin.mjs";
@@ -45,6 +46,7 @@ if ([...ballDontLieOddsSports].some(sport => !["basketball_nba", "americanfootba
   throw new Error("BALLDONTLIE_ODDS_SPORTS supports basketball_nba and americanfootball_nfl only.");
 }
 const ballDontLieOdds = createBallDontLieOdds({ apiKey: process.env.BALLDONTLIE_API_KEY });
+const ballDontLieWebhook = createBallDontLieWebhook({ secret: process.env.BALLDONTLIE_WEBHOOK_SECRET });
 const playerPerformance = createPlayerPerformance({ apiKey: process.env.BALLDONTLIE_API_KEY });
 let propOddsHistoryPromise;
 function propOddsHistory() {
@@ -1610,6 +1612,15 @@ const server = createServer(async (request, response) => {
   for (const [name, value] of Object.entries(securityHeaders)) response.setHeader(name, value);
 
   const requestPath = (request.url || "").split("?")[0];
+  if (requestPath === "/api/webhooks/balldontlie" && request.method === "POST") {
+    try {
+      await ballDontLieWebhook.receive(request);
+      return await sendJson(response, 200, { ok: true });
+    } catch (error) {
+      console.warn("BALLDONTLIE webhook rejected:", error.message);
+      return await sendJson(response, error.status || 500, { error: error.status ? error.message : "Webhook processing failed." });
+    }
+  }
   if (request.method !== "GET") {
     const adminPostRoutes = ["/api/admin/user", "/api/admin/account-status", "/api/admin/subscription", "/api/admin/notification", "/api/admin/retract", "/api/admin/parlay-proposal", "/api/admin/support-status", "/api/admin/support-open"];
     const postRoutes = ["/api/auth/signup", "/api/auth/login", "/api/auth/logout", "/api/auth/firebase", "/api/send-parlay-email", "/api/subscription/subscribe", "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/feedback", "/api/client-error", "/api/account/delete", "/api/parlay-review", "/api/notifications/dismiss", "/api/notifications/claim", "/api/pick-reports", "/api/pick-reports/remove", "/api/parlay-archive/enable", "/api/parlay-archive/delete", ...adminPostRoutes];
@@ -1742,6 +1753,7 @@ const server = createServer(async (request, response) => {
   }
 
   try {
+    if (url.pathname === "/api/live-updates") return ballDontLieWebhook.subscribe(request, response);
     if (url.pathname === "/manifest.webmanifest") return sendStatic(response, "application/manifest+json", webManifest);
     if (url.pathname === "/icon.svg") return sendStatic(response, "image/svg+xml", appIcon);
     if (/^\/(apple-touch-icon|icon-192|icon-512)\.png$/.test(url.pathname)) {
@@ -2477,6 +2489,7 @@ function shutDown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`${signal} received, closing the server.`);
+  ballDontLieWebhook.close();
   server.close(() => process.exit(0));
   server.closeIdleConnections();
   setTimeout(() => process.exit(0), 8000).unref();
