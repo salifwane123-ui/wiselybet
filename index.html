@@ -3019,6 +3019,11 @@
     #tracker-panel .tracker-current { font-size: 1.8rem; }
     #tracker-panel .tracker-score { gap: 6px; margin-bottom: 8px; }
     .tracker-progress-label { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 5px; color: #aebbb9; font-size: .64rem; }
+    #tracker-panel .tracker-bar .tracker-start-marker {
+      position: absolute; top: 0; bottom: 0; width: 3px; z-index: 1;
+      transform: translateX(-50%); background: #fff; box-shadow: 0 0 0 1px #18252b;
+    }
+    .tracker-start-label { margin-top: 5px; color: #d4dfd8; font-size: .64rem; font-weight: 700; }
     .tracker-card.is-moneyline .tracker-target, .tracker-card.is-moneyline .tracker-progress-label,
     .tracker-card.is-moneyline .tracker-bar, .tracker-card.is-moneyline .tracker-mini { display: none; }
     #tracker-panel .moneyline-scoreboard {
@@ -3060,6 +3065,8 @@
     html[data-theme="light"] #tracker-panel { border-color: rgba(77,122,11,.25); background: linear-gradient(145deg, rgba(255,255,255,.99), rgba(246,250,239,.99)); box-shadow: 0 22px 55px rgba(40,58,22,.2), inset 0 1px #fff; }
     html[data-theme="light"] .tracker-monitor-intro h2 { color: #1b2418; }
     html[data-theme="light"] .tracker-monitor-copy, html[data-theme="light"] .tracker-progress-label { color: #526247; }
+    html[data-theme="light"] .tracker-start-label { color: #3d5732; }
+    html[data-theme="light"] #tracker-panel .tracker-bar .tracker-start-marker { background: #1d3828; box-shadow: 0 0 0 1px #fff; }
     html[data-theme="light"] .tracker-monitor-kicker { color: #3d6208; }
     html[data-theme="light"] .tracker-monitor-stat { border-color: rgba(40,58,22,.09); background: rgba(40,58,22,.035); }
     html[data-theme="light"] .tracker-monitor-stat strong { color: #26321e; }
@@ -13175,6 +13182,13 @@
     // Adds a pick to a parlay, or as a single pick when parlayId is "". If that parlay already has the pick, that copy
     // takes the new line; copies in other parlays keep theirs. Returns the tracker (null if the game is unknown).
     // fallbackEvent ({ id, home_team, away_team, commence_time }) covers games outside the loaded odds list.
+    function prepareTrackerStart(tracker) {
+      delete tracker.liveStart;
+      delete tracker.liveStartUnavailable;
+      delete tracker.liveStartPendingAt;
+      if (tracker.parlay && tracker.stat !== "ML" && tracker.stat !== "TWIN") tracker.liveStartPendingAt = Date.now();
+    }
+
     function addTracker(name, sport, eventId, stat, target, parlayId, side = "over", fallbackEvent = null) {
       const event = currentEvents.find(candidate => candidate.id === eventId) ||
         (fallbackEvent?.id === eventId ? fallbackEvent : null);
@@ -13182,7 +13196,8 @@
       const identity = trackerKey(name, eventId, stat, side);
       let tracker = pickCopyIn(identity, pickSlot(parlayId));
       if (tracker) {
-        if (Number(tracker.target) !== Number(target)) {
+        const changedLine = Number(tracker.target) !== Number(target);
+        if (changedLine) {
           // A new line is a new bet: its alerts, result and phone notifications start over under a fresh key.
           trackerSnapshots.delete(tracker.key);
           forgetSuggestions(tracker);
@@ -13192,6 +13207,7 @@
         delete tracker.requestedTarget;
         delete tracker.bookLine;
         tracker.parlay = parlayId || "";
+        if (changedLine) prepareTrackerStart(tracker);
       } else {
         tracker = {
           key: newTrackerKey(identity),
@@ -13206,6 +13222,7 @@
           date: event.commence_time,
           parlay: parlayId || ""
         };
+        prepareTrackerStart(tracker);
         trackers.push(tracker);
       }
       saveTrackers();
@@ -13253,6 +13270,7 @@
       if (mode === "move" && !existing) {
         forgetSuggestions(source);
         source.parlay = parlayId;
+        prepareTrackerStart(source);
         // Keep the displayed line and live snapshot, not the old group's sportsbook adjustments or decisions.
         delete source.requestedTarget;
         delete source.bookLine;
@@ -13954,12 +13972,53 @@
       return score;
     }
 
+    function trackerStartValue(tracker, game, snapshot, rawStats, scoreScope) {
+      if (game.state !== "in" || !snapshot.found || tennisSupport.isTennis(tracker.sport)) return null;
+      if (scoreScope) {
+        const sides = scoreScope === "game" ? ["home", "away"] :
+          normalizeTeamName(tracker.name) === normalizeTeamName(tracker.home) ? ["home"] :
+          normalizeTeamName(tracker.name) === normalizeTeamName(tracker.away) ? ["away"] : [];
+        if (!sides.length || sides.some(side => {
+          const team = game.teams.find(item => item.homeAway === side);
+          return !team || team.scoreConfirmed !== true || team.score == null || String(team.score).trim() === "" ||
+            !Number.isFinite(Number(team.score)) || Number(team.score) < 0;
+        })) return null;
+        return snapshot.current;
+      }
+      const required = {
+        icehockey_nhl: { PTS: ["G", "A"], SOG: ["S"], SAV: ["SV"], BLK: ["BS"] },
+        baseball_mlb: { HRR: ["Batting H", "Batting R", "Batting RBI"], PK: ["Pitching K"],
+          PHA: ["Pitching H"], PER: ["Pitching ER"], POUT: ["Pitching IP"] },
+        americanfootball_nfl: { PYD: ["passing YDS"], PTD: ["passing TD"], PINT: ["passing INT"],
+          PCMP: ["passing C/ATT"], PATT: ["passing C/ATT"], RYD: ["rushing YDS"], RTD: ["rushing TD"],
+          RATT: ["rushing CAR"], REC: ["receiving REC"], RECYD: ["receiving YDS"], RECTD: ["receiving TD"],
+          PRYD: ["passing YDS", "rushing YDS"], RRYD: ["rushing YDS", "receiving YDS"], TD: [] }
+      };
+      const sport = tracker.sport === "americanfootball_ncaaf" ? "americanfootball_nfl" : tracker.sport;
+      let labels = required[sport]?.[tracker.stat];
+      if (!labels) labels = [sport === "baseball_mlb" ? `${baseballPitcherStats.has(tracker.stat) ? "Pitching" : "Batting"} ${tracker.stat}` : tracker.stat];
+      if (!labels.length || labels.some(label => {
+        const value = rawStats[label];
+        if (value === undefined || value === null || String(value).trim() === "") return true;
+        if (label === "passing C/ATT") return !/^\d+\/\d+$/.test(String(value).trim());
+        if (label === "Pitching IP") return !/^\d+(?:\.[012])?$/.test(String(value).trim());
+        return !Number.isFinite(Number(value));
+      })) return null;
+      return snapshot.current;
+    }
+
     function updateTracker(tracker, game, error, options = {}) {
       const { silent = false } = options;
       const previous = Object.prototype.hasOwnProperty.call(options, "previous")
         ? options.previous : trackerSnapshots.get(tracker.key);
       const hasPriorObservation = Boolean(previous && (!previous.error || previous.found === true));
       const tennis = tennisSupport.isTennis(tracker.sport);
+      if (Number.isFinite(tracker.liveStartPendingAt) &&
+          (Date.now() - tracker.liveStartPendingAt > 30000 || (game && game.state !== "in"))) {
+        if (!game || game.state === "in") tracker.liveStartUnavailable = true;
+        delete tracker.liveStartPendingAt;
+        saveTrackers();
+      }
       if (!game) {
         trackerSnapshots.set(tracker.key, { ...(previous || { current: 0, stats: {} }), error, ...(tennis ? { tennisReview: true } : {}) });
         return;
@@ -13998,6 +14057,7 @@
       }
       const stats = {};
       for (const stat of athlete?.stats || []) stats[stat.label] = stat.value;
+      const rawStats = { ...stats };
       if (tennis && tracker.stat === "TWIN") {
         const team = game.teams.find(item => tennisSupport.nameKey(item.name) === tennisSupport.nameKey(tracker.name));
         if (!team) {
@@ -14095,6 +14155,14 @@
         trail: { ...(previous?.trail || {}) }
       };
       trackerSnapshots.set(tracker.key, snapshot);
+      if (Number.isFinite(tracker.liveStartPendingAt)) {
+        const value = trackerStartValue(tracker, game, snapshot, rawStats, scoreScope);
+        if (value !== null) {
+          tracker.liveStart = value;
+          delete tracker.liveStartPendingAt;
+          saveTrackers();
+        }
+      }
       if (silent) return;
       const updatesEnabled = trackerUpdatesEnabled(tracker);
       if (!updatesEnabled) snapshot.pendingDelta = 0;
@@ -14434,6 +14502,18 @@
         const fill = document.createElement("span");
         fill.style.width = `${Math.min(100, (snapshot.current / tracker.target) * 100)}%`;
         bar.append(fill);
+        let startLabel = null;
+        if (tracker.parlay && Number.isFinite(tracker.liveStart)) {
+          const marker = document.createElement("i");
+          marker.className = "tracker-start-marker";
+          marker.style.left = `${Math.min(100, Math.max(0, tracker.liveStart / tracker.target * 100))}%`;
+          marker.setAttribute("aria-hidden", "true");
+          bar.append(marker);
+          startLabel = element("div", "tracker-start-label", `First live check: ${tracker.liveStart} ${trackerStats[tracker.stat].short}`);
+          bar.setAttribute("aria-valuetext", `${bar.getAttribute("aria-valuetext")}. First live check: ${tracker.liveStart} ${trackerStats[tracker.stat].short}`);
+        } else if (tracker.parlay && tracker.liveStartUnavailable) {
+          startLabel = element("div", "tracker-start-label", "First live check unavailable");
+        }
         if (bumped) {
           card.append(element("span", "tracker-flash"));
           const currentNumber = score.querySelector(".tracker-current");
@@ -14517,7 +14597,9 @@
         if (windowVisible) renderedTrackerInsights.set(tracker.key, signature);
         insight.append(element("span", "tracker-insight-label", "ANALYSIS NOTE"), element("strong", "", read.title), element("p", "", read.text));
         if (read.watch) insight.append(element("p", "tracker-insight-watch", read.watch));
-        card.append(score, progressLabel, bar, mini, insight);
+        card.append(score, progressLabel, bar);
+        if (startLabel) card.append(startLabel);
+        card.append(mini, insight);
         if (snapshot.state === "post" && snapshot.found !== false) {
           const recap = gameRecap(tracker, snapshot);
           const box = element("details", `tracker-recap tone-${recap.tone}`);

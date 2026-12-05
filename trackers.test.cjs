@@ -319,6 +319,95 @@ test("tracker polls baseline existing outcomes without replaying alerts and stil
   assert.equal(alerts.length, 2, "reload and later polls do not repeat reached or settled alerts");
 });
 
+test("live parlay starts save the first verified reading, not a later or missing value", () => {
+  let now = 100000;
+  const saved = [];
+  const snapshots = new Map();
+  const c = {
+    Date: { now: () => now }, tennisSupport, trackerSnapshots: snapshots,
+    trackers: [], parlays: [], normalizeTeamName: value => String(value).toLowerCase(),
+    isSoccer: () => false, isFootballSport: () => false, gameMinutesRemaining: () => 20,
+    scoreTrackerStats: { TPTS: "team", GPTS: "game" }, baseballPitcherStats: new Set(),
+    saveTrackers: () => saved.push(JSON.stringify(c.trackers))
+  };
+  runInNewContext(slice("    function trackerStartValue(", "    // Packs the tracking windows"), c);
+  const pick = (key, extra = {}) => ({ key, parlay: "p1", name: "Player", sport: "basketball_nba", stat: "PTS",
+    target: 20, home: "Home", away: "Away", liveStartPendingAt: now, ...extra });
+  const game = (state, stat = "5", scoreConfirmed = true) => ({ state, teams: [
+    { name: "Home", homeAway: "home", score: "20", scoreConfirmed, players: [
+      { name: "Player", onCourt: true, stats: stat === null ? [] : [{ label: "PTS", value: stat }] }
+    ] },
+    { name: "Away", homeAway: "away", score: "15", scoreConfirmed: true, players: [] }
+  ] });
+  const player = pick("player");
+  c.trackers.push(player);
+  c.updateTracker(player, game("in", "0"), "", { silent: true });
+  assert.equal(player.liveStart, 0, "a verified zero is valid");
+  assert.equal(player.liveStartPendingAt, undefined);
+  assert.equal(JSON.parse(saved.at(-1))[0].liveStart, 0, "the baseline is persisted");
+  c.updateTracker(player, game("in", "9"), "", { silent: true });
+  assert.equal(player.liveStart, 0, "later live readings do not overwrite the baseline");
+
+  const team = pick("team", { name: "Home", stat: "TPTS" });
+  c.trackers.push(team);
+  c.updateTracker(team, game("in", "5", false), "", { silent: true });
+  assert.equal(team.liveStart, undefined, "unconfirmed scores cannot become a baseline");
+  c.updateTracker(team, game("in"), "", { silent: true });
+  assert.equal(team.liveStart, 20);
+  const unavailable = pick("missing");
+  c.trackers.push(unavailable);
+  c.updateTracker(unavailable, game("in", null), "", { silent: true });
+  assert.equal(unavailable.liveStart, undefined, "missing player stats are not treated as zero");
+  now += 31000;
+  c.updateTracker(unavailable, game("in", "12"), "", { silent: true });
+  assert.equal(unavailable.liveStart, undefined, "late readings are not represented as a starting point");
+  assert.equal(unavailable.liveStartUnavailable, true);
+
+  const failed = pick("failed");
+  c.trackers.push(failed);
+  c.updateTracker(failed, null, "Feed unavailable", { silent: true });
+  now += 31000;
+  c.updateTracker(failed, null, "Feed unavailable", { silent: true });
+  assert.equal(failed.liveStartUnavailable, true, "an unavailable feed is shown without inventing a value");
+  c.updateTracker(failed, game("in", "12"), "", { silent: true });
+  assert.equal(failed.liveStart, undefined);
+
+  const scheduled = pick("scheduled");
+  c.trackers.push(scheduled);
+  c.updateTracker(scheduled, game("pre"), "", { silent: true });
+  c.updateTracker(scheduled, game("in", "10"), "", { silent: true });
+  assert.equal(scheduled.liveStart, undefined, "a pre-game pick does not acquire a misleading live start");
+  assert.equal(scheduled.liveStartPendingAt, undefined);
+
+  const combined = pick("combined", { sport: "americanfootball_nfl", stat: "PRYD" });
+  const snapshot = { found: true, current: 124 };
+  assert.equal(c.trackerStartValue(combined, game("in"), snapshot, { "passing YDS": "120" }, null), null);
+  assert.equal(c.trackerStartValue(combined, game("in"), snapshot, { "passing YDS": "120", "rushing YDS": "4" }, null), 124);
+});
+
+test("parlay start markers show the saved score and clamp to the progress rail", () => {
+  const source = slice("        let startLabel = null;", "        if (bumped) {");
+  const render = (tracker) => {
+    const attributes = { "aria-valuetext": "24/31 PTS" };
+    const bar = { children: [], append(child) { this.children.push(child); },
+      getAttribute: name => attributes[name], setAttribute: (name, value) => { attributes[name] = value; } };
+    const c = { tracker, bar, trackerStats: { PTS: { short: "PTS" } },
+      document: { createElement: () => ({ style: {}, setAttribute: noop }) },
+      element: (tag, className, text) => ({ tag, className, text }) };
+    const label = runInNewContext(`${source}\nstartLabel`, c);
+    return { bar, label, attributes };
+  };
+  const marked = render({ parlay: "p1", stat: "PTS", target: 31, liveStart: 20 });
+  assert.equal(marked.bar.children[0].className, "tracker-start-marker");
+  assert.equal(marked.bar.children[0].style.left, `${20 / 31 * 100}%`);
+  assert.equal(marked.label.text, "First live check: 20 PTS");
+  assert.match(marked.attributes["aria-valuetext"], /First live check: 20 PTS/);
+  assert.equal(render({ parlay: "p1", stat: "PTS", target: 10, liveStart: 15 }).bar.children[0].style.left, "100%");
+  assert.equal(render({ parlay: "p1", stat: "PTS", target: 10, liveStart: -2 }).bar.children[0].style.left, "0%");
+  assert.equal(render({ parlay: "p1", stat: "PTS", target: 10 }).label, null, "older picks have no fabricated start");
+  assert.equal(render({ parlay: "p1", stat: "PTS", target: 10, liveStartUnavailable: true }).label.text, "First live check unavailable");
+});
+
 test("parlays start collapsed after refresh, including synced parlays, without closing manually expanded windows", () => {
   const app = {
     parlays: [{ id: "p1" }, { id: "p2" }],
@@ -993,6 +1082,26 @@ test("a new line starts the pick over under a fresh key", () => {
   const removedKey = pick.key;
   assert.notEqual(track("Test Player", "PTS", 30, "p1").key, removedKey);
   assert.equal(new Set(context.trackers.map(item => item.key)).size, 2);
+});
+
+test("parlay starts reset for a new line or placement, not repeat tracking", () => {
+  twoParlays();
+  const pick = track("Test Player", "PTS", 25, "p1");
+  assert.equal(pick.liveStartPendingAt, clock);
+  pick.liveStart = 10;
+  delete pick.liveStartPendingAt;
+  track("Test Player", "PTS", 25, "p1");
+  assert.equal(pick.liveStart, 10);
+  track("Test Player", "PTS", 26, "p1");
+  assert.equal(pick.liveStart, undefined);
+  assert.equal(pick.liveStartPendingAt, clock);
+  pick.liveStart = 12;
+  delete pick.liveStartPendingAt;
+  page.placeTrackedPick(pick.key, "p2", "move");
+  assert.equal(pick.liveStart, undefined);
+  assert.equal(pick.liveStartPendingAt, clock);
+  page.placeTrackedPick(pick.key, "", "move");
+  assert.equal(pick.liveStartPendingAt, undefined);
 });
 
 test("a pick whose parlay is gone counts as a single pick", () => {
@@ -2229,7 +2338,7 @@ test("moneyline tracker displays the score but only records a verified final", (
   const c = { tennisSupport, moneylineSupport: require("./moneyline.js"), trackerSnapshots: snapshots,
     trackerUpdatesEnabled: () => true, recordHistory: (...args) => history.push(args),
     pushNotification: (...args) => alerts.push(args) };
-  runInNewContext(slice("    function updateTracker(", "    // Packs the tracking windows like masonry"), c);
+  runInNewContext(slice("    function trackerStartValue(", "    // Packs the tracking windows like masonry"), c);
   const tracker = { key: "ml", sport: "basketball_nba", name: "Home", home: "Home", away: "Away", stat: "ML", target: 1 };
   const game = { state: "in", resultConfirmed: false, periodLabel: "Q4", teams: [
     { homeAway: "home", score: "102", scoreConfirmed: true },
@@ -2314,7 +2423,7 @@ test("score picks read the live game or team score instead of a player box score
     recordHistory: () => {}
   };
   scoreContext.tennisSupport = tennisSupport;
-  runInNewContext(slice("    function updateTracker(", "    // Packs the tracking windows like masonry"), scoreContext);
+  runInNewContext(slice("    function trackerStartValue(", "    // Packs the tracking windows like masonry"), scoreContext);
   const game = (home, away) => ({ state: "in", period: 3, teams: [
     { homeAway: "home", score: String(home), players: [] },
     { homeAway: "away", score: String(away), players: [] }
@@ -2352,7 +2461,7 @@ test("tennis tracker waits for an unambiguous final before recording or celebrat
     firstAnnouncement: () => true, playCashSound: () => {}, pickIdentity: item => item.key,
     window: { wiselyCharacter: { celebrate: value => celebrations.push(value) } }
   };
-  runInNewContext(slice("    function updateTracker(", "    // Packs the tracking windows like masonry"), c);
+  runInNewContext(slice("    function trackerStartValue(", "    // Packs the tracking windows like masonry"), c);
   const tracker = { key: "t", sport: "tennis_atp_open", name: "Player A vs Player B",
     stat: "TGAMES", target: 20, side: "over", home: "Player A", away: "Player B" };
   c.trackers.push(tracker);
