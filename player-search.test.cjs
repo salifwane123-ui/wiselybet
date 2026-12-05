@@ -21,6 +21,51 @@ const roster = [
 ].map(name => ({ name, search: playerSearch.prepare(name) }));
 const names = (query, limit) => playerSearch.rank(roster, query, limit).results.map(entry => entry.name);
 
+test("player dashboards show actual market data and label missing history rather than sample statistics", () => {
+  const node = (tag, cls, text = "") => ({
+    tag, cls, textContent: text, children: [], dataset: {},
+    append(...items) { this.children.push(...items); }
+  });
+  const context = {
+    element: node,
+    document: { createElementNS: (namespace, tag) => ({ ...node(tag, ""), setAttribute() {} }) },
+    createPickVisual: () => node("span", "visual"),
+    createFollowButton: () => node("button", "follow"),
+    createLockedButton: () => node("a", "locked"),
+    formatAmericanOdds: price => `price:${price}`,
+    propMarketSelect: { selectedOptions: [{ textContent: "Points" }] },
+    window: { wiselyPremium: true }
+  };
+  runInNewContext(between(html, "    function renderPropOddsHistory(", "    async function loadPlayerProps("), context);
+  const line = { point: 20.5, sides: new Map([
+    ["over", { price: 1.7, bookmaker: "Book A", impliedProbability: .6 }],
+    ["under", { price: 2.2, bookmaker: "Book B", impliedProbability: .4 }]
+  ]) };
+  const card = context.createPropDashboard({ player: "Player", lines: [line] }, "basketball_nba",
+    { home_team: "Home", away_team: "Away" }, "player_points", "game", 0);
+  const text = item => [item.textContent, ...item.children.flatMap(child => text(child))];
+  const shown = text(card);
+  assert.ok(shown.includes("Player"));
+  assert.ok(shown.includes("20.5"));
+  assert.ok(shown.includes("Book A"));
+  assert.ok(shown.includes("price:1.7"));
+  assert.ok(shown.some(value => value.includes("licensed statistics source")));
+  assert.ok(shown.includes("Odds history is temporarily unavailable."));
+  assert.equal(card.dataset.player, "player");
+  assert.ok(!html.includes('<script src="/player-stats.js"></script>'));
+  assert.ok(!html.includes('<script src="/player-card-enhanced.js"></script>'));
+
+  const history = node("section", "");
+  const quote = { player: "Player", point: 20.5, side: "over", bookmaker: "Book A", price: 1.7 };
+  context.renderPropOddsHistory(history, { available: true, samples: [
+    { observedAt: "2026-01-01T10:00:00Z", quotes: [quote] },
+    { observedAt: "2026-01-01T10:15:00Z", quotes: [{ ...quote, bookmaker: "Other", price: 2 }] },
+    { observedAt: "2026-01-01T10:30:00Z", quotes: [{ ...quote, price: 1.8 }] }
+  ] }, "Player", line, ["over", line.sides.get("over")]);
+  assert.ok(history.children.some(child => child.tag === "svg"));
+  assert.ok(text(history).some(value => value.includes("price:1.7 to price:1.8")));
+});
+
 test("names are compared without accents, punctuation, case or generational suffixes", () => {
   assert.equal(playerSearch.normalize("Luka Dončić"), "luka doncic");
   assert.equal(playerSearch.normalize("Martin Ødegaard"), "martin odegaard");

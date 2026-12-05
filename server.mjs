@@ -12,6 +12,7 @@ import { loadCompetitionEvidence } from "./competition-history.mjs";
 import { createAdminService } from "./admin.mjs";
 import { createPickReports } from "./pick-reports.mjs";
 import { createParlayArchive } from "./parlay-archive.mjs";
+import { createPropOddsHistory } from "./prop-odds-history.mjs";
 import soccerSupport from "./soccer.js";
 import tennisSupport from "./tennis.js";
 import moneylineSupport from "./moneyline.js";
@@ -37,6 +38,19 @@ if (!["the-odds-api", "sportsdataio"].includes(oddsProvider)) {
   throw new Error("ODDS_PROVIDER must be either the-odds-api or sportsdataio.");
 }
 const sportsDataIO = createSportsDataIO({ apiKey: oddsProvider === "sportsdataio" ? sportsDataIOApiKey(process.env) : "" });
+let propOddsHistoryPromise;
+function propOddsHistory() {
+  propOddsHistoryPromise ||= firebaseServices().then(({ db }) => createPropOddsHistory(db));
+  return propOddsHistoryPromise;
+}
+if (firebaseEnabled && oddsProvider === "the-odds-api") {
+  const cleanup = () => {
+    propOddsHistory().then(history => history.prune())
+      .catch(error => console.error("Odds history cleanup failed:", error.message));
+  };
+  setTimeout(cleanup, 30_000).unref();
+  setInterval(cleanup, 60 * 60_000).unref();
+}
 const regions = process.env.ODDS_REGIONS || "us";
 const espnScoreboardSports = {
   basketball_nba: "basketball/nba",
@@ -2082,6 +2096,7 @@ const server = createServer(async (request, response) => {
       } else {
         props = await fetchOddsApi(endpoint, { regions, markets: market, oddsFormat: "decimal", includeLinks: "true" });
       }
+      let responseProps = props;
       if (!premium) {
         // Guests and expired trials get one market and the best-rated players (same ranking the page uses).
         const best = new Map();
@@ -2106,7 +2121,7 @@ const server = createServer(async (request, response) => {
         const ranked = [...strength.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
         const keep = new Set(ranked.slice(0, guestPropPlayers));
         const all = new Set(ranked);
-        const limited = {
+        responseProps = {
           ...props,
           guest: { shown: keep.size, total: all.size },
           bookmakers: (props.bookmakers || []).map(book => ({
@@ -2117,10 +2132,30 @@ const server = createServer(async (request, response) => {
             }))
           }))
         };
-        await sendJson(response, 200, limited);
-        return;
       }
-      await sendJson(response, 200, props);
+      if (!gameTotalMarkets.has(market) && market !== "moneyline" && !tennisSupport.isTennis(sport)) {
+        if (!firebaseEnabled || oddsProvider !== "the-odds-api") {
+          responseProps.oddsHistory = { available: false, error: "Odds history is not available for this data source." };
+        } else {
+          try {
+            const history = await propOddsHistory();
+            await history.record({ sport, eventId, market, book, event: props });
+            const players = new Set();
+            for (const bookmaker of responseProps.bookmakers || []) {
+              for (const entry of bookmaker.markets || []) {
+                for (const outcome of entry.outcomes || []) {
+                  players.add(outcome.description || outcome.name);
+                }
+              }
+            }
+            responseProps.oddsHistory = await history.read({ sport, eventId, market, book, players });
+          } catch (error) {
+            console.error("Odds history unavailable:", error.message);
+            responseProps.oddsHistory = { available: false, error: "Odds history is temporarily unavailable." };
+          }
+        }
+      }
+      await sendJson(response, 200, responseProps);
       return;
     }
 

@@ -31,8 +31,6 @@
   <script src="/player-search.js"></script>
   <script src="/parlay-alerts.js"></script>
   <script src="/parlay-screenshots.js"></script>
-  <script src="/player-stats.js"></script>
-  <script src="/player-card-enhanced.js"></script>
   <style>
     :root {
       color-scheme: dark;
@@ -3865,6 +3863,37 @@
         max-height: 0;
         opacity: 0;
       }
+    .prop-dashboard { display: grid; grid-template-columns: minmax(170px, 230px) minmax(0, 1fr); gap: 10px; padding: 10px; background: #101320; }
+    .prop-dashboard-profile, .prop-dashboard-panel { min-width: 0; padding: 14px; border-radius: 10px; background: #1b2033; color: #f3f5ff; }
+    .prop-dashboard-profile { display: flex; flex-direction: column; gap: 10px; }
+    .prop-dashboard-photo { display: grid; min-height: 150px; place-items: center; border-radius: 8px; background: #131828; }
+    .prop-dashboard-photo .pick-visual { width: 130px; height: 130px; border-radius: 10px; }
+    .prop-dashboard-photo .pick-visual img, .prop-dashboard-photo .pick-visual svg { width: 100%; height: 100%; object-fit: contain; }
+    .prop-dashboard-profile h3, .prop-dashboard-panel h4 { margin: 0; color: inherit; }
+    .prop-dashboard-profile h3 { overflow-wrap: anywhere; font-size: 1rem; }
+    .prop-dashboard-muted { color: #bdc5d8; font-size: .75rem; }
+    .prop-dashboard-profile .follow-toggle { align-self: flex-start; }
+    .prop-dashboard-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(170px, .7fr); gap: 10px; }
+    .prop-dashboard-performance { grid-column: 1 / -1; }
+    .prop-dashboard-panel h4 { font-size: .9rem; }
+    .prop-dashboard-empty { display: grid; min-height: 95px; place-items: center; padding: 10px 0; color: #bdc5d8; text-align: center; font-size: .75rem; }
+    .prop-odds-chart { display: block; width: 100%; height: 110px; margin-top: 12px; }
+    .prop-odds-chart polyline { fill: none; stroke: #348aff; stroke-width: 3; vector-effect: non-scaling-stroke; }
+    .prop-odds-chart circle { fill: #348aff; }
+    .prop-dashboard-stats { display: grid; gap: 8px; margin: 12px 0 0; }
+    .prop-dashboard-stats div { display: flex; justify-content: space-between; gap: 10px; font-size: .75rem; }
+    .prop-dashboard-stats dt { color: #bdc5d8; }
+    .prop-dashboard-stats dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+    html[data-theme="light"] .prop-dashboard { background: #e9edf8; }
+    html[data-theme="light"] .prop-dashboard-profile, html[data-theme="light"] .prop-dashboard-panel { background: #fff; color: #182238; }
+    html[data-theme="light"] .prop-dashboard-photo { background: #e3eaf7; }
+    html[data-theme="light"] .prop-dashboard-muted, html[data-theme="light"] .prop-dashboard-empty, html[data-theme="light"] .prop-dashboard-stats dt { color: #526078; }
+    @media (max-width: 600px) {
+      .prop-dashboard { grid-template-columns: 1fr; }
+      .prop-dashboard-content { grid-template-columns: 1fr; }
+      .prop-dashboard-performance { grid-column: auto; }
+      .prop-dashboard-photo { min-height: 115px; }
+      .prop-dashboard-photo .pick-visual { width: 100px; height: 100px; }
     }
   </style>
 </head>
@@ -8614,6 +8643,100 @@
       void loadPlayerProps({ automatic: true });
     }
 
+    function renderPropOddsHistory(container, history, player, line, selected) {
+      if (!history?.available) {
+        container.append(element("div", "prop-dashboard-empty", history?.error || "Odds history is temporarily unavailable."));
+        return;
+      }
+      if (!selected) {
+        container.append(element("div", "prop-dashboard-empty", "No current quote is available to compare."));
+        return;
+      }
+      const [side, offer] = selected;
+      const points = (history.samples || []).flatMap(sample => {
+        const quote = (sample.quotes || []).find(item => item.player === player && item.side === side &&
+          item.point === (line.point ?? null) && item.bookmaker === offer.bookmaker &&
+          Number.isFinite(item.price) && item.price > 1);
+        const time = Date.parse(sample.observedAt);
+        return quote && Number.isFinite(time) ? [{ time, price: quote.price }] : [];
+      }).sort((a, b) => a.time - b.time);
+      if (points.length < 2) {
+        container.append(element("div", "prop-dashboard-empty", points.length
+          ? "One observation saved. A chart appears after another 15-minute sample."
+          : "No matching observations yet. History is collected when this market is viewed."));
+      } else {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("class", "prop-odds-chart");
+        svg.setAttribute("viewBox", "0 0 400 110");
+        svg.setAttribute("role", "img");
+        svg.setAttribute("aria-label", `${offer.bookmaker} ${side} ${line.point ?? ""} odds, ${points.length} observations from ${new Date(points[0].time).toLocaleString()} to ${new Date(points[points.length - 1].time).toLocaleString()}`);
+        const min = Math.min(...points.map(point => point.price));
+        const max = Math.max(...points.map(point => point.price));
+        const first = points[0].time;
+        const duration = Math.max(1, points[points.length - 1].time - first);
+        const coordinates = points.map(point => [
+          8 + 384 * (point.time - first) / duration,
+          max === min ? 55 : 100 - 90 * (point.price - min) / (max - min)
+        ]);
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+        path.setAttribute("points", coordinates.map(point => point.join(",")).join(" "));
+        svg.append(path);
+        container.append(svg);
+        container.append(element("p", "prop-dashboard-muted",
+          `${offer.bookmaker} · ${side} ${line.point ?? ""} · ${formatAmericanOdds(points[0].price)} to ${formatAmericanOdds(points[points.length - 1].price)}`));
+        container.append(element("p", "prop-dashboard-muted",
+          `${new Date(first).toLocaleString()} – ${new Date(points[points.length - 1].time).toLocaleString()} · best returned prices when viewed, not continuous.`));
+      }
+      if (history.truncated) container.append(element("p", "prop-dashboard-muted", "Some observations may be missing."));
+    }
+
+    function createPropDashboard(playerGroup, sport, event, market, eventId, rank) {
+      const card = element("article", rank === 0 ? "prop-player top-pick" : "prop-player");
+      card.dataset.player = playerGroup.player.toLocaleLowerCase();
+      const dashboard = element("div", "prop-dashboard");
+      const profile = element("section", "prop-dashboard-profile");
+      const photo = element("div", "prop-dashboard-photo");
+      photo.append(createPickVisual({ name: playerGroup.player, sport, home: event.home_team, away: event.away_team, date: event.commence_time }));
+      profile.append(photo, element("h3", "", playerGroup.player));
+      profile.append(element("span", "prop-dashboard-muted", [event.away_team, event.home_team].filter(Boolean).join(" at ")));
+      profile.append(window.wiselyPremium
+        ? createFollowButton(playerGroup.player, sport, eventId)
+        : createLockedButton("🔔 Follow"));
+
+      const content = element("div", "prop-dashboard-content");
+      const performance = element("section", "prop-dashboard-panel prop-dashboard-performance");
+      performance.append(element("h4", "", "Performance"));
+      performance.append(element("div", "prop-dashboard-empty", "Game-by-game performance is unavailable until a licensed statistics source is connected."));
+      const history = element("section", "prop-dashboard-panel");
+      history.append(element("h4", "", "Odds history"));
+
+      const stats = element("section", "prop-dashboard-panel");
+      stats.append(element("h4", "", "Statistics"));
+      stats.append(element("p", "prop-dashboard-muted", "Season statistics are unavailable without a licensed source."));
+      stats.append(element("h4", "", "Market snapshot"));
+      const list = element("dl", "prop-dashboard-stats");
+      const addStat = (label, value) => {
+        const row = element("div", "");
+        row.append(element("dt", "", label), element("dd", "", value));
+        list.append(row);
+      };
+      const line = playerGroup.lines[0];
+      const offers = [...line.sides.entries()].filter(([, offer]) => Number.isFinite(offer.price) && offer.price > 1);
+      offers.sort((a, b) => (b[1].impliedProbability || 0) - (a[1].impliedProbability || 0));
+      const selected = offers[0];
+      renderPropOddsHistory(history, event.oddsHistory, playerGroup.player, line, selected);
+      addStat("Market", propMarketSelect.selectedOptions[0]?.textContent || market);
+      addStat("Line", line.point === undefined ? "Unavailable" : String(line.point));
+      addStat("Side", selected ? selected[0] : "Unavailable");
+      addStat("Odds", selected ? formatAmericanOdds(selected[1].price) : "Unavailable");
+      addStat("Sportsbook", selected ? selected[1].bookmaker : "Unavailable");
+      stats.append(list, element("p", "prop-dashboard-muted", "Market odds are not a prediction."));
+      content.append(performance, history, stats);
+      dashboard.append(profile, content);
+      card.append(dashboard);
+      return card;
+    }
+
     async function loadPlayerProps({ automatic = false } = {}) {
       const eventId = propEventSelect.value;
       const sport = sportSelect.value;
@@ -8750,6 +8873,10 @@
         const signalInputs = [];
         const maxVisibleLinesPerPlayer = 3;
         for (const [rank, playerGroup] of sortedPlayers.entries()) {
+          if (!scoreMarket && !tennisSupport.isTennis(sport)) {
+            results.append(createPropDashboard(playerGroup, sport, event, market, eventId, rank));
+            continue;
+          }
           const visibleLines = playerGroup.lines.slice(0, maxVisibleLinesPerPlayer);
           const card = element("article", rank === 0 ? "prop-player top-pick" : "prop-player");
           card.dataset.player = playerGroup.player.toLocaleLowerCase();
@@ -8925,7 +9052,12 @@
         propCountElement.dataset.total = propCountElement.textContent;
         applyPropSearch();
         restorePlayerSignal(signalHadFocus);
-        void loadPlayerSignals(signalInputs, requestId, sport, event, market);
+        if (signalInputs.length) {
+          void loadPlayerSignals(signalInputs, requestId, sport, event, market);
+        } else {
+          closePlayerSignal();
+          propSignalStatus.textContent = "";
+        }
         playerPropsLastUpdatedAt = new Date(event.oddsFetchedAt || Date.now());
         playerPropsLastUpdatedKey = selectionKey;
         playerPropsHasLoaded = true;
