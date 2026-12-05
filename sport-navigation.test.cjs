@@ -16,6 +16,50 @@ test("market workspace shortcuts point to existing dashboard sections", () => {
   }
 });
 
+test("games are grouped by local date after date and team filters", () => {
+  const items = [];
+  const node = (tag, className = "", textContent = "") => ({
+    tag, className, textContent, children: [],
+    append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.children = children; }
+  });
+  const matchesElement = { replaceChildren() { items.length = 0; }, append(item) { items.push(item); } };
+  const dateSelect = node("select");
+  dateSelect.value = "all";
+  const teamSearch = { value: "" };
+  const context = {
+    currentEvents: [], matchesElement, dateSelect, teamSearch, dateFilterElement: {},
+    upcomingListElement: node("div"), upcomingCountElement: {}, sportSelect: { value: "tennis" },
+    document: { querySelector: () => ({}) }, Option: function (text, value) { this.text = text; this.value = value; },
+    element: node, createMatchTeams: event => node("span", "", event.home_team),
+    renderUpcomingGames() {}, updatePlayerPropsControls() {}, updateUpcomingLiveScores() {}, isSoccer: () => false
+  };
+  const dates = html.slice(html.indexOf("    function localDateKey("), html.indexOf("    function renderSportNavigation("));
+  const render = html.slice(html.indexOf("    function matchDateKey("), html.indexOf("    const matchupInsightCache"));
+  runInNewContext(dates + render, context);
+  const events = [
+    { id: "later", home_team: "Falcons", commence_time: "2026-12-05T18:00:00" },
+    { id: "second", home_team: "Wolves", commence_time: "2026-12-04T20:00:00" },
+    { id: "first", home_team: "Falcons", commence_time: "2026-12-04T10:00:00" },
+    { id: "unknown", home_team: "Falcons", commence_time: null }
+  ];
+  context.renderMatches(events);
+  const rows = () => items.map(item => item.tag === "h3" ? item.textContent : item.id);
+  const firstDay = context.formatDateKey("2026-12-04");
+  const secondDay = context.formatDateKey("2026-12-05");
+  assert.deepEqual(rows(), [firstDay, "match-first", "match-second", secondDay, "match-later", "Date unavailable", "match-unknown"]);
+  teamSearch.value = "Falcons";
+  context.renderFilteredMatches();
+  assert.deepEqual(rows(), [firstDay, "match-first", secondDay, "match-later", "Date unavailable", "match-unknown"]);
+  dateSelect.value = "2026-12-05";
+  context.renderFilteredMatches();
+  assert.deepEqual(rows(), [secondDay, "match-later"]);
+  teamSearch.value = "No matching team";
+  context.renderFilteredMatches();
+  assert.equal(items.length, 1);
+  assert.match(items[0].textContent, /No games match/);
+});
+
 function setup({ hover = true, phone = false, selected = "basketball_nba", leagues = true, triggerTop = phone ? 780 : 350 } = {}) {
   class Node {
     constructor(tag, className = "", text = "") {

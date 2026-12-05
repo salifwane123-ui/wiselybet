@@ -780,6 +780,8 @@
       background: linear-gradient(135deg, rgba(22,25,21,.94), rgba(17,20,17,.9));
       box-shadow: 0 10px 24px rgba(0,0,0,.12);
     }
+    .match-date-heading { margin: 22px 2px 8px; color: #d6e8b0; font-size: .88rem; font-weight: 750; }
+    html[data-theme="light"] .match-date-heading { color: #3e611c; }
     .game-link:hover strong { color: #e4f4c4; }
     .game-center-label { background: rgba(201,239,91,.1); color: #d8ef9b; }
     .match-summary time { border-color: rgba(225,233,229,.11); color: #c1c6bd; }
@@ -7955,11 +7957,15 @@
       }, true);
     }
 
+    function matchDateKey(event) {
+      return event.commence_time ? localDateKey(event.commence_time) : "";
+    }
+
     function renderMatches(events) {
       currentEvents = [...events].sort((a, b) => {
         const timeA = Date.parse(a.commence_time);
         const timeB = Date.parse(b.commence_time);
-        if (!Number.isFinite(timeA)) return 1;
+        if (!Number.isFinite(timeA)) return Number.isFinite(timeB) ? 1 : 0;
         if (!Number.isFinite(timeB)) return -1;
         return timeA - timeB;
       });
@@ -7979,7 +7985,7 @@
       }
 
       const dates = [...new Set(
-        currentEvents.map(event => localDateKey(event.commence_time)).filter(Boolean)
+        currentEvents.map(matchDateKey).filter(Boolean)
       )].sort();
       const previousDate = dateSelect.value;
       dateSelect.replaceChildren();
@@ -8002,12 +8008,18 @@
       const selectedDate = dateSelect.value;
       const searchTerm = teamSearch.value.trim().toLocaleLowerCase();
       const visibleEvents = currentEvents.filter(event =>
-        (selectedDate === "all" || localDateKey(event.commence_time) === selectedDate) &&
+        (selectedDate === "all" || matchDateKey(event) === selectedDate) &&
         (!searchTerm || `${event.home_team || ""} ${event.away_team || ""}`
           .toLocaleLowerCase().includes(searchTerm))
       );
 
+      let previousDate = null;
       for (const event of visibleEvents) {
+        const date = matchDateKey(event);
+        if (date !== previousDate) {
+          matchesElement.append(element("h3", "match-date-heading", date ? formatDateKey(date) : "Date unavailable"));
+          previousDate = date;
+        }
         const card = element("article", "match-card");
         card.id = `match-${event.id}`;
         const heading = element("div", "match-summary");
