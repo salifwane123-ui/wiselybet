@@ -3907,7 +3907,7 @@
       background: radial-gradient(ellipse at 0% 0%, rgba(164,205,83,.12), transparent 42%), linear-gradient(140deg, #18241b, #101713 75%);
     }
     .prop-dashboard-profile, .prop-dashboard-panel {
-      min-width: 0; padding: 11px; border: 1px solid rgba(221,239,197,.1); border-radius: 12px;
+      min-width: 0; padding: 8px; border: 1px solid rgba(221,239,197,.1); border-radius: 12px;
       background: rgba(24,34,26,.88); color: #f0f6e8;
       box-shadow: inset 0 1px rgba(255,255,255,.035);
     }
@@ -3985,19 +3985,19 @@
     .prop-performance-controls button[aria-pressed="true"] { border-color: rgba(201,239,91,.6); background: rgba(201,239,91,.2); color: #f2ffdc; }
     .prop-performance-controls button:focus-visible, .prop-performance-bar:focus-visible { outline: 2px solid #c9ef5b; outline-offset: 3px; }
     .prop-performance-viewport { overflow-x: auto; scrollbar-color: #708b58 transparent; scrollbar-width: thin; }
-    .prop-performance-graph { position: relative; display: flex; gap: 9px; margin-top: 20px; }
+    .prop-performance-graph { position: relative; display: flex; gap: 9px; margin-top: 16px; }
     .prop-performance-graph.is-dense { min-width: 400px; }
-    .prop-performance-axis { display: flex; width: 30px; height: 90px; flex-direction: column; justify-content: space-between; color: #b2bca9; font-size: .65rem; text-align: right; }
+    .prop-performance-axis { display: flex; width: 30px; height: 75px; flex-direction: column; justify-content: space-between; color: #b2bca9; font-size: .65rem; text-align: right; }
     .prop-performance-columns { display: flex; flex: 1; justify-content: space-around; gap: 5px; min-width: 0; }
     .prop-performance-column { flex: 1; min-width: 0; max-width: 100px; text-align: center; }
-    .prop-performance-plot { position: relative; height: 90px; border-bottom: 1px solid rgba(220,235,196,.16); background: repeating-linear-gradient(to bottom, rgba(220,235,196,.07) 0 1px, transparent 1px 22.5px); }
+    .prop-performance-plot { position: relative; height: 75px; border-bottom: 1px solid rgba(220,235,196,.16); background: repeating-linear-gradient(to bottom, rgba(220,235,196,.07) 0 1px, transparent 1px 18.75px); }
     .prop-performance-zero { position: absolute; right: 0; left: 0; border-top: 1px solid rgba(220,235,196,.25); }
     .prop-performance-bar { position: absolute; left: 16%; width: 68%; min-height: 3px; border: 0; border-radius: 5px 5px 2px 2px; padding: 0; background: linear-gradient(#f28b82, #db6969); cursor: pointer; }
     .prop-performance-bar.is-above { background: linear-gradient(#c9ef79, #91c94c); }
     .prop-performance-column.is-next-opponent .prop-performance-bar { outline: 2px solid #f4d28a; outline-offset: 1px; }
     .prop-performance-column.is-next-opponent .prop-performance-bar:focus-visible { outline: 2px solid #c9ef5b; outline-offset: 3px; }
     .prop-performance-column.is-next-opponent .prop-performance-opponent { color: #f4d28a; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
-    .prop-performance-average-guide { position: absolute; top: 0; right: 0; left: 39px; height: 90px; pointer-events: none; }
+    .prop-performance-average-guide { position: absolute; top: 0; right: 0; left: 39px; height: 75px; pointer-events: none; }
     .prop-performance-average-line { position: absolute; right: 0; left: 0; border-top: 2px dashed #f4d28a; filter: drop-shadow(0 1px 2px rgba(0,0,0,.7)); }
     .prop-performance-average-label { position: absolute; bottom: calc(100% + 2px); left: 0; padding: 1px 3px; border-radius: 3px; background: #253024; color: #f4d28a; font-size: .65rem; font-weight: 800; line-height: 1; white-space: nowrap; }
     .prop-performance-value { position: absolute; right: 0; bottom: calc(100% + 4px); left: 0; color: #eef4e6; font-size: .7rem; font-weight: 750; white-space: nowrap; }
@@ -4007,11 +4007,14 @@
     .prop-performance-legend { margin-top: 12px; }
     .prop-dashboard-lines { grid-column: 2; grid-row: 2; }
     .prop-dashboard-snapshot { grid-column: 1; grid-row: 2; }
-    .prop-dashboard-lines .prop-line { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; padding: 6px 0; border-color: rgba(220,235,196,.1); }
-    .prop-dashboard-lines .prop-line-number { grid-column: 1 / -1; justify-self: start; padding: 3px 8px; border: 1px solid rgba(201,239,91,.19); border-radius: 6px; background: rgba(201,239,91,.08); color: #e4f4ce; }
+    .prop-dashboard-lines .prop-line { grid-template-columns: minmax(38px, .4fr) repeat(2, minmax(0, 1fr)); gap: 5px; padding: 6px 0; border-color: rgba(220,235,196,.1); }
+    .prop-dashboard-lines .prop-line-number { grid-column: auto; justify-self: start; padding: 3px 4px; border: 1px solid rgba(201,239,91,.19); border-radius: 6px; background: rgba(201,239,91,.08); color: #e4f4ce; overflow-wrap: anywhere; }
     .prop-dashboard-lines .prop-line-number::before { content: none; }
     .prop-dashboard-lines .market-pick-suggestion { grid-column: 1 / -1; flex-wrap: wrap; }
-    .prop-dashboard-lines .prop-side { border-radius: 9px; background: rgba(11,21,15,.65); border-color: rgba(216,237,196,.14); }
+    .prop-dashboard-lines .prop-side { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; align-items: baseline; column-gap: 4px; padding: 5px 7px; border-radius: 9px; background: rgba(11,21,15,.65); border-color: rgba(216,237,196,.14); }
+    .prop-dashboard-lines .prop-price { margin-top: 0; font-size: .93rem; }
+    .prop-dashboard-lines .prop-side-meta { grid-column: 1 / -1; }
+    .prop-dashboard-lines .market-probability { grid-column: 1 / -1; margin-top: 2px; }
     .prop-dashboard-lines .prop-side-favorite { background: rgba(137,176,63,.14); border-color: rgba(201,239,91,.45); }
     .prop-dashboard-odds-history { margin-top: 8px; color: #b2bca9; font-size: .75rem; }
     .prop-dashboard-odds-history summary { width: fit-content; padding: 4px 0; color: #d5e8bd; cursor: pointer; font-weight: 700; }
@@ -4053,7 +4056,7 @@
     html[data-theme="light"] .prop-performance-average-label { background: #f1f8eb; color: #704b00; }
     html[data-theme="light"] .prop-performance-column.is-next-opponent .prop-performance-bar { outline-color: #87600f; }
     html[data-theme="light"] .prop-performance-column.is-next-opponent .prop-performance-opponent { color: #704b00; }
-    html[data-theme="light"] .prop-performance-plot { border-color: rgba(69,100,35,.18); background: repeating-linear-gradient(to bottom, rgba(69,100,35,.09) 0 1px, transparent 1px 22.5px); }
+    html[data-theme="light"] .prop-performance-plot { border-color: rgba(69,100,35,.18); background: repeating-linear-gradient(to bottom, rgba(69,100,35,.09) 0 1px, transparent 1px 18.75px); }
     html[data-theme="light"] .prop-dashboard-lines .prop-line { border-color: rgba(69,100,35,.14); }
     html[data-theme="light"] .prop-dashboard-lines .prop-line-number { color: #3d6208; }
     html[data-theme="light"] .prop-dashboard-lines .prop-side { background: rgba(237,245,230,.8); border-color: rgba(69,100,35,.18); }
@@ -4063,6 +4066,11 @@
     html[data-theme="light"] .prop-dashboard-actions a:focus-visible, html[data-theme="light"] .prop-dashboard-actions button:focus-visible, html[data-theme="light"] .prop-dashboard-odds-history summary:focus-visible { outline-color: #4d7a0b; }
     html[data-theme="light"] .prop-odds-chart { background: repeating-linear-gradient(to bottom, transparent 0, transparent 26px, rgba(77,122,11,.12) 27px, transparent 28px); }
     html[data-theme="light"] .prop-odds-chart polyline { stroke: #4d7a0b; }
+    @container (min-width: 760px) {
+      .prop-dashboard { grid-template-columns: 150px minmax(0, 1fr) minmax(0, 1fr); }
+      .prop-dashboard-performance { grid-column: 2; grid-row: 1 / 3; }
+      .prop-dashboard-lines { grid-column: 3; grid-row: 1 / 3; }
+    }
     @container (max-width: 550px) {
       .prop-dashboard { grid-template-columns: 1fr; }
       .prop-dashboard-profile { display: grid; grid-column: auto; grid-row: auto; grid-template-columns: 72px minmax(0, 1fr); align-items: start; gap: 4px 8px; }
