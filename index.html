@@ -1288,6 +1288,7 @@
     .tracker-book-status p { margin: 0 0 5px; }
     .tracker-book-status ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
     .tracker-book-status li { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .tracker-book-status li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
     .tracker-book-status li.is-missing { color: #ffb0b0; }
     .tracker-book-status li.is-pending { color: #ffd27a; }
     .tracker-book-status li:has(.tracker-book-timer) { padding-bottom: 5px; }
@@ -10857,7 +10858,7 @@
         const label = trackerStats[tracker.stat].label;
         const market = trackerMarket(tracker);
         if (!market) {
-          state.legs.set(tracker.key, { missing: `No ${label} lines are available for this pick.` });
+          state.legs.set(tracker.key, { missing: `${label} lines cannot be checked for this pick.` });
           return;
         }
         let data;
@@ -10865,7 +10866,7 @@
           data = await fetchBookProps(tracker.sport, tracker.eventId, market, book);
         } catch (error) {
           state.error = error.message || "Couldn't load sportsbook lines.";
-          state.legs.set(tracker.key, { missing: "Lines couldn't be loaded." });
+          state.legs.set(tracker.key, { missing: "Lines couldn't be loaded.", checkFailed: true });
           return;
         }
         const bookmaker = (data?.bookmakers || []).find(item => item.key === book);
@@ -10892,7 +10893,7 @@
           }
         }
         if (!offers.length) {
-          state.legs.set(tracker.key, { missing: `Not offered at ${state.title}. Remove it for a safer parlay.`, suggestRemove: true });
+          state.legs.set(tracker.key, { missing: `No matching quote was returned for ${state.title}. Availability is unconfirmed.`, suggestRemove: true });
           return;
         }
         if (parlay.sportsbook !== book || !trackers.includes(tracker)) return;
@@ -10901,8 +10902,8 @@
         if (choice.kind === "remove") {
           const only = choice.offer
             ? `Only ${side === "under" ? "Under" : "Over"} ${choice.offer.point} (${formatAmericanOdds(choice.offer.price)}) is offered, an underdog line.`
-            : `No matching line is offered.`;
-          state.legs.set(tracker.key, { missing: `${only} Remove it for a safer parlay.`, suggestRemove: true });
+            : `No matching line was returned.`;
+          state.legs.set(tracker.key, { missing: only, suggestRemove: true });
           return;
         }
         // Only a suggestion: the tracked target changes when the user accepts it.
@@ -11463,6 +11464,7 @@
       const directLinks = legLinks.filter(info => info.direct).map(info => info.link);
       const { link: slipLink, count: carried, selections } = selectBetslipLink(parlay.sportsbook, directLinks);
       const loading = !state || state.status === "loading";
+      const partial = !loading && !stateMissing && legs.length > 0 && carried < legs.length;
       const href = loading || stateMissing ? "" : slipLink || home;
       const openLabel = !carried
         ? `Open in ${title} ↗`
@@ -11510,7 +11512,7 @@
             ? `${title} doesn't offer these exact lines. Review the suggestions below.`
             : matched
               ? `These lines have no selection links. Find and add them manually at ${title}; alternate lines may not have direct links.`
-              : `None of these picks are available at ${title} right now.`
+              : `No matching picks could be confirmed from the available ${title} quotes.`
           : !hasDirect
           ? `${title} doesn't provide direct betslip links for these picks. Open ${title} and add the available picks to your betslip.`
           : legs.length === 1
@@ -11520,7 +11522,13 @@
               : carried
                 ? `This link includes ${carried} of ${legs.length} picks. Add the rest at ${title}, then check every side and line and remove any old picks before betting.`
                 : `A complete parlay link isn't available. Add each pick at ${title}, then check every side and line and remove any old picks before betting.`;
-        status.append(element("p", "", state.error ? `${state.error} ` : guidance));
+        if (state.error) status.append(element("p", "", state.error));
+        if (partial) {
+          status.append(
+            element("p", "", `${carried} of ${legs.length} picks are included in the link. Quotes can be delayed or incomplete; this does not confirm what ${title} will accept. Add the others manually or remove them from this tracker parlay, then check every selection at ${title}.`),
+            element("p", "", "Avoid adding uncertain picks just to chase a bigger payout. Lower odds can still lose; set a limit and never chase losses.")
+          );
+        } else if (!state.error) status.append(element("p", "", guidance));
         if (pending.length) {
           const note = element("p", "tracker-book-pending", `${pending.length} ${pending.length === 1 ? "line change is" : "line changes are"} suggested for ${title}. Nothing changes unless you accept; unanswered suggestions hide after a minute.`);
           if (pending.length > 1) {
@@ -11531,7 +11539,7 @@
           }
           status.append(note);
         }
-        if (removable.length) status.append(element("p", "", `${removable.length} ${removable.length === 1 ? "pick has" : "picks have"} no safer line at ${title}. Removing ${removable.length === 1 ? "it" : "them"} is the safer bet.`));
+        if (removable.length) status.append(element("p", "", `${removable.length} ${removable.length === 1 ? "pick has" : "picks have"} no suitable quote in the current feed. Check ${title} before deciding whether to remove ${removable.length === 1 ? "it" : "them"}.`));
         const list = element("ul");
         const includedLinks = new Set(selections);
         for (const tracker of legs) {
@@ -11542,7 +11550,7 @@
           const isPending = bookSuggestionPending(tracker, info);
           const removePending = removalSuggestionPending(tracker, info, parlay.sportsbook);
           // Once the user answers (or the suggestion times out) the leg goes back to a plain row.
-          const settledMissing = info.missing && !info.suggestRemove ? info.missing : "";
+          const settledMissing = info.missing || "";
           const item = element("li", settledMissing || removePending ? "is-missing" : isPending ? "is-pending" : "");
           const verb = suggest?.kind === "higher" ? "Raise" : "Lower";
           let text;
@@ -11555,11 +11563,18 @@
             const changedFrom = tracker.requestedTarget !== undefined && tracker.bookLine?.book === suggest.book
               ? ` (${tracker.bookLine.kind === "higher" ? "raised" : "lowered"} from ${pickGoal(tracker, tracker.requestedTarget)}, ${formatAmericanOdds(suggest.price)})`
               : "";
-            text = `✓ ${tracker.name} ${pickGoal(tracker)}${tracker.stat === "ML" ? "" : ` ${short}`}${changedFrom}`;
+            text = `${partial ? "" : "✓ "}${tracker.name} ${pickGoal(tracker)}${tracker.stat === "ML" ? "" : ` ${short}`}${changedFrom}`;
           } else text = `${tracker.name} ${pickGoal(tracker)}${tracker.stat === "ML" ? "" : ` ${short}`}`;
-          if (carried && carried < legs.length) {
+          let included = false;
+          if (partial) {
             const link = matched && info.direct ? resolveBookLink(info.link) : "";
-            text += includedLinks.delete(link) ? " · included in link" : " · add manually";
+            included = includedLinks.delete(link);
+            if (included) text += " · included in link";
+            else if (info.checkFailed) text += " · check failed; retry";
+            else if (info.missing) text += " · not included";
+            else if (isPending || !matched) text += " · line not confirmed";
+            else if (!info.direct) text += " · no direct selection link; may be available manually";
+            else text += " · link could not be combined; add separately";
           }
           item.append(element("span", "", text));
           const actions = element("span", "tracker-book-actions");
@@ -11575,6 +11590,13 @@
             const drop = element("button", "tracker-parlay-btn", "Remove");
             drop.type = "button";
             drop.setAttribute("aria-label", `Remove ${tracker.name} ${short} from tracking`);
+            drop.addEventListener("click", () => removeTracker(tracker.key));
+            actions.append(drop);
+          }
+          if (partial && !included && !removePending) {
+            const drop = element("button", "tracker-parlay-btn", "Remove");
+            drop.type = "button";
+            drop.setAttribute("aria-label", `Remove ${tracker.name} ${short} from this tracker parlay`);
             drop.addEventListener("click", () => removeTracker(tracker.key));
             actions.append(drop);
           }
@@ -11617,7 +11639,7 @@
         }
         // Nothing left to decide: close the box as soon as the last suggestion is answered,
         // otherwise let it time out (or be closed) like the suggestions do.
-        if (!state.error && !pending.length && !removable.length) {
+        if (!partial && !state.error && !pending.length && !removable.length) {
           if (state.hadSuggestions) return { controls, status: dismissBookInfo(parlay) };
           if (parlay.bookInfoDismissed) return { controls, status: null };
           const close = element("button", "tracker-book-close", "✕");

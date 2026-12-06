@@ -91,11 +91,13 @@ test("tracker opens the matched subset and clearly labels the remaining picks", 
     ["second", { suggest: { target: 20, point: 19.5, kind: "exact" } }]
   ]) };
   const node = (tag, className = "", textContent = "") => ({
-    tag, className, textContent, childNodes: [], style: {}, attributes: {}, classList: { add() {}, toggle() {} },
+    tag, className, textContent, childNodes: [], style: {}, attributes: {}, listeners: {}, classList: { add() {}, toggle() {} },
     append(...children) { this.childNodes.push(...children); },
     prepend(...children) { this.childNodes.unshift(...children); },
-    setAttribute(name, value) { this.attributes[name] = value; }, addEventListener() {}
+    setAttribute(name, value) { this.attributes[name] = value; },
+    addEventListener(name, callback) { this.listeners[name] = callback; }
   });
+  const removed = [];
   const context = {
     URL, settings, element: node, Option: function Option(text, value) { this.text = text; this.value = value; },
     parlayReviewRunning: () => false, suggestionShownAt: () => Date.now(), parlayBookSignature: () => "current",
@@ -104,19 +106,41 @@ test("tracker opens the matched subset and clearly labels the remaining picks", 
     sportsbookTitles: new Map([["draftkings", "DraftKings"]]), stateSportsbooks: new Set(),
     bookSuggestionMatches: () => true, bookSuggestionPending: () => false, removalSuggestionPending: () => false,
     suggestionsSettled: () => false, followOnOpen: () => {}, trackerStats: { PTS: { short: "PTS" } },
-    pickGoal: tracker => `${tracker.target}+`, isUnderPick: () => false, suggestionTimeoutMs: 60_000
+    pickGoal: tracker => `${tracker.target}+`, isUnderPick: () => false, suggestionTimeoutMs: 60_000,
+    removeTracker: key => removed.push(key)
   };
   runInNewContext(code + slice("    function createParlayBookTools(", "    function dismissBookInfo("), context);
-  const result = context.createParlayBookTools({ id: "p1", name: "Test", sportsbook: "draftkings" }, [first, second]);
+  const parlay = { id: "p1", name: "Test", sportsbook: "draftkings", bookInfoDismissed: true };
+  const result = context.createParlayBookTools(parlay, [first, second]);
   const open = result.controls[1];
   assert.equal(open.href, link);
   assert.match(open.textContent, /1 of 2 picks/);
   assert.ok(result.status.childNodes.some(child => /1 of 2 picks/.test(child.textContent)));
   const list = result.status.childNodes.find(child => child.tag === "ul");
   assert.match(list.childNodes[0].childNodes[0].textContent, /included in link/);
-  assert.match(list.childNodes[1].childNodes[0].textContent, /add manually/);
+  assert.match(list.childNodes[1].childNodes[0].textContent, /no direct selection link; may be available manually/);
+  assert.ok(result.status.childNodes.some(child => /does not confirm what DraftKings will accept/.test(child.textContent)));
+  assert.ok(result.status.childNodes.some(child => /Lower odds can still lose/.test(child.textContent)));
+  assert.deepEqual(removed, []);
+  const actions = list.childNodes[1].childNodes.find(child => child.className === "tracker-book-actions");
+  actions.childNodes.find(child => child.textContent === "Remove").listeners.click();
+  assert.deepEqual(removed, ["second"]);
+  state.legs.set("second", { missing: "Lines couldn't be loaded.", checkFailed: true });
+  state.error = "Unable to load quotes.";
+  state.status = "error";
+  const failed = context.createParlayBookTools(parlay, [first, second]);
+  const failedList = failed.status.childNodes.find(child => child.tag === "ul");
+  assert.match(failedList.childNodes[1].childNodes[0].textContent, /check failed; retry/);
+  assert.ok(failed.status.childNodes.some(child => child.textContent === "Retry"));
+  state.legs.set("second", { missing: "No matching quote was returned. Availability is unconfirmed.", suggestRemove: true });
+  state.error = "";
+  state.status = "ready";
+  const missing = context.createParlayBookTools(parlay, [first, second]);
+  const missingList = missing.status.childNodes.find(child => child.tag === "ul");
+  assert.match(missingList.childNodes[1].childNodes[0].textContent, /Availability is unconfirmed.*not included/);
+  assert.doesNotMatch(missingList.childNodes[1].childNodes[0].textContent, /rejected/i);
   state.status = "loading";
-  const loading = context.createParlayBookTools({ id: "p1", name: "Test", sportsbook: "draftkings" }, [first, second]);
+  const loading = context.createParlayBookTools({ ...parlay, bookInfoDismissed: false }, [first, second]);
   assert.equal(loading.controls[1].href, undefined);
   assert.equal(loading.controls[1].attributes["aria-disabled"], "true");
 });
