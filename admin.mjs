@@ -399,18 +399,48 @@ export function createAdminService({ auth, db, invalidateAccountCaches, fetchGam
       transaction.set(db.collection("supportRequests").doc(), { uid, topic, message, status: "open", createdAt: now(), updatedAt: now() });
     });
   }
+  async function chat(uid) {
+    requireId(uid);
+    const snapshot = await db.collection("supportChatMessages").where("uid", "==", uid).get();
+    return snapshot.docs.map(doc => {
+      const { uid: owner, ...message } = doc.data();
+      return { id: doc.id, ...message };
+    }).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  }
+  async function sendChat(uid, sender, message, actor = null) {
+    requireId(uid);
+    if (!["user", "admin"].includes(sender) || typeof message !== "string" ||
+        !message.trim() || message.length > 2000) fail(400, "Enter a message of up to 2,000 characters.");
+    if (sender === "admin") await getUser(uid);
+    const createdAt = now(), body = message.trim();
+    await db.runTransaction(async transaction => {
+      const account = await transaction.get(userRef(uid));
+      if (!account.exists || account.data().deleting === true) fail(409, "Account unavailable.");
+      transaction.set(db.collection("supportChatMessages").doc(), { uid, sender, message: body, createdAt });
+      if (sender === "user") {
+        transaction.set(db.collection("supportRequests").doc(), {
+          uid, topic: "Support chat", message: body, status: "open", createdAt, updatedAt: createdAt
+        });
+      } else {
+        transaction.set(auditRef(), audit(actor, "support.chat.reply", uid));
+      }
+    });
+    return { ok: true };
+  }
   async function exportAccountData(uid) {
     requireId(uid);
-    const [messages, requests, auditEntries, reports, archive] = await Promise.all([
+    const [messages, requests, auditEntries, reports, archive, chatMessages] = await Promise.all([
       noticeCollection(uid).get(),
       db.collection("supportRequests").where("uid", "==", uid).get(),
       db.collection("adminAudit").where("target", "==", uid).get(),
       db.collection("pickReports").where("uid", "==", uid).get(),
-      db.collection("parlayArchive").where("uid", "==", uid).get()
+      db.collection("parlayArchive").where("uid", "==", uid).get(),
+      chat(uid)
     ]);
     return {
       notifications: messages.docs.map(doc => ({ id: doc.id, ...doc.data() })),
       supportRequests: requests.docs.map(doc => ({ id: doc.id, ...doc.data() })),
+      chatMessages,
       pickReports: reports.docs.map(doc => {
         const { uid: owner, ...report } = doc.data();
         return { id: doc.id, ...report };
@@ -427,5 +457,5 @@ export function createAdminService({ auth, db, invalidateAccountCaches, fetchGam
   }
   return { listUsers, lookup, setDisabled, setSubscription, parlays, sendNotice, proposeParlay, notices, dismissNotice,
     claimProposal, sentNotices, retractNotice,
-    support, supportInbox, openSupport, auditLog, setSupportStatus, saveSupport, exportAccountData };
+    support, supportInbox, openSupport, auditLog, setSupportStatus, saveSupport, chat, sendChat, exportAccountData };
 }

@@ -149,6 +149,29 @@ test("support inbox counts legacy unread requests and paginates independently of
   await assert.rejects(service.openSupport("admin", "missing"), { status: 404 });
 });
 
+test("support chat isolates conversations, queues inbox messages and blocks writes during deletion", async () => {
+  const { db, service } = fixture();
+  db.data.set("users/user1", {});
+  db.data.set("users/user2", {});
+  await service.sendChat("user1", "user", "Need help");
+  await service.sendChat("user1", "admin", "Happy to help", "admin");
+  await service.sendChat("user2", "user", "Private message");
+  assert.deepEqual((await service.chat("user1")).map(item => [item.sender, item.message]), [
+    ["user", "Need help"], ["admin", "Happy to help"]
+  ]);
+  assert.equal((await service.chat("user2"))[0].message, "Private message");
+  assert.equal((await service.supportInbox("admin", "all", 1, true)).unread, 2);
+  assert.deepEqual((await service.exportAccountData("user1")).chatMessages, await service.chat("user1"));
+  assert.ok([...db.data.values()].some(entry => entry.action === "support.chat.reply" && entry.target === "user1"));
+  await assert.rejects(service.sendChat("user1", "user", " ".repeat(2)), { status: 400 });
+  await assert.rejects(service.sendChat("user1", "user", "x".repeat(2001)), { status: 400 });
+  db.data.get("users/user1").deleting = true;
+  await assert.rejects(service.sendChat("user1", "user", "Late message"), { status: 409 });
+  await assert.rejects(service.sendChat("user1", "admin", "Late reply", "admin"), { status: 409 });
+  db.data.delete("users/user1");
+  await assert.rejects(service.sendChat("user1", "user", "After deletion"), { status: 409 });
+});
+
 test("targeted messages belong only to their account and may be retracted", async () => {
   const { db, service } = fixture();
   await service.sendNotice("admin", "user1", "Support message");
@@ -303,7 +326,7 @@ test("customer workspace loads more accounts and isolates selected account detai
     scrollIntoView() {}
     focus() { if (this.id === "account-name") assert.equal(elements["workspace-controls"].disabled, false); this.focused = true; }
     reset() {
-      for (const id of ({ "notice-form": ["notice-text"], "proposal-form": ["proposal-name"], "subscription-form": ["subscription-until"] })[this.id] || []) elements[id].value = "";
+      for (const id of ({ "notice-form": ["notice-text"], "chat-form": ["chat-text"], "proposal-form": ["proposal-name"], "subscription-form": ["subscription-until"] })[this.id] || []) elements[id].value = "";
     }
     fire(name) { this.events[name]({ preventDefault() {} }); }
   }
@@ -367,6 +390,7 @@ test("customer workspace loads more accounts and isolates selected account detai
       data = { requests: allRequests.filter(item => item.uid === uid) };
     }
     if (path.startsWith("/api/admin/notifications?")) data = { notifications: [] };
+    if (path.startsWith("/api/admin/chat?")) data = { messages: [{ sender: "user", message: path.includes("u1") ? "<b>First chat</b>" : "Second chat", createdAt: 1 }] };
     assert.ok(data, `Unexpected request ${path}`);
     return { ok: true, json: async () => data };
   };
@@ -426,6 +450,7 @@ test("customer workspace loads more accounts and isolates selected account detai
   assert.match(leg.children[1].textContent, /Team total · Team total points · Under 99.5/);
   assert.match(leg.children[3].textContent, /Current: 100 · Saved odds: -110/);
   assert.equal(elements["support-list"].children[0].children[1].textContent, "First request");
+  assert.equal(elements["chat-list"].children[0].children[1].textContent, "<b>First chat</b>");
   elements["notice-text"].value = "Draft for first customer";
   elements["subscription-until"].value = "2027-01-01T10:00";
   elements["user-list"].children[1].children[5].children[0].fire("click"); await settle();
@@ -433,6 +458,7 @@ test("customer workspace loads more accounts and isolates selected account detai
   leg = elements["parlay-list"].children[0].children[2].children[0];
   assert.equal(leg.children[0].children[0].textContent, "Second pick");
   assert.equal(elements["support-list"].children[0].children[1].textContent, "Second request");
+  assert.equal(elements["chat-list"].children[0].children[1].textContent, "Second chat");
   assert.equal(elements["notice-text"].value, "");
   assert.equal(elements["subscription-until"].value, "");
   assert.ok(calls.some(([path]) => path === "/api/admin/support?uid=u2"));
@@ -620,6 +646,8 @@ test("account deletion removes only that account's shared reports and archive", 
   db.data.set("pickReports/two", { uid: "user2" });
   db.data.set("parlayArchive/one", { uid: "user1" });
   db.data.set("parlayArchive/two", { uid: "user2" });
+  db.data.set("supportChatMessages/one", { uid: "user1" });
+  db.data.set("supportChatMessages/two", { uid: "user2" });
   db.recursiveDelete = async () => {};
   const source = readFileSync(new URL("./auth.mjs", import.meta.url), "utf8");
   const start = source.indexOf("export async function deleteAccount(");
@@ -636,4 +664,6 @@ test("account deletion removes only that account's shared reports and archive", 
   assert.equal(db.data.has("pickReports/two"), true);
   assert.equal(db.data.has("parlayArchive/one"), false);
   assert.equal(db.data.has("parlayArchive/two"), true);
+  assert.equal(db.data.has("supportChatMessages/one"), false);
+  assert.equal(db.data.has("supportChatMessages/two"), true);
 });

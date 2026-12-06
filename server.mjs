@@ -1587,10 +1587,6 @@ async function deliverMail(message) {
     try {
       await queueEmail(mailConfig.to, message);
     } catch (caught) {
-      if (requestPath === "/api/traffic" && !caught.status) {
-        console.error("Traffic collection failed:", caught.message);
-        return sendJson(response, 503, { error: "Traffic collection is unavailable." });
-      }
       console.error("Email queue failed:", caught.message);
       throw httpError(502, "The email could not be queued.");
     }
@@ -1620,6 +1616,18 @@ const feedbackLimits = new Map();
 const feedbackTotal = { count: 0, reset: 0, max: 40 };
 const adminActionLimits = new Map();
 const reportActionLimits = new Map();
+const chatLimits = new Map();
+const chatTotal = { count: 0, reset: 0 };
+function limitChat(uid) {
+  const now = Date.now();
+  for (const [key, entry] of chatLimits) if (entry.reset <= now) chatLimits.delete(key);
+  if (chatTotal.reset <= now) Object.assign(chatTotal, { count: 0, reset: now + 60_000 });
+  let entry = chatLimits.get(uid);
+  if (!entry) chatLimits.set(uid, entry = { count: 0, reset: now + 60_000 });
+  if (entry.count >= 10 || chatTotal.count >= 100) return true;
+  entry.count++; chatTotal.count++;
+  return false;
+}
 function limitReportActions(uid) {
   const now = Date.now();
   for (const [key, entry] of reportActionLimits) if (entry.reset <= now) reportActionLimits.delete(key);
@@ -1723,8 +1731,8 @@ const server = createServer(async (request, response) => {
 
   const requestPath = (request.url || "").split("?")[0];
   if (request.method !== "GET") {
-    const adminPostRoutes = ["/api/admin/user", "/api/admin/account-status", "/api/admin/subscription", "/api/admin/notification", "/api/admin/retract", "/api/admin/parlay-proposal", "/api/admin/support-status", "/api/admin/support-open"];
-    const postRoutes = ["/api/traffic", "/api/stripe/webhook", "/api/stripe/portal", "/api/stripe-sandbox/webhook", "/api/stripe-sandbox/portal", "/api/auth/signup", "/api/auth/login", "/api/auth/logout", "/api/auth/firebase", "/api/send-parlay-email", "/api/subscription/subscribe", "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/feedback", "/api/client-error", "/api/account/delete", "/api/parlay-review", "/api/notifications/dismiss", "/api/notifications/claim", "/api/pick-reports", "/api/pick-reports/remove", "/api/parlay-archive/enable", "/api/parlay-archive/delete", ...adminPostRoutes];
+    const adminPostRoutes = ["/api/admin/user", "/api/admin/account-status", "/api/admin/subscription", "/api/admin/notification", "/api/admin/retract", "/api/admin/parlay-proposal", "/api/admin/support-status", "/api/admin/support-open", "/api/admin/chat"];
+    const postRoutes = ["/api/traffic", "/api/stripe/webhook", "/api/stripe/portal", "/api/stripe-sandbox/webhook", "/api/stripe-sandbox/portal", "/api/auth/signup", "/api/auth/login", "/api/auth/logout", "/api/auth/firebase", "/api/send-parlay-email", "/api/subscription/subscribe", "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/feedback", "/api/chat", "/api/client-error", "/api/account/delete", "/api/parlay-review", "/api/notifications/dismiss", "/api/notifications/claim", "/api/pick-reports", "/api/pick-reports/remove", "/api/parlay-archive/enable", "/api/parlay-archive/delete", ...adminPostRoutes];
     const allowed = (request.method === "POST" && postRoutes.includes(requestPath)) ||
       (request.method === "PUT" && requestPath === "/api/user-data");
     if (!allowed) {
@@ -1825,6 +1833,26 @@ const server = createServer(async (request, response) => {
         if (requestPath === "/api/admin/parlay-proposal") return await sendJson(response, 200, await service.proposeParlay(admin, body?.uid, body));
         if (requestPath === "/api/admin/support-status") return await sendJson(response, 200, await service.setSupportStatus(admin, body?.id, body?.status));
         if (requestPath === "/api/admin/support-open") return await sendJson(response, 200, await service.openSupport(admin, body?.id));
+        if (requestPath === "/api/admin/chat") return await sendJson(response, 200, await service.sendChat(body?.uid, "admin", body?.message, admin));
+      }
+      if (requestPath === "/api/chat") {
+        if (!origin || !/^application\/json(?:\s*;|$)/i.test(request.headers["content-type"] || "")) {
+          return await sendJson(response, 403, { error: "A same-origin JSON request is required." });
+        }
+        if (limitChat(userKey)) return await sendJson(response, 429, { error: "Too many messages. Please wait a minute." });
+        const body = await readJsonBody(request, 9000);
+        await (await adminService()).sendChat(userKey, "user", body?.message);
+        try {
+          if (!mailConfig.dryRun) await deliverMail({
+            subject: "New WiselyBet support chat message",
+            text: "A customer sent a support chat message. Open the WiselyBet administrator dashboard to read and reply.",
+            html: "<p>A customer sent a support chat message. Open the WiselyBet administrator dashboard to read and reply.</p>"
+          });
+        } catch (error) {
+          console.error("Chat message saved, but email notification failed:", error.message);
+          return await sendJson(response, 200, { ok: true, emailWarning: "Your message was saved, but the support email alert failed." });
+        }
+        return await sendJson(response, 200, { ok: true });
       }
       if (requestPath === "/api/notifications/dismiss" || requestPath === "/api/notifications/claim") {
         if (!origin || !/^application\/json(?:\s*;|$)/i.test(request.headers["content-type"] || "")) {
@@ -1940,6 +1968,7 @@ const server = createServer(async (request, response) => {
     if (Object.hasOwn(publicPages, url.pathname)) return await sendPage(response, 200, publicPages[url.pathname]);
     if (url.pathname === "/legal.css") return sendStatic(response, "text/css; charset=utf-8", await readFile(join(directory, "legal.css")));
     if (url.pathname === "/client-errors.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "client-errors.js")));
+    if (url.pathname === "/support-chat.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "support-chat.js")));
     if (url.pathname === "/trial-duration.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "trial-duration.js")));
     if (url.pathname === "/traffic.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "traffic.js")));
     if (url.pathname === "/robots.txt") return sendStatic(response, "text/plain; charset=utf-8", robotsTxt);
@@ -1970,6 +1999,7 @@ const server = createServer(async (request, response) => {
       if (url.pathname === "/api/admin/users") return await sendJson(response, 200, await service.listUsers(admin, url.searchParams.get("pageToken")));
       if (url.pathname === "/api/admin/parlays") return await sendJson(response, 200, { parlays: await service.parlays(admin, url.searchParams.get("uid"), url.searchParams.get("tz") || "UTC") });
       if (url.pathname === "/api/admin/notifications") return await sendJson(response, 200, { notifications: await service.sentNotices(admin, url.searchParams.get("uid")) });
+      if (url.pathname === "/api/admin/chat") return await sendJson(response, 200, { messages: await service.chat(url.searchParams.get("uid")) });
       if (url.pathname === "/api/admin/support") return await sendJson(response, 200, { requests: await service.support(admin, url.searchParams.get("uid"), url.searchParams.get("include")) });
       if (url.pathname === "/api/admin/support-inbox") {
         const page = url.searchParams.get("page");
@@ -1983,6 +2013,7 @@ const server = createServer(async (request, response) => {
     const sub = userKey ? await getSubscription(userKey) : null;
     const premium = Boolean(sub && sub.status !== "expired");
     if (url.pathname === "/api/subscription" && userKey) return await sendJson(response, 200, sub);
+    if (url.pathname === "/api/chat" && userKey) return await sendJson(response, 200, { messages: await (await adminService()).chat(userKey) });
     if (url.pathname === "/login") {
       if (userKey) {
         response.writeHead(302, { Location: "/" });
@@ -2017,7 +2048,7 @@ const server = createServer(async (request, response) => {
     if (url.pathname === "/api/account/support-data") {
       const data = firebaseEnabled
         ? await createAdminService({ ...(await firebaseServices()), invalidateAccountCaches }).exportAccountData(userKey)
-        : { notifications: [], supportRequests: [], accountActions: [] };
+        : { notifications: [], supportRequests: [], chatMessages: [], accountActions: [] };
       return await sendJson(response, 200, data);
     }
     if (url.pathname === "/api/notifications") return await sendJson(response, 200, {

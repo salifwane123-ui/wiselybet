@@ -24,6 +24,38 @@ test("the checker finds the site's pages and scripts", () => {
   assert.ok(inlineScripts(readFileSync(join(__dirname, "index.html"), "utf8")).length >= 5, "index.html's inline scripts were not found");
 });
 
+test("support chat renders messages as text and preserves saved-message email warnings", async () => {
+  const elements = {};
+  for (const id of ["chat-dialog", "chat-messages", "chat-message", "chat-status", "chat-warning", "chat-send", "chat-open", "chat-guest", "chat-fields", "chat-form"]) {
+    elements[id] = { events: {}, hidden: false, value: "", children: [],
+      addEventListener(name, callback) { this.events[name] = callback; },
+      replaceChildren(...children) { this.children = children; } };
+  }
+  elements["chat-dialog"].querySelector = () => ({});
+  let history = [{ sender: "admin", message: "<b>hello</b>", createdAt: 1 }];
+  const window = { setInterval() {} };
+  runInNewContext(readFileSync(join(__dirname, "support-chat.js"), "utf8"), {
+    window, document: { hidden: false, querySelector: selector => elements[selector.slice(1)], createElement: () => ({}) },
+    fetch: async (path, options = {}) => {
+      if (options.method === "POST") {
+        history = [...history, { sender: "user", message: JSON.parse(options.body).message, createdAt: 2 }];
+        return { ok: true, json: async () => ({ ok: true, emailWarning: "Alert failed" }) };
+      }
+      return { ok: true, json: async () => ({ messages: history }) };
+    }
+  });
+  window.initSupportChat({ signedIn: true, openDialog: dialog => { dialog.open = true; } });
+  elements["chat-open"].events.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements["chat-messages"].children[0].textContent, /<b>hello<\/b>/);
+  elements["chat-message"].value = "Need help";
+  await elements["chat-form"].events.submit({ preventDefault() {} });
+  assert.match(elements["chat-messages"].children[1].textContent, /Need help/);
+  assert.equal(elements["chat-message"].value, "");
+  assert.equal(elements["chat-warning"].textContent, "Alert failed");
+  assert.equal(elements["chat-warning"].hidden, false);
+});
+
 test("trial duration uses readable units across day, hour and minute boundaries", () => {
   const { formatTrialDuration } = require("./trial-duration.js");
   assert.equal(formatTrialDuration(7 * 86400), "7 days 0 hours");

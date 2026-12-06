@@ -249,6 +249,12 @@
                   <div class="panel-heading"><div><div class="eyebrow">Customer care</div><h2 id="requests-heading">Support requests</h2><p class="small">Latest 50 requests, plus any older request opened from the inbox.</p></div><button id="load-support" class="secondary" type="button">Refresh</button></div>
                   <p id="support-state" class="small" aria-live="polite"></p><ul id="support-list" class="item-list"></ul>
                 </section>
+                <section class="panel" aria-labelledby="chat-heading">
+                  <div class="panel-heading"><div><div class="eyebrow">Customer care</div><h2 id="chat-heading">Support chat</h2><p class="small">Messages update while this dashboard is open. Customers may not be online.</p></div><button id="load-chat" class="secondary" type="button">Refresh</button></div>
+                  <p id="chat-state" class="small" role="status" aria-live="polite"></p>
+                  <ul id="chat-list" class="item-list" aria-label="Support conversation"></ul>
+                  <form id="chat-form" class="stack"><label>Reply<textarea id="chat-text" maxlength="2000" required></textarea></label><button type="submit">Send reply</button></form>
+                </section>
                 <section class="panel" aria-labelledby="messages-heading">
                   <div class="panel-heading"><div><div class="eyebrow">Customer care</div><h2 id="messages-heading">Messages &amp; proposals</h2><p class="small">In-app only; not email or push.</p></div><button id="load-notices" class="secondary" type="button">Refresh</button></div>
                   <form id="notice-form" class="stack"><label>Message to selected customer<textarea id="notice-text" maxlength="1000" required></textarea></label><button type="submit">Send in-app message</button></form>
@@ -426,15 +432,20 @@
         renderUsers();
       }
       async function lookup(query, focus = false, requestId = "") {
+        const sameAccount = account && (query === account.uid || query === account.email);
+        if (account && !sameAccount && $("chat-text").value.trim() &&
+            !confirm("Switching customers will discard the current chat reply draft. Continue?")) {
+          throw new Error("Customer unchanged; chat draft preserved.");
+        }
         account = null; parlays = []; $("account-workspace").hidden = true; $("account-workspace").disabled = true;
         activeSupportRequestId = requestId;
         $("empty-account").hidden = false;
-        $("notice-form").reset(); $("proposal-form").reset(); $("subscription-form").reset();
-        $("parlay-list").replaceChildren(); $("support-list").replaceChildren(); $("sent-notices").replaceChildren(); renderParlays(); renderUsers();
+        $("notice-form").reset(); if (!sameAccount) $("chat-form").reset(); $("proposal-form").reset(); $("subscription-form").reset();
+        $("parlay-list").replaceChildren(); $("support-list").replaceChildren(); $("sent-notices").replaceChildren(); $("chat-list").replaceChildren(); renderParlays(); renderUsers();
         account = await api("/api/admin/user", { query });
         showAccount(account);
         focusAccount = focus;
-        const results = await Promise.allSettled([loadParlays(), loadNotices(), loadSupport(requestId)]);
+        const results = await Promise.allSettled([loadParlays(), loadNotices(), loadSupport(requestId), loadChat()]);
         const failures = results.filter(result => result.status === "rejected");
         if (failures.length) status("Account loaded, but some details could not be loaded. Use the affected section’s Refresh button.", true);
         else status("Customer account and details loaded.");
@@ -573,6 +584,41 @@
           state.textContent = result.requests.length ? `${result.requests.length} request${result.requests.length === 1 ? "" : "s"} shown.` : "No saved support requests.";
         } catch (error) { state.className = "small error"; state.textContent = `Could not load requests: ${error.message}`; throw error; }
       }
+      let chatLoading = false;
+      async function loadChat() {
+        if (!account || chatLoading) return;
+        const uid = account.uid;
+        chatLoading = true;
+        try {
+          const result = await api(`/api/admin/chat?uid=${encodeURIComponent(uid)}`);
+          if (account?.uid !== uid) return;
+          const rows = result.messages.map(item => {
+            const li = document.createElement("li"), heading = document.createElement("strong"), body = document.createElement("p");
+            heading.textContent = `${item.sender === "admin" ? "Support" : "Customer"} · ${date(item.createdAt)}`;
+            body.textContent = item.message; li.append(heading, body); return li;
+          });
+          if (canReplace("chat-list")) $("chat-list").replaceChildren(...rows);
+          $("chat-state").className = "small";
+          $("chat-state").textContent = rows.length ? "Conversation updated." : "No chat messages yet.";
+        } catch (error) {
+          if (account?.uid === uid) {
+            $("chat-state").className = "small error";
+            $("chat-state").textContent = `Could not load chat: ${error.message}`;
+          }
+          throw error;
+        } finally { chatLoading = false; }
+      }
+      $("load-chat").addEventListener("click", () => void run(loadChat));
+      $("chat-form").addEventListener("submit", event => {
+        event.preventDefault();
+        void run(async () => {
+          const uid = current().uid, message = $("chat-text").value.trim();
+          if (!message) throw new Error("Enter a reply.");
+          await api("/api/admin/chat", { uid, message });
+          $("chat-text").value = "";
+          await refreshAfterWrite(loadChat, "Reply sent.");
+        });
+      });
       function renderAllSupport() {
         const state = $("all-support-state");
         if (supportRequests === null) return;
@@ -781,6 +827,7 @@
         void refreshInbox(!panel.hidden && canReplace("inbox-panel"));
       }
       window.setInterval(pollInbox, 30_000);
+      window.setInterval(() => { if (!document.hidden && !busy && account) void loadChat().catch(error => console.error("Chat update failed:", error)); }, 10_000);
       window.setInterval(() => void refreshWorkspace(), 60_000);
       document.addEventListener("visibilitychange", () => {
         if (!document.hidden) { pollInbox(); void refreshWorkspace(); }

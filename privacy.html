@@ -58,7 +58,7 @@
           <tr><td><strong>Last active time</strong> and the email of the account.</td><td>To understand whether the service is being used and to support accounts. Administrators can see recent app-request activity when assisting accounts.</td></tr>
           <tr><td><strong>Optional traffic analytics:</strong> if you allow it, page opens, a random browser identifier and an approximate country when available from our hosting proxy. The identifier is hashed separately for each UTC day and is not linked to your account.</td><td>To estimate page opens, daily visitors and their countries, including visitors without accounts. Country may be unknown or inaccurate.</td></tr>
           <tr><td><strong>Feedback:</strong> your message, account email, plan and app version, plus page, screen size, theme, time zone and browser if you choose to include them.</td><td>To answer you and fix problems.</td></tr>
-          <tr><td><strong>Account support:</strong> support requests, in-app messages and proposed parlay changes, and records of administrative actions concerning your account, when the administration feature is enabled.</td><td>To assist with your account and keep an audit of administrative actions.</td></tr>
+          <tr><td><strong>Account support:</strong> support requests, chat conversations, in-app messages and proposed parlay changes, and records of administrative actions concerning your account, when the administration feature is enabled.</td><td>To assist with your account and keep an audit of administrative actions. Authorized administrators can read and reply to support chats.</td></tr>
           <tr><td><strong>Error reports:</strong> the error message and the page or script address (without query strings) when something breaks in your browser. They contain no account details.</td><td>To find and fix bugs.</td></tr>
           <tr><td><strong>Request logs</strong> kept by our hosting provider, such as IP address, time and the address requested.</td><td>To run the service securely and prevent abuse.</td></tr>
         </tbody>
@@ -87,7 +87,7 @@
       <li><strong>Google Firebase</strong>: sign-in, the database for your account and saved data, and email delivery.</li>
       <li><strong>Render</strong>: hosting of the website and servers, including request logs.</li>
       <li><strong>Browser push services</strong> (such as Google, Apple and Mozilla): delivery of phone alerts you turned on.</li>
-      <li><strong>Email provider</strong>: delivery of feedback and recap emails to our team.</li>
+      <li><strong>Email provider</strong>: delivery of feedback, chat alerts and recap emails to our team. Chat alerts do not include the message contents.</li>
       %BILLING_PROVIDER%
     </ul>
     <p>Odds, scores and statistics come from data providers such as The Odds API and ESPN. We request data from them on our servers and do not send them your personal information. When you open a sportsbook link, the sportsbook receives what your browser normally sends and its own privacy policy applies. Our providers may process data in the United States and other countries, using the safeguards the law requires.</p>
@@ -100,7 +100,7 @@
       <li>Automatic parlay archive: until you stop and delete it in Settings or delete your account, including after a parlay is removed from the tracker.</li>
       <li>Traffic records and daily aggregates: scheduled for deletion after 30 UTC days. Cleanup runs while the service is running and may be delayed during downtime; provider backups expire separately.</li>
       <li>Feedback emails: as long as needed to handle your request.</li>
-      <li>In-app support requests and administrative action records: until the associated account is deleted. In-app messages and proposals are removed when dismissed.</li>
+      <li>In-app support requests, chat conversations and administrative action records: until the associated account is deleted. Other in-app messages and proposals are removed when dismissed.</li>
       <li>Error reports and request logs: for the limited period our hosting provider keeps logs.</li>
       <li>Provider backups expire on their own schedules.</li>
     </ul>
@@ -108,7 +108,7 @@
     <h2 id="rights">6. Your choices and rights</h2>
     <ul>
       <li><strong>Download your data:</strong> Settings → Your data → Export, or <strong>Download my data</strong> on the plan page.</li>
-      <li>The plan page download also includes in-app support requests, messages and account-related administrative action records.</li>
+      <li>Both downloads include in-app support requests, chat conversations, messages and account-related administrative action records.</li>
       <li><strong>Shared reports:</strong> choose Manage shared reports in Settings to view or delete individual reports. Your data export includes them.</li>
       <li><strong>Automatic archive:</strong> manage it in Settings to opt in or stop and delete your snapshots. Your data export includes them.</li>
       <li><strong>Traffic analytics:</strong> use <button type="button" class="traffic-preferences">Cookie and privacy preferences</button> here or in the app footer to change your choice. Declining removes the browser identifier and stops future measurement; previously collected daily totals remain until their retention period ends.</li>

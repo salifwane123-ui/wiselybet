@@ -22,6 +22,7 @@
   <meta name="twitter:card" content="summary">
   <script src="/client-errors.js"></script>
   <script src="/trial-duration.js"></script>
+  <script src="/support-chat.js"></script>
   <script defer src="/traffic.js"></script>
   <script>try { if (JSON.parse(localStorage.getItem("courtside.settings.v1") || "{}").theme === "light") { document.documentElement.dataset.theme = "light"; document.querySelector('meta[name="theme-color"]').content = "#f6f8f1"; } } catch (error) { /* dark by default */ }</script>
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -4428,6 +4429,7 @@
                 <section>
                   <h3>Help &amp; legal</h3>
                   <button type="button" id="feedback-open" class="settings-link">✉ Send feedback</button>
+                  <button type="button" id="chat-open" class="settings-link">Chat with support</button>
                   <p class="settings-links"><a href="/responsible-gaming">Responsible gaming</a><a href="/terms">Terms of Use</a><a href="/privacy">Privacy Policy</a></p>
                 </section>
               </div>
@@ -15410,6 +15412,7 @@
           try {
             payload.sharedPickReports = (await getJson("/api/pick-reports")).reports;
             payload.parlayArchive = (await getJson("/api/parlay-archive")).entries;
+            payload.support = await getJson("/api/account/support-data");
           } catch (error) {
             dataMessage.textContent = `Export failed: ${error.message}`;
             return;
@@ -16178,6 +16181,23 @@
       </div>
     </form>
   </dialog>
+  <dialog id="chat-dialog" class="app-dialog" aria-labelledby="chat-title">
+    <form id="chat-form" class="app-dialog-body">
+      <div class="app-dialog-head"><h2 id="chat-title">Chat with support</h2></div>
+      <p class="app-dialog-intro">Send a message to our team. We may not be online; your message will be saved for a later reply. Check back here for responses.</p>
+      <p class="app-dialog-note" id="chat-guest" hidden>Please <a href="/login">sign in</a> to chat with support.</p>
+      <div id="chat-fields">
+        <div id="chat-messages" role="log" aria-label="Support conversation" style="max-height: 240px; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap"></div>
+        <p id="chat-status" class="app-dialog-note" role="status" aria-live="polite"></p>
+        <p id="chat-warning" class="app-dialog-error" role="alert" hidden></p>
+        <label class="app-field"><span>Message</span><textarea id="chat-message" rows="3" maxlength="2000" required></textarea></label>
+      </div>
+      <div class="app-dialog-actions">
+        <button type="button" class="app-dialog-cancel" data-close>Close</button>
+        <button type="submit" class="app-dialog-primary" id="chat-send">Send</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="feedback-dialog" class="app-dialog" aria-labelledby="feedback-title">
     <form id="feedback-form" class="app-dialog-body" novalidate>
       <div class="app-dialog-head">
@@ -16555,6 +16575,8 @@
         location.reload();
       });
       document.querySelector("#break-open").addEventListener("click", openBreak);
+
+      window.initSupportChat({ signedIn, openDialog });
 
       // Feedback goes to the team by email; guests are asked to sign in first.
       const feedbackDialog = document.querySelector("#feedback-dialog");

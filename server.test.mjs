@@ -483,6 +483,18 @@ test("unknown addresses get the branded 404 page; API paths answer in JSON", asy
   assert.match(await reply.text(), /This page isn't on the board/);
 });
 
+test("chat endpoints require a session, same-origin writes and administrator authorization", async () => {
+  assert.equal((await get("/support-chat.js")).status, 200);
+  assert.equal((await get("/api/chat")).status, 401);
+  assert.equal((await post("/api/chat", { message: "Hello" })).status, 401);
+  const cookie = await signUp("chat-fan");
+  assert.equal((await post("/api/chat", { message: "Hello" }, cookie)).status, 403);
+  assert.equal((await post("/api/chat", { message: "Hello" }, cookie, { Origin: "https://other.example" })).status, 403);
+  assert.equal((await post("/api/chat", { message: "Hello" }, cookie, { Origin: server.base })).status, 503);
+  assert.equal((await get("/api/admin/chat?uid=someone", cookie)).status, 403);
+  assert.equal((await post("/api/admin/chat", { uid: "someone", message: "Hello" }, cookie, { Origin: server.base })).status, 403);
+});
+
 test("feedback needs an account and a real message, is escaped, and is rate limited", async () => {
   assert.equal((await post("/api/feedback", { topic: "idea", message: "A guest trying to send this" })).status, 401);
   const cookie = await signUp("feedback-fan");

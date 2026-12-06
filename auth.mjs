@@ -313,6 +313,7 @@ export async function deleteAccount(userKey, response, preserveBillingMarker = f
       };
       await db.recursiveDelete(db.collection("adminNotifications").doc(userKey));
       await deleteMatches("supportRequests", "uid");
+      await deleteMatches("supportChatMessages", "uid");
       await deleteMatches("pickReports", "uid");
       await deleteMatches("parlayArchive", "uid");
       await deleteMatches("adminAudit", "target");
