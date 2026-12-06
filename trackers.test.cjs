@@ -38,6 +38,7 @@ const code = [
   slice("    function bestParlayOutcomeText(", "    // The book and state lists are declared"),
   slice("    function parlayPickEstimate(", "    function createParlayEvidence("),
   slice("    const trackerHeaderAnimationStart =", "    function setupTrackerHeaders("),
+  slice("    function trackerCanBeRemoved(", "    function renderTrackers("),
   slice("    // Expert review: right after a suggested parlay", "    function createParlayBookTools(")
 ].join("\n");
 const trackerSnapshots = new Map();
@@ -91,7 +92,7 @@ const context = {
 };
 const page = runInNewContext(`${code}
 ({ trackerSide, isUnderPick, pickGoal, pickScore, pickOutcome, chooseBookLine, parlayStatus, trackerKey, underProjection, underChance, underRead, moneylineScore,
-   trackerInsight, trackerMonitorCounts, assessTracker,
+   trackerInsight, trackerMonitorCounts, assessTracker, trackerCanBeRemoved,
    pickIdentity, pickSlot, pickCopyIn, addTracker, placeTrackedPick, deleteParlay, recordHistory, readHistory, goalReachedNames, firstAnnouncement,
    playOnce, bestParlayPicks, trackBestParlayPicks, addBestParlayToTracker, parlayWinOdds, bestParlayLegsFor, bestParlayPlayerKey, rememberBestParlayRemoved,
    forgetBestParlayRemoved, syncBestParlayRemoved, trackerClock, suggestionsSettled, bookSuggestionPending, removalSuggestionPending,
@@ -101,6 +102,14 @@ const plain = value => JSON.parse(JSON.stringify(value));
 
 test("historical suggested parlays cannot enter the tracker as current picks", () => {
   assert.throws(() => page.trackBestParlayPicks([], { previous: true }, true), /Previous suggestions are read-only/);
+});
+
+test("tracker Remove button is omitted after the game's final status", () => {
+  assert.equal(page.trackerCanBeRemoved({ state: "post" }), false);
+  assert.equal(page.trackerCanBeRemoved({ state: "in" }), true);
+  assert.equal(page.trackerCanBeRemoved({ state: "pre" }), true);
+  assert.equal(page.trackerCanBeRemoved({ state: "" }), true);
+  assert.match(slice("    function renderTrackers(", "      const singles = "), /const remove = trackerCanBeRemoved\(snapshot\)/);
 });
 
 test("moneyline suggestions create team-winner tracker picks that settle only at the final", () => {
