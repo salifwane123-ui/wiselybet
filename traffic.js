@@ -2,6 +2,7 @@
   if (window.top !== window) return;
   const key = "wiselybet.traffic.v1";
   const lifetime = 30 * 24 * 60 * 60_000;
+  const preferencesOnly = document.body.hasAttribute("data-traffic-preferences-only");
   let state, counted = false;
   try { state = JSON.parse(localStorage.getItem(key) || "null"); }
   catch (error) { console.warn("Traffic preferences could not be read:", error); }
@@ -16,7 +17,8 @@
     .traffic-dialog a { color:#c7ec78; }
     .traffic-actions { display:flex; flex-wrap:wrap; gap:10px; }
     .traffic-actions button { padding:10px 15px; border-radius:9px; border:1px solid #a8c86d; background:#c7ec78; color:#111b0e; font:inherit; font-weight:700; cursor:pointer; }
-    .traffic-actions button + button { color:#f4f7ed; background:transparent; }
+    .traffic-actions button:hover { background:#daf4a2; }
+    .traffic-actions button:focus-visible, .traffic-dialog a:focus-visible { outline:2px solid #fff; outline-offset:3px; }
     .traffic-error { color:#ffb5a7; }
   `;
   document.head.append(style);
@@ -31,7 +33,7 @@
     state = value;
   }
   async function count() {
-    if (counted || state?.choice !== "allow") return;
+    if (preferencesOnly || counted || state?.choice !== "allow") return;
     try {
       if (!/^[a-f0-9]{32}$/.test(state.id || "") || !Number.isFinite(state.created) || Date.now() - state.created >= lifetime || state.created > Date.now()) {
         save({ choice: "allow", id: identifier(), created: Date.now() });
@@ -49,10 +51,12 @@
     const overlay = document.createElement("div");
     overlay.className = "traffic-overlay";
     overlay.innerHTML = `<section class="traffic-dialog" role="dialog" aria-modal="true" aria-labelledby="traffic-title">
-      <h2 id="traffic-title">Help us understand app traffic</h2>
-      <p>Allow optional page-open and approximate visitor counts, including an approximate country when available? We use a random browser identifier, not your account. You can change this choice anytime in Traffic preferences.</p>
+      <h2 id="traffic-title">Cookie and privacy preferences</h2>
+      <p>Necessary storage keeps you signed in and saves app settings and picks. It is always active.</p>
+      <p>Optional analytics uses browser storage and a random identifier to count page opens and approximate visitors, including country when available. It is not linked to your account. Analytics stays off unless you allow it.</p>
+      <p>You can change your choice anytime under Cookie and privacy preferences.</p>
       <p><a href="/privacy">Privacy policy</a></p>
-      <div class="traffic-actions"><button type="button" data-choice="allow">Allow analytics</button><button type="button" data-choice="deny">No thanks</button></div>
+      <div class="traffic-actions"><button type="button" data-choice="deny">Necessary only</button><button type="button" data-choice="allow">Allow analytics</button></div>
       <p class="traffic-error" role="alert" hidden></p>
     </section>`;
     document.body.append(overlay);
@@ -104,7 +108,9 @@
     if (state?.choice === "allow") void count();
     else if (state?.choice !== "deny") showPreferences();
   }
-  const ageGate = document.querySelector("#age-gate");
-  if (ageGate && !ageGate.hidden) document.querySelector("#age-yes").addEventListener("click", start, { once: true });
-  else start();
+  if (!preferencesOnly) {
+    const ageGate = document.querySelector("#age-gate");
+    if (ageGate && !ageGate.hidden) document.querySelector("#age-yes").addEventListener("click", start, { once: true });
+    else start();
+  }
 })();

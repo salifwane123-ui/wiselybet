@@ -11,7 +11,8 @@ function openPage(storage, requests, options = {}) {
   const document = {
     activeElement: preferences,
     head: { append() {} },
-    body: { append(node) { if (node.className === "traffic-overlay") overlay = node; } },
+    body: { hasAttribute: name => name === "data-traffic-preferences-only" && Boolean(options.preferencesOnly),
+      append(node) { if (node.className === "traffic-overlay") overlay = node; } },
     createElement() {
       return {
         listeners: {},
@@ -74,4 +75,22 @@ test("a visitor can continue without tracking if browser storage is blocked", ()
   page.choose("deny");
   assert.equal(page.hasDialog(), false);
   assert.equal(requests.length, 0);
+});
+
+test("the privacy page lets visitors change their choice without prompting or counting a page view", () => {
+  const requests = [], storage = { value: JSON.stringify({ choice: "allow", id: "a".repeat(32), created: Date.now() }) };
+  const page = openPage(storage, requests, { preferencesOnly: true });
+  assert.equal(page.hasDialog(), false);
+  assert.equal(requests.length, 0);
+  page.preferences.handler();
+  assert.equal(page.hasDialog(), true);
+  page.choose("deny");
+  assert.deepEqual(JSON.parse(storage.value), { choice: "deny" });
+  assert.equal(requests.length, 0);
+  page.preferences.handler();
+  page.choose("allow");
+  assert.equal(JSON.parse(storage.value).choice, "allow");
+  assert.equal(requests.length, 0);
+  openPage(storage, requests);
+  assert.equal(requests.length, 1);
 });

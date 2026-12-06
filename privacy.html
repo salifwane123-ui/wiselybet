@@ -8,9 +8,10 @@
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <title>Privacy Policy | WiselyBet</title>
   <link rel="stylesheet" href="/legal.css">
+  <script defer src="/traffic.js"></script>
   <script>try { if (JSON.parse(localStorage.getItem("courtside.settings.v1") || "{}").theme === "light") { document.documentElement.dataset.theme = "light"; document.querySelector('meta[name="theme-color"]').content = "#f6f8f1"; } } catch (error) { /* dark by default */ }</script>
 </head>
-<body>
+<body data-traffic-preferences-only>
   <a class="skip-link" href="#content">Skip to content</a>
   <header class="legal-header">
     <a class="brand" href="/" aria-label="WiselyBet home">
@@ -66,7 +67,7 @@
     <p>We do not collect payment details: payments are not connected yet. We do not ask for or knowingly keep sensitive information such as health, religion or financial account details.</p>
 
     <h2 id="device">2. On your device and cookies</h2>
-    <p>WiselyBet uses one cookie, <code>wb_session</code>, which keeps you signed in. It is strictly necessary, cannot be read by page scripts and expires after 14 to 30 days or when you sign out. There are no advertising, analytics or third-party tracking cookies.</p>
+    <p>WiselyBet uses the necessary <code>wb_session</code> cookie to keep you signed in. It cannot be read by page scripts and expires after 14 to 30 days or when you sign out. Optional traffic analytics uses browser storage rather than an analytics cookie. We do not set advertising cookies. Third-party sign-in services may use their own storage.</p>
     <p>Your settings, trackers and other app data are also kept in your browser's local storage so the board loads quickly and works between syncs. A small play-reminder timer (when you started and when you were last reminded) is also kept in local storage on each device and is never sent to us. Traffic preferences are stored locally; if you opt in, a random identifier is also stored and replaced after 30 days when you next visit. Clearing your browser data removes these copies. The sign-in page loads Google's Firebase sign-in scripts, which follow <a href="https://policies.google.com/privacy" rel="noopener" target="_blank">Google's Privacy Policy</a>.</p>
 
     <h2 id="use">3. How we use it</h2>
@@ -109,7 +110,7 @@
       <li>The plan page download also includes in-app support requests, messages and account-related administrative action records.</li>
       <li><strong>Shared reports:</strong> choose Manage shared reports in Settings to view or delete individual reports. Your data export includes them.</li>
       <li><strong>Automatic archive:</strong> manage it in Settings to opt in or stop and delete your snapshots. Your data export includes them.</li>
-      <li><strong>Traffic analytics:</strong> choose Traffic preferences in the app footer to change your choice. Declining removes the browser identifier and stops future measurement; previously collected daily totals remain until their retention period ends.</li>
+      <li><strong>Traffic analytics:</strong> use <button type="button" class="traffic-preferences">Cookie and privacy preferences</button> here or in the app footer to change your choice. Declining removes the browser identifier and stops future measurement; previously collected daily totals remain until their retention period ends.</li>
       <li><strong>Delete your account:</strong> Settings → Your data → Delete my account, or on the plan page. This is permanent and signs you out everywhere.</li>
       <li><strong>Phone alerts:</strong> turn them off in Settings or in your browser at any time.</li>
     </ul>
