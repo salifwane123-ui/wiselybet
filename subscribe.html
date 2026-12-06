@@ -69,6 +69,7 @@
     dialog p { margin: 0; font-size: .9rem; line-height: 1.5; opacity: .85; }
     dialog label { display: grid; gap: 6px; font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
     dialog input { padding: 11px 12px; border: 1px solid #2b3430; border-radius: 4px; background: #0b0f0d; color: inherit; font: inherit; letter-spacing: .08em; }
+    @media (max-width: 820px) { dialog input { font-size: 16px; } }
     dialog input:focus { border-color: #d4a72c; outline: 2px solid rgba(212,167,44,.3); outline-offset: 0; }
     .dialog-error { color: #ff8b84; opacity: 1; }
     .dialog-error[hidden] { display: none; }

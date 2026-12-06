@@ -11,7 +11,7 @@
   style.textContent = `
     .traffic-preferences { background:none; border:0; color:inherit; font:inherit; text-decoration:underline; cursor:pointer; padding:0; }
     .traffic-overlay { position:fixed; inset:0; z-index:2147483647; display:grid; place-items:center; padding:20px; background:rgba(0,0,0,.68); }
-    .traffic-dialog { width:min(100%, 430px); padding:24px; border:1px solid #536348; border-radius:18px; background:#151d17; color:#f4f7ed; box-shadow:0 20px 70px #000a; font:15px/1.5 system-ui,sans-serif; }
+    .traffic-dialog { box-sizing:border-box; width:min(100%, 430px); max-height:calc(100vh - 40px); max-height:calc(100dvh - 40px); overflow-y:auto; overscroll-behavior:contain; padding:24px; border:1px solid #536348; border-radius:18px; background:#151d17; color:#f4f7ed; box-shadow:0 20px 70px #000a; font:15px/1.5 system-ui,sans-serif; }
     .traffic-dialog h2 { margin:0 0 8px; font-size:1.25rem; color:#f4f7ed; }
     .traffic-dialog p { margin:0 0 14px; }
     .traffic-dialog a { color:#c7ec78; }
@@ -61,7 +61,7 @@
     </section>`;
     document.body.append(overlay);
     const previous = document.activeElement;
-    overlay.querySelector("button").focus();
+    overlay.querySelector("button").focus({ preventScroll: true });
     overlay.addEventListener("keydown", event => {
       if (event.key !== "Tab") return;
       const controls = [...overlay.querySelectorAll("a, button")];

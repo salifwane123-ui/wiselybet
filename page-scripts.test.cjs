@@ -161,6 +161,57 @@ test("background bird flies occasionally and stops for reduced motion or hidden 
   assert.equal(pending, null);
 });
 
+test("the first-time tour waits for privacy preferences before opening", () => {
+  const html = readFileSync(join(__dirname, "index.html"), "utf8");
+  const code = inlineScripts(html).find(script => script.code.includes('const doneKey = "wiselybet.tour.v1"')).code;
+  for (const promptInitiallyOpen of [true, false]) {
+    let promptOpen = promptInitiallyOpen, observer;
+    const timers = [];
+    const nodes = new Map();
+    const node = () => ({
+      hidden: true, children: [], classList: { add() {}, remove() {}, toggle() {} },
+      style: {}, append(child) { this.children.push(child); }, addEventListener() {},
+      getBoundingClientRect: () => ({ width: 300, height: 200 }),
+      focus() {}, replaceChildren() {}, scrollIntoView() {}
+    });
+    const document = {
+      body: {},
+      querySelector(selector) {
+        if (selector === ".traffic-overlay") return promptOpen ? {} : null;
+        if (!nodes.has(selector)) nodes.set(selector, node());
+        return nodes.get(selector);
+      },
+      createElement: node, addEventListener() {}
+    };
+    document.querySelector("#age-gate").hidden = true;
+    class MutationObserver {
+      constructor(callback) { this.callback = callback; observer = this; }
+      observe() {}
+      disconnect() {}
+    }
+    runInNewContext(code, {
+      document, MutationObserver, URLSearchParams, location: { search: "" },
+      localStorage: { getItem: () => null, setItem() {} },
+      window: { addEventListener() {}, scrollTo() {}, innerWidth: 320, innerHeight: 568 },
+      setTimeout: (callback, delay) => timers.push({ callback, delay })
+    });
+    if (!promptInitiallyOpen) {
+      promptOpen = true;
+      const timer = timers.shift();
+      assert.equal(timer.delay, 900);
+      timer.callback();
+    }
+    assert.equal(timers.length, 0);
+    assert.equal(document.querySelector("#tour-overlay").hidden, true);
+    promptOpen = false;
+    observer.callback();
+    const timer = timers.shift();
+    assert.equal(timer.delay, 900);
+    timer.callback();
+    assert.equal(document.querySelector("#tour-overlay").hidden, false);
+  }
+});
+
 for (const page of pages) {
   test(`${page}: every inline script parses`, () => {
     for (const { code, line, type } of inlineScripts(readFileSync(join(__dirname, page), "utf8"))) {

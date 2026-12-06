@@ -1034,7 +1034,7 @@
     #ios-install button { min-height: 0; padding: 6px 12px; border-radius: 14px; border: 1px solid rgba(255,255,255,.25); background: transparent; color: inherit; cursor: pointer; }    #tour-overlay { position: fixed; inset: 0; z-index: 400; }
     #tour-overlay[hidden] { display: none; }
     #tour-spot { position: fixed; border-radius: 12px; box-shadow: 0 0 0 9999px rgba(4,7,5,.78), 0 0 0 2px #c9ef5b, 0 0 28px rgba(201,239,91,.45); transition: top .35s ease, left .35s ease, width .35s ease, height .35s ease; pointer-events: none; }
-    #tour-card { position: fixed; width: min(380px, calc(100vw - 24px)); padding: 20px 22px 16px; border: 1px solid rgba(201,239,91,.35); border-radius: 16px; background: linear-gradient(160deg, #1d2620, #121815); color: #eaf1ec; box-shadow: 0 24px 60px rgba(0,0,0,.6); transition: top .35s ease, left .35s ease, opacity .2s ease; }
+    #tour-card { position: fixed; width: min(380px, calc(100vw - 24px)); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; padding: 20px 22px 16px; border: 1px solid rgba(201,239,91,.35); border-radius: 16px; background: linear-gradient(160deg, #1d2620, #121815); color: #eaf1ec; box-shadow: 0 24px 60px rgba(0,0,0,.6); transition: top .35s ease, left .35s ease, opacity .2s ease; }
     #tour-card.swap { opacity: 0; }
     #tour-card .tour-step { margin: 0 0 6px; font-size: .72rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: #c9ef5b; }
     #tour-card h3 { margin: 0 0 8px; font-size: 1.2rem; }
@@ -1673,7 +1673,7 @@
     #app-banner button { width: auto; min-height: 0; padding: 3px 11px; border: 1px solid currentColor; border-radius: 99px; background: transparent; color: inherit; font-size: .74rem; }
     #age-gate { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 16px; background: rgba(6,8,6,.92); backdrop-filter: blur(6px); }
     #age-gate[hidden] { display: none; }
-    .age-card { width: min(440px, 100%); padding: 24px; border: 1px solid rgba(201,239,91,.35); border-radius: 16px; background: #171b13; color: #edf2f8; box-shadow: 0 24px 60px rgba(0,0,0,.6); }
+    .age-card { width: min(440px, 100%); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; padding: 24px; border: 1px solid rgba(201,239,91,.35); border-radius: 16px; background: #171b13; color: #edf2f8; box-shadow: 0 24px 60px rgba(0,0,0,.6); }
     .age-card h2 { margin: 0 0 10px; font-size: 1.2rem; }
     .age-card p { margin: 0 0 10px; color: #c8cede; font-size: .88rem; line-height: 1.5; }
     .age-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 16px; }
@@ -1900,11 +1900,11 @@
       .topbar-heading { padding-right: 104px; }
       .topbar-heading .eyebrow { display: none; }
       .topbar-heading h1 { font-size: 1.1rem; line-height: 1.25; }
-      .topbar-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; max-width: none; margin: 8px -13px 0; padding: 0 13px 2px; overflow-x: auto; scrollbar-width: none; }
-      .topbar-actions::-webkit-scrollbar { display: none; }
+      .topbar-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; max-width: none; margin: 8px -13px 0; padding: 0 13px 2px; overflow-x: auto; scrollbar-width: thin; }
       .topbar-actions > * { flex: 0 0 auto; }
-      .feed-status { max-width: none; font-size: .72rem; white-space: nowrap; }
-      #refresh, #tour-button, #news-button, #trial-badge { height: 34px; min-height: 0; padding: 0 13px; border-radius: 17px; font-size: .75rem; white-space: nowrap; }
+      .feed-status { max-width: min(130px, 30vw); font-size: .72rem; white-space: nowrap; }
+      .feed-status #status { min-width: 0; }
+      #refresh, #tour-button, #news-button, #trial-badge { height: 44px; min-height: 44px; padding: 0 13px; border-radius: 22px; font-size: .75rem; white-space: nowrap; }
       #bell-wrap, #settings-wrap { display: contents; }
       #bell-button, #settings-button { position: absolute; top: 8px; width: 40px; height: 40px; border-radius: 50%; font-size: 1.1rem; }
       #settings-button { right: 13px; }
@@ -16084,6 +16084,7 @@
           [...dots.children].forEach((dot, i) => dot.classList.toggle("on", i === index));
           document.querySelector("#tour-back").hidden = index === 0;
           document.querySelector("#tour-next").textContent = index === 0 ? "Start tour" : index === steps.length - 1 ? "Finish" : "Next";
+          card.scrollTop = 0;
           place();
           card.classList.remove("swap");
           document.querySelector("#tour-next").focus({ preventScroll: true });
@@ -16122,7 +16123,20 @@
         const gate = document.querySelector("#age-gate");
         const tryStart = () => {
           if (active || (gate && !gate.hidden)) return;
-          setTimeout(start, 900);
+          if (document.querySelector(".traffic-overlay")) {
+            const observer = new MutationObserver(() => {
+              if (!document.querySelector(".traffic-overlay")) {
+                observer.disconnect();
+                tryStart();
+              }
+            });
+            observer.observe(document.body, { childList: true });
+            return;
+          }
+          setTimeout(() => {
+            if (document.querySelector(".traffic-overlay")) tryStart();
+            else if (!gate || gate.hidden) start();
+          }, 900);
         };
         if (gate && !gate.hidden) {
           new MutationObserver((_, observer) => { if (gate.hidden) { observer.disconnect(); tryStart(); } }).observe(gate, { attributes: true, attributeFilter: ["hidden"] });
