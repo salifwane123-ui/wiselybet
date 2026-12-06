@@ -1226,6 +1226,7 @@
     .tracker-dot.level-hit { background: #3ddc84; box-shadow: 0 0 8px #3ddc84; }
     .tracker-dot.level-close { background: #f5c542; }
     .tracker-dot.level-far { background: #ff5a5a; animation: dot-alarm 1s ease-in-out infinite; }
+    .tracker-dot.level-void { background: #bca3ff; }
     .tracker-dot.is-final { animation: none; box-shadow: none; opacity: .75; outline: 1px solid rgba(255,255,255,.35); outline-offset: 1px; }
     /* Under picks get a downward triangle instead of a round dot. */
     .tracker-dot.is-under { border-radius: 0; clip-path: polygon(0 0, 100% 0, 50% 100%); }
@@ -3010,7 +3011,8 @@
     .tracker-monitor-stat.is-won strong { color: #71dfa2; }
     .tracker-monitor-stat.is-live strong { color: #f0cb68; }
     .tracker-monitor-stat.is-lost strong { color: #ff8880; }
-    .tracker-monitor-stat.is-waiting strong, .tracker-monitor-stat.is-void strong { color: #aab8ca; }
+    .tracker-monitor-stat.is-waiting strong { color: #aab8ca; }
+    .tracker-monitor-stat.is-void strong { color: #bca3ff; }
     .tracker-window-grid { gap: 10px; }
     .tracker-window-grid.is-masonry { margin-bottom: -10px; }
     .tracker-window { border-color: rgba(201,239,91,.2); border-radius: 15px; background: linear-gradient(145deg, rgba(201,239,91,.045), rgba(255,255,255,.018)); box-shadow: 0 8px 24px rgba(0,0,0,.16); transition: border-color .22s ease, box-shadow .22s ease, transform .22s ease; }
@@ -3022,6 +3024,8 @@
     #tracker-panel .tracker-card.level-hit { border-left-color: #71dfa2; }
     #tracker-panel .tracker-card.level-close { border-left-color: #f0cb68; }
     #tracker-panel .tracker-card.level-far { border-left-color: #ff8880; }
+    #tracker-panel .tracker-card.level-void { --pick-accent: #bca3ff; border-left-color: #bca3ff; background: linear-gradient(135deg, #302a43, #191d2c); }
+    .tracker-card.level-void .tracker-settlement-note { background: #4a386c; color: #f1eaff; }
     #tracker-panel .tracker-card-head { margin: -12px -12px 10px; padding: 10px 12px; }
     #tracker-panel .tracker-current { font-size: 1.8rem; }
     #tracker-panel .tracker-score { gap: 6px; margin-bottom: 8px; }
@@ -3078,11 +3082,15 @@
     html[data-theme="light"] .tracker-monitor-stat { border-color: rgba(40,58,22,.09); background: rgba(40,58,22,.035); }
     html[data-theme="light"] .tracker-monitor-stat strong { color: #26321e; }
     html[data-theme="light"] .tracker-monitor-stat span { color: #65705e; }
+    html[data-theme="light"] .tracker-monitor-stat.is-void strong { color: #6942aa; }
     html[data-theme="light"] .tracker-window { background: linear-gradient(145deg, rgba(77,122,11,.045), rgba(255,255,255,.55)); box-shadow: 0 8px 22px rgba(40,58,22,.08); }
     html[data-theme="light"] #tracker-panel .tracker-card { background: linear-gradient(135deg, #fff, #f8faf4); border-color: rgba(40,58,22,.18); border-left-color: #728295; }
     html[data-theme="light"] #tracker-panel .tracker-card.level-hit { border-left-color: #27804a; }
     html[data-theme="light"] #tracker-panel .tracker-card.level-close { border-left-color: #9a6b00; }
     html[data-theme="light"] #tracker-panel .tracker-card.level-far { border-left-color: #b92b2b; }
+    html[data-theme="light"] #tracker-panel .tracker-card.level-void { --pick-accent: #6942aa; border-left-color: #6942aa; background: linear-gradient(135deg, #f3edff, #fff); }
+    html[data-theme="light"] .tracker-dot.level-void { background: #6942aa; }
+    html[data-theme="light"] .tracker-card.level-void .tracker-settlement-note { background: #e8dcfa; color: #452775; }
     html[data-theme="light"] #tracker-panel .moneyline-scoreboard { border-color: rgba(77,122,11,.2); background: linear-gradient(145deg, #f3f8e9, #fff); }
     html[data-theme="light"] #tracker-panel .moneyline-score-header .tracker-side { background: rgba(77,122,11,.1); color: #3d6208; }
     html[data-theme="light"] .moneyline-team { border-color: rgba(40,58,22,.1); background: rgba(255,255,255,.72); }
@@ -13960,7 +13968,7 @@
 
     function assessTracker(tracker, snapshot) {
       const status = pickOutcome(tracker, snapshot);
-      if (status === "void" || status === "review") return { level: "pending", text: pickMessage(tracker, snapshot).text };
+      if (status === "void" || status === "review") return { level: status === "void" ? "void" : "pending", text: pickMessage(tracker, snapshot).text };
       if (tracker.stat === "ML") {
         const outcome = pickOutcome(tracker, snapshot);
         return { level: outcome === "won" ? "hit" : outcome === "lost" ? "far" : "pending", text: pickMessage(tracker, snapshot).text };
@@ -15042,7 +15050,9 @@
         const row = element("span", "tracker-dot-row");
         for (const tracker of group.legs) {
           const dot = element("span", `tracker-dot level-${levels.get(tracker.key)}${isUnderPick(tracker) ? " is-under" : ""}${trackerSnapshots.get(tracker.key)?.state === "post" ? " is-final" : ""}`);
-          dot.title = `${dotName(tracker)}${trackerSnapshots.get(tracker.key)?.state === "post" ? " · final" : ""}`;
+          dot.title = `${dotName(tracker)}${levels.get(tracker.key) === "void" ? " · marked void" : trackerSnapshots.get(tracker.key)?.state === "post" ? " · final" : ""}`;
+          dot.setAttribute("role", "img");
+          dot.setAttribute("aria-label", dot.title);
           row.append(dot);
         }
         const viewport = element("span", "tracker-dot-viewport tracker-header-slide");

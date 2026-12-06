@@ -812,6 +812,7 @@ test("injury review is neutral until a sportsbook decision, including after the 
     assert.match(page.pickMessage(pick, injured).text, /not automatically void/);
     assert.equal(page.pickOutcome({ ...pick, injuryReview: { status: "Out" } }, live({ state: "post", current: 0 })), "review");
     assert.equal(page.pickOutcome({ ...pick, settlement: "void" }, { state: "pre" }), "void");
+    assert.equal(page.assessTracker({ ...pick, settlement: "void" }, injured).level, "void");
     assert.notEqual(page.pickOutcome({ ...pick, settlement: "regular" }, injured), "review");
     assert.equal(page.pickOutcome({ ...pick, settlement: "regular" }, { state: "post", found: false }), "review");
   }
