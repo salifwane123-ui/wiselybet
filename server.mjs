@@ -7,15 +7,15 @@ import { randomBytes } from "node:crypto";
 import { addSubscription, removeSubscription, sendTest, startPushChecker, trackerDisplayStatus, vapidPublicKey, pushEnabled } from "./push.mjs";
 import { bestParlayMarkets, buildBestParlay, combineBestParlays, competitionFor, contextParlaySport, filterParlayPeriod, injuredPlayers, nbaRotationEvents, nflGameContext, parlayBooks, parlayRules, propsTtlMs, reviewParlayLeg, selectSlate, smartTicket } from "./best-parlay.mjs";
 import { createSportsDataIO, sportsDataIOApiKey } from "./sportsdataio.mjs";
-import { createBallDontLieOdds } from "./balldontlie-odds.mjs";
-import { createBallDontLieWebhook } from "./balldontlie-webhook.mjs";
+import { createSportsGameOddsClient } from "./sportsgameodds-client.mjs";
+import { createSportsGameOdds } from "./sportsgameodds-odds.mjs";
+import { createSportsGameOddsPerformance } from "./sportsgameodds-performance.mjs";
 import { createFeedReader } from "./expert-feed.mjs";
 import { loadCompetitionEvidence } from "./competition-history.mjs";
 import { createAdminService } from "./admin.mjs";
 import { createPickReports } from "./pick-reports.mjs";
 import { createParlayArchive } from "./parlay-archive.mjs";
 import { createPropOddsHistory } from "./prop-odds-history.mjs";
-import { createPlayerPerformance } from "./player-performance.mjs";
 import soccerSupport from "./soccer.js";
 import tennisSupport from "./tennis.js";
 import moneylineSupport from "./moneyline.js";
@@ -41,13 +41,10 @@ if (!["the-odds-api", "sportsdataio"].includes(oddsProvider)) {
   throw new Error("ODDS_PROVIDER must be either the-odds-api or sportsdataio.");
 }
 const sportsDataIO = createSportsDataIO({ apiKey: oddsProvider === "sportsdataio" ? sportsDataIOApiKey(process.env) : "" });
-const ballDontLieOddsSports = new Set((process.env.BALLDONTLIE_ODDS_SPORTS || "").split(",").map(value => value.trim()).filter(Boolean));
-if ([...ballDontLieOddsSports].some(sport => !["basketball_nba", "americanfootball_nfl"].includes(sport))) {
-  throw new Error("BALLDONTLIE_ODDS_SPORTS supports basketball_nba and americanfootball_nfl only.");
-}
-const ballDontLieOdds = createBallDontLieOdds({ apiKey: process.env.BALLDONTLIE_API_KEY });
-const ballDontLieWebhook = createBallDontLieWebhook({ secret: process.env.BALLDONTLIE_WEBHOOK_SECRET });
-const playerPerformance = createPlayerPerformance({ apiKey: process.env.BALLDONTLIE_API_KEY });
+const sportsGameOddsSports = new Set(["basketball_nba", "americanfootball_nfl"]);
+const sportsGameOddsClient = createSportsGameOddsClient({ apiKey: process.env.SPORTSGAMEODDS_API_KEY });
+const sportsGameOdds = createSportsGameOdds({ client: sportsGameOddsClient });
+const playerPerformance = createSportsGameOddsPerformance({ client: sportsGameOddsClient, verifySeason: verifyPerformanceSeason });
 let propOddsHistoryPromise;
 function propOddsHistory() {
   propOddsHistoryPromise ||= firebaseServices().then(({ db }) => createPropOddsHistory(db));
@@ -178,9 +175,9 @@ async function fetchOddsApi(endpoint, parameters = {}) {
 
 function oddsRequestFor(endpoint) {
   const match = /^sports\/([a-z0-9_]+)\/events(?:\/([^/]+)\/odds)?\/?$/i.exec(endpoint);
-  if (match && ballDontLieOddsSports.has(match[1])) {
-    return match[2] ? (path, params) => ballDontLieOdds.eventOdds(match[1], decodeURIComponent(match[2]), params)
-      : () => ballDontLieOdds.events(match[1]);
+  if (match && sportsGameOddsSports.has(match[1])) {
+    return match[2] ? (path, params) => sportsGameOdds.eventOdds(match[1], decodeURIComponent(match[2]), params)
+      : () => sportsGameOdds.events(match[1]);
   }
   return oddsProvider === "sportsdataio" ? (path, params) => sportsDataIO.request(path, params) : requestOddsApi;
 }
@@ -419,6 +416,29 @@ function teamsMatch(eventTeam, requestedTeam, sport = "") {
   const eventNickname = normalizeTeamName(String(eventTeam || "").trim().split(/\s+/).pop());
   const requestedNickname = normalizeTeamName(String(requestedTeam || "").trim().split(/\s+/).pop());
   return Boolean(eventName && requestedName && eventNickname === requestedNickname);
+}
+
+async function verifyPerformanceSeason(sport, event, seasonYear) {
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York",
+    year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(event.status.startsAt))
+    .reduce((parts, part) => ({ ...parts, [part.type]: part.value }), {});
+  const day = `${date.year}${date.month}${date.day}`;
+  const scoreboard = await sportsGameOddsClient.cached(`season-scoreboard:${sport}:${day}`, 24 * 60 * 60_000, () => {
+    const url = new URL(`https://site.api.espn.com/apis/site/v2/sports/${espnScoreboardSports[sport]}/scoreboard`);
+    url.searchParams.set("dates", day);
+    return requestEspnJson(url);
+  });
+  if (!Array.isArray(scoreboard.events)) throw httpError(503, "Game season could not be verified.");
+  const matches = scoreboard.events.filter(candidate => {
+    const teams = candidate.competitions?.[0]?.competitors || [];
+    return teamsMatch(teams.find(team => team.homeAway === "home")?.team, event.teams?.home?.names?.long, sport) &&
+      teamsMatch(teams.find(team => team.homeAway === "away")?.team, event.teams?.away?.names?.long, sport) &&
+      Math.abs(Date.parse(candidate.date) - Date.parse(event.status.startsAt)) <= 3 * 60 * 60_000;
+  });
+  if (matches.length !== 1 || !Number.isInteger(matches[0].season?.type) ||
+      !Number.isInteger(matches[0].season?.year)) throw httpError(503, "Game season could not be verified.");
+  return matches[0].season.year === seasonYear + (sport === "basketball_nba" ? 1 : 0) &&
+    [2, 3].includes(matches[0].season.type);
 }
 
 // The live box score and play-by-play for one game, as /api/live-game returns it. A game ESPN can't find on that
@@ -798,9 +818,11 @@ async function fetchEventOdds(endpoint, parameters, load) {
   for (const [candidate, pending] of apiPending) {
     if (covers(candidate)) return select(await pending);
   }
-  return cached(key, eventOddsTtlMs, async () => ({
-    data: await load(endpoint, params), fetchedAt: Date.now()
-  }));
+  return cached(key, eventOddsTtlMs, async () => {
+    const data = await load(endpoint, params);
+    const providerTime = Date.parse(data.providerFetchedAt);
+    return { data, fetchedAt: Number.isFinite(providerTime) ? providerTime : Date.now() };
+  });
 }
 
 async function parlayEventOdds(sport, event, book, premium, now, rankBy = "strength", sportMarkets = bestParlayMarkets[sport]) {
@@ -1613,15 +1635,6 @@ const server = createServer(async (request, response) => {
   for (const [name, value] of Object.entries(securityHeaders)) response.setHeader(name, value);
 
   const requestPath = (request.url || "").split("?")[0];
-  if (requestPath === "/api/webhooks/balldontlie" && request.method === "POST") {
-    try {
-      await ballDontLieWebhook.receive(request);
-      return await sendJson(response, 200, { ok: true });
-    } catch (error) {
-      console.warn("BALLDONTLIE webhook rejected:", error.message);
-      return await sendJson(response, error.status || 500, { error: error.status ? error.message : "Webhook processing failed." });
-    }
-  }
   if (request.method !== "GET") {
     const adminPostRoutes = ["/api/admin/user", "/api/admin/account-status", "/api/admin/subscription", "/api/admin/notification", "/api/admin/retract", "/api/admin/parlay-proposal", "/api/admin/support-status", "/api/admin/support-open"];
     const postRoutes = ["/api/auth/signup", "/api/auth/login", "/api/auth/logout", "/api/auth/firebase", "/api/send-parlay-email", "/api/subscription/subscribe", "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/feedback", "/api/client-error", "/api/account/delete", "/api/parlay-review", "/api/notifications/dismiss", "/api/notifications/claim", "/api/pick-reports", "/api/pick-reports/remove", "/api/parlay-archive/enable", "/api/parlay-archive/delete", ...adminPostRoutes];
@@ -1754,7 +1767,6 @@ const server = createServer(async (request, response) => {
   }
 
   try {
-    if (url.pathname === "/api/live-updates") return ballDontLieWebhook.subscribe(request, response);
     if (url.pathname === "/manifest.webmanifest") return sendStatic(response, "application/manifest+json", webManifest);
     if (url.pathname === "/icon.svg") return sendStatic(response, "image/svg+xml", appIcon);
     if (/^\/(apple-touch-icon|icon-192|icon-512)\.png$/.test(url.pathname)) {
@@ -2069,7 +2081,7 @@ const server = createServer(async (request, response) => {
           : "Player props are not supported for this sport." });
         return;
       }
-      const validEventId = oddsProvider === "sportsdataio" || ballDontLieOddsSports.has(sport)
+      const validEventId = sportsGameOddsSports.has(sport) ? /^[a-z0-9]{1,100}$/i.test(eventId) : oddsProvider === "sportsdataio"
         ? /^\d{1,20}$/.test(eventId)
         : /^[a-f0-9-]{20,}$/i.test(eventId);
       if (!validEventId) {
@@ -2161,7 +2173,7 @@ const server = createServer(async (request, response) => {
         };
       }
       if (!gameTotalMarkets.has(market) && market !== "moneyline" && !tennisSupport.isTennis(sport)) {
-        if (!firebaseEnabled || oddsProvider !== "the-odds-api" || ballDontLieOddsSports.has(sport)) {
+        if (!firebaseEnabled || oddsProvider !== "the-odds-api" || sportsGameOddsSports.has(sport)) {
           responseProps.oddsHistory = { available: false, error: "Odds history is not available for this data source." };
         } else {
           try {
@@ -2490,7 +2502,6 @@ function shutDown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`${signal} received, closing the server.`);
-  ballDontLieWebhook.close();
   server.close(() => process.exit(0));
   server.closeIdleConnections();
   setTimeout(() => process.exit(0), 8000).unref();

@@ -3,9 +3,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createHmac } from "node:crypto";
-import { EventEmitter, once } from "node:events";
-import { Readable } from "node:stream";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import parlayAlerts from "./parlay-alerts.js";
@@ -13,7 +11,6 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createBallDontLieWebhook } from "./balldontlie-webhook.mjs";
 
 const directory = dirname(fileURLToPath(import.meta.url));
 const password = "correct horse battery";
@@ -57,8 +54,7 @@ async function startServer(extraEnv = {}) {
     MAIL_DRY_RUN: "1",
     SUPPORT_EMAIL: "",
     THE_ODDS_API_KEY: "",
-    BALLDONTLIE_API_KEY: "",
-    BALLDONTLIE_WEBHOOK_SECRET: "",
+    SPORTSGAMEODDS_API_KEY: "",
     TRIAL_MINUTES: "5",
     NODE_ENV: "test",
     ...extraEnv
@@ -96,78 +92,6 @@ let server;
 before(async () => { server = await startServer(); });
 after(async () => { await server?.stop(); });
 
-test("webhook game refreshes deduplicate retries and throttle bursts per sport", async () => {
-  let now = 1_800_000_000_000;
-  const secret = "local-webhook-test-secret";
-  const webhook = createBallDontLieWebhook({ secret, now: () => now });
-  const response = new EventEmitter();
-  const messages = [];
-  response.writeHead = () => {};
-  response.write = value => { messages.push(value); return true; };
-  response.end = () => response.emit("close");
-  webhook.subscribe({}, response);
-  const send = async (id, type) => {
-    const body = JSON.stringify({ event_type: type });
-    const timestamp = String(Math.floor(now / 1000));
-    const signature = createHmac("sha256", secret).update(`${timestamp}.${body}`).digest("hex");
-    const request = Readable.from([Buffer.from(body)]);
-    request.headers = { "x-bdl-webhook-id": id, "x-bdl-webhook-timestamp": timestamp,
-      "x-bdl-webhook-signature": `v1=${signature}` };
-    await webhook.receive(request);
-  };
-  await send("a", "nba.player.scored");
-  await send("b", "nba.player.assist");
-  await send("c", "nhl.team.goal");
-  now += 11_000;
-  await send("a", "nba.player.scored");
-  await send("d", "nba.player.scored");
-  await send("e", "mlb.game.started");
-  assert.deepEqual(messages.slice(1), [
-    'data: {"sport":"basketball_nba"}\n\n',
-    'data: {"sport":"icehockey_nhl"}\n\n',
-    'data: {"sport":"basketball_nba"}\n\n'
-  ]);
-  webhook.close();
-});
-
-test("signed BALLDONTLIE game events notify live clients while invalid deliveries are rejected", async () => {
-  const secret = "local-webhook-test-secret";
-  const trial = await startServer({ BALLDONTLIE_WEBHOOK_SECRET: secret });
-  const controller = new AbortController();
-  try {
-    const stream = await fetch(`${trial.base}/api/live-updates`, { signal: controller.signal });
-    assert.equal(stream.status, 200);
-    assert.match(stream.headers.get("content-type"), /text\/event-stream/);
-    const reader = stream.body.getReader();
-    const decoder = new TextDecoder();
-    assert.match(decoder.decode((await reader.read()).value), /connected/);
-    const timestamp = String(Math.floor(Date.now() / 1000));
-    const body = JSON.stringify({ event_type: "nba.player.scored", game: { id: 123 } });
-    const signature = createHmac("sha256", secret).update(`${timestamp}.${body}`).digest("hex");
-    const headers = { "x-bdl-webhook-timestamp": timestamp, "x-bdl-webhook-id": "event-1",
-      "x-bdl-webhook-signature": `v1=${signature}` };
-    const post = (payload, extra = {}) => fetch(`${trial.base}/api/webhooks/balldontlie`,
-      { method: "POST", headers: { ...headers, ...extra }, body: payload });
-    assert.equal((await post(`${body} `)).status, 401);
-    assert.equal((await post(body, { "x-bdl-webhook-timestamp": "1000000000" })).status, 400);
-    assert.equal((await post(body)).status, 200);
-    assert.match(decoder.decode((await reader.read()).value), /"sport":"basketball_nba"/);
-    assert.equal((await post(body)).status, 200);
-    const testBody = JSON.stringify({ type: "test", sport: "test" });
-    const testSignature = createHmac("sha256", secret).update(`${timestamp}.${testBody}`).digest("hex");
-    assert.equal((await post(testBody, { "x-bdl-webhook-id": "test-1", "x-bdl-webhook-signature": `v1=${testSignature}` })).status, 200);
-  } finally {
-    controller.abort();
-    await trial.stop();
-  }
-});
-
-test("unconfigured BALLDONTLIE webhook remains disabled", async () => {
-  const response = await fetch(`${server.base}/api/webhooks/balldontlie`, { method: "POST", body: "{}" });
-  assert.equal(response.status, 503);
-  assert.equal((await fetch(`${server.base}/api/live-updates`)).status, 204);
-});
-
 test("player performance validates input and reports missing provider configuration", async () => {
   const query = new URLSearchParams({ sport: "basketball_nba", player: "Jaylen Brown", home: "Boston Celtics",
     away: "New York Knicks", start: new Date().toISOString() });
@@ -178,15 +102,15 @@ test("player performance validates input and reports missing provider configurat
   assert.equal((await request(`/api/player-performance?${query}`)).status, 400);
 });
 
-test("opt-in BALLDONTLIE odds routes numeric NBA events and reports missing configuration", async () => {
+test("SportsGameOdds routes NBA events and reports missing configuration", async () => {
   const trial = await startServer({ ODDS_PROVIDER: "the-odds-api", BALLDONTLIE_ODDS_SPORTS: "basketball_nba" });
   try {
     const events = await fetch(`${trial.base}/api/events?sport=basketball_nba`);
     assert.equal(events.status, 503);
-    assert.match((await events.json()).error, /BALLDONTLIE odds are not configured/);
-    const props = await fetch(`${trial.base}/api/player-props?sport=basketball_nba&eventId=123&market=player_points`);
+    assert.match((await events.json()).error, /SportsGameOdds is not configured/);
+    const props = await fetch(`${trial.base}/api/player-props?sport=basketball_nba&eventId=Event123&market=player_points`);
     assert.equal(props.status, 503);
-    assert.match((await props.json()).error, /BALLDONTLIE odds are not configured/);
+    assert.match((await props.json()).error, /SportsGameOdds is not configured/);
     const hockey = await fetch(`${trial.base}/api/events?sport=icehockey_nhl`);
     assert.equal(hockey.status, 503);
     assert.match((await hockey.json()).error, /THE_ODDS_API_KEY/);
