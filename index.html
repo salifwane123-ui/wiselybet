@@ -3918,18 +3918,28 @@
     }
     .prop-dashboard-photo {
       position: relative; display: grid; min-height: 110px; place-items: center; overflow: hidden;
-      border: 1px solid rgba(215,244,171,.2); border-radius: 10px;
-      background: radial-gradient(circle at 50% 40%, rgba(199,237,129,.3), transparent 42%),
-        repeating-linear-gradient(135deg, transparent 0 16px, rgba(220,245,188,.035) 16px 17px),
-        linear-gradient(145deg, #354f36, #172b20);
+      border: 1px solid rgba(215,244,171,.28); border-radius: 10px;
+      background:
+        radial-gradient(ellipse at 15% 5%, rgba(202,239,111,.45), transparent 38%),
+        radial-gradient(ellipse at 90% 85%, rgba(67,193,166,.38), transparent 44%),
+        repeating-linear-gradient(125deg, transparent 0 19px, rgba(229,255,214,.055) 19px 20px),
+        linear-gradient(135deg, #35573e, #112d2b 68%, #14241d);
     }
     .prop-dashboard-photo::before {
-      position: absolute; width: 90px; height: 90px; border: 1px solid rgba(216,246,162,.3); border-radius: 50%;
-      box-shadow: 0 0 0 7px rgba(201,239,91,.05), 0 0 0 16px rgba(201,239,91,.035); content: "";
+      position: absolute; width: 90px; height: 90px; border: 1px solid rgba(222,255,198,.4); border-radius: 50%;
+      box-shadow: 0 0 0 7px rgba(201,239,91,.07), 0 0 0 16px rgba(201,239,91,.04), 0 0 28px rgba(122,225,171,.22); content: "";
+    }
+    .prop-dashboard-photo::after {
+      position: absolute; top: -35%; right: -24%; width: 55%; height: 170%;
+      border-left: 1px solid rgba(227,255,220,.2); border-right: 1px solid rgba(227,255,220,.1);
+      background: linear-gradient(90deg, rgba(195,241,175,.11), transparent); transform: rotate(28deg);
+      pointer-events: none; content: "";
     }
     .prop-dashboard-photo .pick-visual {
       flex: none; width: 90px; height: 90px; border: 2px solid rgba(224,246,188,.55); border-radius: 50%;
-      background: #29432e; box-shadow: 0 8px 18px rgba(0,0,0,.3);
+      background: radial-gradient(circle at 35% 18%, #7aaf73, transparent 48%),
+        radial-gradient(circle at 85% 85%, #367d70, transparent 50%), linear-gradient(145deg, #385b3d, #172d28);
+      box-shadow: 0 8px 18px rgba(0,0,0,.3);
     }
     .prop-dashboard-photo .pick-visual img, .prop-dashboard-photo .pick-visual svg { width: 100%; height: 100%; object-fit: contain; }
     .prop-dashboard-photo .pick-visual img { background: transparent; object-fit: cover; object-position: center bottom; }
@@ -4023,9 +4033,10 @@
         linear-gradient(145deg, #fff, #f1f8eb 65%, #eaf5ef);
       box-shadow: inset 0 1px rgba(255,255,255,.9), 0 8px 24px rgba(65,99,47,.08);
     }
-    html[data-theme="light"] .prop-dashboard-photo { border-color: rgba(77,122,11,.22); background: radial-gradient(circle at 50% 40%, rgba(166,208,112,.38), transparent 44%), linear-gradient(145deg, #dcefd3, #c3dcbc); }
+    html[data-theme="light"] .prop-dashboard-photo { border-color: rgba(77,122,11,.24); background: radial-gradient(ellipse at 15% 5%, rgba(192,225,118,.72), transparent 42%), radial-gradient(ellipse at 90% 85%, rgba(98,189,164,.42), transparent 48%), repeating-linear-gradient(125deg, transparent 0 19px, rgba(255,255,255,.25) 19px 20px), linear-gradient(135deg, #d8ebc4, #a9d1c0); }
     html[data-theme="light"] .prop-dashboard-photo::before { border-color: rgba(77,122,11,.3); box-shadow: 0 0 0 7px rgba(77,122,11,.06), 0 0 0 16px rgba(77,122,11,.035); }
-    html[data-theme="light"] .prop-dashboard-photo .pick-visual { border-color: #8eae76; background: #d7e6cb; box-shadow: 0 8px 18px rgba(39,73,30,.16); }
+    html[data-theme="light"] .prop-dashboard-photo::after { border-color: rgba(255,255,255,.38); background: linear-gradient(90deg, rgba(255,255,255,.25), transparent); }
+    html[data-theme="light"] .prop-dashboard-photo .pick-visual { border-color: #8eae76; background: radial-gradient(circle at 35% 18%, #e6f4ce, transparent 50%), radial-gradient(circle at 85% 85%, #a8d7c6, transparent 50%), linear-gradient(145deg, #bddba9, #8cb9a5); box-shadow: 0 8px 18px rgba(39,73,30,.16); }
     html[data-theme="light"] .prop-dashboard-eyebrow { color: #527926; }
     html[data-theme="light"] .prop-dashboard-muted, html[data-theme="light"] .prop-dashboard-empty, html[data-theme="light"] .prop-dashboard-stats dt { color: #58664f; }
     html[data-theme="light"] .prop-dashboard-stats div { border-color: rgba(69,100,35,.1); }
