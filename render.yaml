@@ -19,7 +19,7 @@ services:
         value: the-odds-api
       - key: THE_ODDS_API_KEY
         sync: false
-      - key: BALLDONTLIE_API_KEY
+      - key: SPORTSGAMEODDS_API_KEY
         sync: false
       - key: FIREBASE_KEY_JSON
         sync: false

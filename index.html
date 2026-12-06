@@ -9154,7 +9154,7 @@
         }
         result.append(element("p", "prop-dashboard-muted prop-performance-legend", "Dashed line: average · Green: at or above average · Red: below average · Gold outline: next opponent"));
         result.append(element("p", "prop-dashboard-muted",
-          `Average: ${Number(average.toFixed(1))} across ${shown.length} reported game${shown.length === 1 ? "" : "s"} · ${data.scope} · BALLDONTLIE`),
+          `Average: ${Number(average.toFixed(1))} across ${shown.length} reported game${shown.length === 1 ? "" : "s"} · ${data.scope} · SportsGameOdds`),
           element("p", "prop-dashboard-muted", `Checked ${new Date(data.checkedAt).toLocaleString()}. Past results do not predict future performance.`));
       };
       for (const [filter, label] of [["all", "All"], ["home", "At home"], ["away", "Away"]]) {
