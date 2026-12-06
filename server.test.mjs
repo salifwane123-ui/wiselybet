@@ -55,6 +55,7 @@ async function startServer(extraEnv = {}) {
     SUPPORT_EMAIL: "",
     THE_ODDS_API_KEY: "",
     SPORTSGAMEODDS_API_KEY: "",
+    BALLDONTLIE_API_KEY: "",
     TRIAL_MINUTES: "5",
     NODE_ENV: "test",
     ...extraEnv
@@ -221,15 +222,18 @@ test("traffic ingestion requires same-origin consent and reporting requires an a
   assert.match(script.headers.get("content-type"), /javascript/);
 });
 
-test("SportsGameOdds routes NBA events and reports missing configuration", async () => {
-  const trial = await startServer({ ODDS_PROVIDER: "the-odds-api", BALLDONTLIE_ODDS_SPORTS: "basketball_nba" });
+test("BALLDONTLIE routes NBA and NFL events and reports missing configuration", async () => {
+  const trial = await startServer({ ODDS_PROVIDER: "the-odds-api" });
   try {
     const events = await fetch(`${trial.base}/api/events?sport=basketball_nba`);
     assert.equal(events.status, 503);
-    assert.match((await events.json()).error, /SportsGameOdds is not configured/);
-    const props = await fetch(`${trial.base}/api/player-props?sport=basketball_nba&eventId=Event123&market=player_points`);
+    assert.match((await events.json()).error, /BALLDONTLIE odds are not configured/);
+    const props = await fetch(`${trial.base}/api/player-props?sport=basketball_nba&eventId=123&market=player_points`);
     assert.equal(props.status, 503);
-    assert.match((await props.json()).error, /SportsGameOdds is not configured/);
+    assert.match((await props.json()).error, /BALLDONTLIE odds are not configured/);
+    const football = await fetch(`${trial.base}/api/events?sport=americanfootball_nfl`);
+    assert.equal(football.status, 503);
+    assert.match((await football.json()).error, /BALLDONTLIE odds are not configured/);
     const hockey = await fetch(`${trial.base}/api/events?sport=icehockey_nhl`);
     assert.equal(hockey.status, 503);
     assert.match((await hockey.json()).error, /THE_ODDS_API_KEY/);
@@ -310,13 +314,13 @@ test("Anytime Touchdown helper is public and NFL market passes validation while 
   const helper = await get("/football.js");
   assert.equal(helper.status, 200);
   assert.match(await helper.text(), /player_anytime_td/);
-  const props = await get("/api/player-props?sport=americanfootball_nfl&eventId=0123456789abcdef0123456789abcdef&market=player_anytime_td");
+  const props = await get("/api/player-props?sport=americanfootball_nfl&eventId=123&market=player_anytime_td");
   assert.equal(props.status, 401);
   assert.match((await props.json()).error, /account|trial/);
 });
 test("NFL Passing + rushing and Rushing + receiving yards pass player-prop validation while retaining account gating", async () => {
   for (const market of ["player_pass_rush_yds", "player_rush_reception_yds"]) {
-    const props = await get(`/api/player-props?sport=americanfootball_nfl&eventId=0123456789abcdef0123456789abcdef&market=${market}`);
+    const props = await get(`/api/player-props?sport=americanfootball_nfl&eventId=123&market=${market}`);
     assert.equal(props.status, 401);
   }
 });

@@ -7,9 +7,9 @@ import { randomBytes } from "node:crypto";
 import { addSubscription, removeSubscription, sendTest, startPushChecker, trackerDisplayStatus, vapidPublicKey, pushEnabled } from "./push.mjs";
 import { bestParlayMarkets, buildBestParlay, combineBestParlays, competitionFor, contextParlaySport, filterParlayPeriod, injuredPlayers, nbaRotationEvents, nflGameContext, parlayBooks, parlayRules, propsTtlMs, reviewParlayLeg, selectSlate, smartTicket } from "./best-parlay.mjs";
 import { createSportsDataIO, sportsDataIOApiKey } from "./sportsdataio.mjs";
-import { createSportsGameOddsClient } from "./sportsgameodds-client.mjs";
-import { createSportsGameOdds } from "./sportsgameodds-odds.mjs";
-import { createSportsGameOddsPerformance } from "./sportsgameodds-performance.mjs";
+import { createBallDontLieOdds } from "./balldontlie-odds.mjs";
+import { createBallDontLieLimiter } from "./balldontlie-limit.mjs";
+import { createPlayerPerformance } from "./player-performance.mjs";
 import { createFeedReader } from "./expert-feed.mjs";
 import { loadCompetitionEvidence } from "./competition-history.mjs";
 import { createAdminService } from "./admin.mjs";
@@ -88,10 +88,10 @@ if (!["the-odds-api", "sportsdataio"].includes(oddsProvider)) {
   throw new Error("ODDS_PROVIDER must be either the-odds-api or sportsdataio.");
 }
 const sportsDataIO = createSportsDataIO({ apiKey: oddsProvider === "sportsdataio" ? sportsDataIOApiKey(process.env) : "" });
-const sportsGameOddsSports = new Set(["basketball_nba", "americanfootball_nfl"]);
-const sportsGameOddsClient = createSportsGameOddsClient({ apiKey: process.env.SPORTSGAMEODDS_API_KEY });
-const sportsGameOdds = createSportsGameOdds({ client: sportsGameOddsClient });
-const playerPerformance = createSportsGameOddsPerformance({ client: sportsGameOddsClient, verifySeason: verifyPerformanceSeason });
+const ballDontLieOddsSports = new Set(["basketball_nba", "americanfootball_nfl"]);
+const reserveBallDontLieRequest = createBallDontLieLimiter();
+const ballDontLieOdds = createBallDontLieOdds({ apiKey: process.env.BALLDONTLIE_API_KEY, reserve: reserveBallDontLieRequest });
+const playerPerformance = createPlayerPerformance({ apiKey: process.env.BALLDONTLIE_API_KEY, reserve: reserveBallDontLieRequest });
 let propOddsHistoryPromise;
 function propOddsHistory() {
   propOddsHistoryPromise ||= firebaseServices().then(({ db }) => createPropOddsHistory(db));
@@ -237,9 +237,9 @@ async function fetchOddsApi(endpoint, parameters = {}) {
 
 function oddsRequestFor(endpoint) {
   const match = /^sports\/([a-z0-9_]+)\/events(?:\/([^/]+)\/odds)?\/?$/i.exec(endpoint);
-  if (match && sportsGameOddsSports.has(match[1])) {
-    return match[2] ? (path, params) => sportsGameOdds.eventOdds(match[1], decodeURIComponent(match[2]), params)
-      : () => sportsGameOdds.events(match[1]);
+  if (match && ballDontLieOddsSports.has(match[1])) {
+    return match[2] ? (path, params) => ballDontLieOdds.eventOdds(match[1], decodeURIComponent(match[2]), params)
+      : () => ballDontLieOdds.events(match[1]);
   }
   return oddsProvider === "sportsdataio" ? (path, params) => sportsDataIO.request(path, params) : requestOddsApi;
 }
@@ -478,29 +478,6 @@ function teamsMatch(eventTeam, requestedTeam, sport = "") {
   const eventNickname = normalizeTeamName(String(eventTeam || "").trim().split(/\s+/).pop());
   const requestedNickname = normalizeTeamName(String(requestedTeam || "").trim().split(/\s+/).pop());
   return Boolean(eventName && requestedName && eventNickname === requestedNickname);
-}
-
-async function verifyPerformanceSeason(sport, event, seasonYear) {
-  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York",
-    year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(event.status.startsAt))
-    .reduce((parts, part) => ({ ...parts, [part.type]: part.value }), {});
-  const day = `${date.year}${date.month}${date.day}`;
-  const scoreboard = await sportsGameOddsClient.cached(`season-scoreboard:${sport}:${day}`, 24 * 60 * 60_000, () => {
-    const url = new URL(`https://site.api.espn.com/apis/site/v2/sports/${espnScoreboardSports[sport]}/scoreboard`);
-    url.searchParams.set("dates", day);
-    return requestEspnJson(url);
-  });
-  if (!Array.isArray(scoreboard.events)) throw httpError(503, "Game season could not be verified.");
-  const matches = scoreboard.events.filter(candidate => {
-    const teams = candidate.competitions?.[0]?.competitors || [];
-    return teamsMatch(teams.find(team => team.homeAway === "home")?.team, event.teams?.home?.names?.long, sport) &&
-      teamsMatch(teams.find(team => team.homeAway === "away")?.team, event.teams?.away?.names?.long, sport) &&
-      Math.abs(Date.parse(candidate.date) - Date.parse(event.status.startsAt)) <= 3 * 60 * 60_000;
-  });
-  if (matches.length !== 1 || !Number.isInteger(matches[0].season?.type) ||
-      !Number.isInteger(matches[0].season?.year)) throw httpError(503, "Game season could not be verified.");
-  return matches[0].season.year === seasonYear + (sport === "basketball_nba" ? 1 : 0) &&
-    [2, 3].includes(matches[0].season.type);
 }
 
 // The live box score and play-by-play for one game, as /api/live-game returns it. A game ESPN can't find on that
@@ -2266,7 +2243,7 @@ const server = createServer(async (request, response) => {
           : "Player props are not supported for this sport." });
         return;
       }
-      const validEventId = sportsGameOddsSports.has(sport) ? /^[a-z0-9]{1,100}$/i.test(eventId) : oddsProvider === "sportsdataio"
+      const validEventId = ballDontLieOddsSports.has(sport) || oddsProvider === "sportsdataio"
         ? /^\d{1,20}$/.test(eventId)
         : /^[a-f0-9-]{20,}$/i.test(eventId);
       if (!validEventId) {
@@ -2358,7 +2335,7 @@ const server = createServer(async (request, response) => {
         };
       }
       if (!gameTotalMarkets.has(market) && market !== "moneyline" && !tennisSupport.isTennis(sport)) {
-        if (!firebaseEnabled || oddsProvider !== "the-odds-api" || sportsGameOddsSports.has(sport)) {
+        if (!firebaseEnabled || oddsProvider !== "the-odds-api" || ballDontLieOddsSports.has(sport)) {
           responseProps.oddsHistory = { available: false, error: "Odds history is not available for this data source." };
         } else {
           try {

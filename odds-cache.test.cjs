@@ -22,7 +22,7 @@ async function setup({ start = initialTime + 3 * 60 * minute, empty = false, mis
   const context = {
     tennisSupport: require("./tennis.js"),
     Date: class extends Date { static now() { return now; } },
-    propsTtlMs, bestParlayMarkets, regions: "us", oddsProvider, sportsGameOddsSports: new Set(), marketsWithoutAlternates: new Set(),
+    propsTtlMs, bestParlayMarkets, regions: "us", oddsProvider, ballDontLieOddsSports: new Set(), marketsWithoutAlternates: new Set(),
     alternateMarketKey: market => `${market}_alternate`,
     sportsDataIO: { request: async () => { throw new Error("SportsDataIO was not expected"); } },
     requestOddsApi: async (path, parameters) => {
@@ -45,11 +45,11 @@ async function setup({ start = initialTime + 3 * 60 * minute, empty = false, mis
   return { context, requests, advance: ms => { now += ms; } };
 }
 
-test("SportsGameOdds routes selected leagues and leaves others on the configured provider", async () => {
+test("BALLDONTLIE routes selected leagues and leaves others on the configured provider", async () => {
   const { context: c, requests } = await setup();
   const calls = [];
-  c.sportsGameOddsSports.add("basketball_nba");
-  c.sportsGameOdds = {
+  c.ballDontLieOddsSports.add("basketball_nba");
+  c.ballDontLieOdds = {
     events: async sport => { calls.push(["events", sport]); return [{ id: "123" }]; },
     eventOdds: async (sport, id, options) => {
       calls.push(["odds", sport, id, options.markets]);
@@ -67,8 +67,8 @@ test("SportsGameOdds routes selected leagues and leaves others on the configured
 test("provider price expiry shortens the event odds cache", async () => {
   const { context: c, advance } = await setup();
   let calls = 0;
-  c.sportsGameOddsSports.add("basketball_nba");
-  c.sportsGameOdds = {
+  c.ballDontLieOddsSports.add("basketball_nba");
+  c.ballDontLieOdds = {
     eventOdds: async () => {
       calls += 1;
       return { id: "123", commence_time: new Date(initialTime + 3 * 60 * minute).toISOString(),
@@ -87,8 +87,8 @@ test("provider price expiry shortens the event odds cache", async () => {
 
 test("cached provider snapshots retain their actual fetch time", async () => {
   const { context: c, advance } = await setup();
-  c.sportsGameOddsSports.add("basketball_nba");
-  c.sportsGameOdds = { eventOdds: async () => ({
+  c.ballDontLieOddsSports.add("basketball_nba");
+  c.ballDontLieOdds = { eventOdds: async () => ({
     id: "123", commence_time: new Date(initialTime).toISOString(),
     providerFetchedAt: new Date(initialTime).toISOString(), bookmakers: []
   }) };
