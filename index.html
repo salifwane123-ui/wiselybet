@@ -3898,58 +3898,79 @@
         max-height: 0;
         opacity: 0;
       }
-    .prop-dashboard-card { grid-column: 1 / -1; container-type: inline-size; }
+    .prop-dashboard-card {
+      grid-column: 1 / -1; container-type: inline-size; border-color: rgba(195,225,129,.2);
+      border-radius: 16px; background: #111915; box-shadow: 0 12px 30px rgba(0,0,0,.18);
+    }
     .prop-dashboard {
-      display: grid; grid-template-columns: minmax(140px, 170px) minmax(0, 1fr); gap: 6px; padding: 6px;
-      background: radial-gradient(ellipse at 12% 0%, rgba(161,187,86,.1), transparent 55%), linear-gradient(145deg, #1a1e18, #101410);
+      display: grid; grid-template-columns: minmax(150px, 180px) minmax(0, 1fr); gap: 7px; padding: 7px;
+      background: radial-gradient(ellipse at 0% 0%, rgba(164,205,83,.12), transparent 42%), linear-gradient(140deg, #18241b, #101713 75%);
     }
     .prop-dashboard-profile, .prop-dashboard-panel {
-      min-width: 0; padding: 9px; border: 1px solid rgba(220,235,196,.09); border-radius: 10px;
-      background: linear-gradient(145deg, rgba(38,44,33,.88), rgba(22,27,21,.94)); color: #eef4e6;
-      box-shadow: inset 0 1px rgba(255,255,255,.025);
+      min-width: 0; padding: 11px; border: 1px solid rgba(221,239,197,.1); border-radius: 12px;
+      background: rgba(24,34,26,.88); color: #f0f6e8;
+      box-shadow: inset 0 1px rgba(255,255,255,.035);
     }
-    .prop-dashboard-profile { display: flex; flex-direction: column; gap: 5px; }
+    .prop-dashboard-profile {
+      position: relative; display: flex; flex-direction: column; gap: 6px; overflow: hidden;
+      grid-column: 1; grid-row: 1;
+      background: linear-gradient(160deg, #283c2b, #18251c 55%, #151f18);
+    }
     .prop-dashboard-photo {
-      display: grid; min-height: 105px; place-items: center; overflow: hidden; border: 1px solid rgba(201,239,91,.12); border-radius: 9px;
-      background: radial-gradient(ellipse at 50% 85%, rgba(201,239,91,.16), transparent 65%), #151b14;
+      position: relative; display: grid; min-height: 110px; place-items: center; overflow: hidden;
+      border: 1px solid rgba(215,244,171,.2); border-radius: 10px;
+      background: radial-gradient(circle at 50% 40%, rgba(199,237,129,.3), transparent 42%),
+        repeating-linear-gradient(135deg, transparent 0 16px, rgba(220,245,188,.035) 16px 17px),
+        linear-gradient(145deg, #354f36, #172b20);
     }
-    .prop-dashboard-photo .pick-visual { flex: none; width: 90px; height: 90px; border-radius: 14px; background: rgba(50,66,42,.75); }
+    .prop-dashboard-photo::before {
+      position: absolute; width: 90px; height: 90px; border: 1px solid rgba(216,246,162,.3); border-radius: 50%;
+      box-shadow: 0 0 0 7px rgba(201,239,91,.05), 0 0 0 16px rgba(201,239,91,.035); content: "";
+    }
+    .prop-dashboard-photo .pick-visual {
+      flex: none; width: 90px; height: 90px; border: 2px solid rgba(224,246,188,.55); border-radius: 50%;
+      background: #29432e; box-shadow: 0 8px 18px rgba(0,0,0,.3);
+    }
     .prop-dashboard-photo .pick-visual img, .prop-dashboard-photo .pick-visual svg { width: 100%; height: 100%; object-fit: contain; }
-    .prop-dashboard-photo .pick-visual img { background: transparent; object-position: center bottom; }
-    .prop-dashboard-portrait { position: relative; display: inline-flex; }
+    .prop-dashboard-photo .pick-visual img { background: transparent; object-fit: cover; object-position: center bottom; }
+    .prop-dashboard-portrait { position: relative; z-index: 1; display: inline-flex; }
     .prop-dashboard-jersey-badge {
-      position: absolute; top: 7px; left: 7px; display: grid; min-width: 32px; height: 27px; padding: 0 6px; place-items: center;
-      border: 1px solid rgba(222,246,170,.65); border-radius: 9px; background: rgba(25,42,29,.92);
-      box-shadow: 0 3px 10px rgba(0,0,0,.3); color: #efffca; font-size: .73rem; font-weight: 800; line-height: 1;
+      position: absolute; top: 0; left: 0; display: grid; min-width: 29px; height: 23px; padding: 0 5px; place-items: center;
+      border: 1px solid #d5ef9e; border-radius: 7px; background: #c9ef5b;
+      box-shadow: 0 3px 10px rgba(0,0,0,.35); color: #1b2c14; font-size: .68rem; font-weight: 850; line-height: 1;
     }
-    .prop-dashboard-eyebrow { color: #b7d879; font-size: .63rem; font-weight: 750; letter-spacing: .13em; text-transform: uppercase; }
+    .prop-dashboard-eyebrow { display: flex; align-items: center; gap: 5px; color: #c2e490; font-size: .62rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+    .prop-dashboard-eyebrow::before { width: 6px; height: 6px; flex: none; border-radius: 50%; background: #c9ef5b; content: ""; }
     .prop-dashboard-profile h3, .prop-dashboard-panel h4 { margin: 0; color: inherit; }
-    .prop-dashboard-profile h3 { overflow-wrap: anywhere; font-size: 1.05rem; line-height: 1.25; }
+    .prop-dashboard-profile h3 { overflow-wrap: anywhere; font-size: 1.08rem; line-height: 1.18; letter-spacing: -.025em; }
     .prop-dashboard-muted { color: #b2bca9; font-size: .75rem; line-height: 1.5; }
+    .prop-dashboard-matchup { padding-left: 8px; border-left: 2px solid rgba(201,239,91,.5); line-height: 1.35; }
     .prop-dashboard-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; }
-    .prop-dashboard-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(170px, .7fr); gap: 6px; }
+    .prop-dashboard-actions a, .prop-dashboard-actions button { min-height: 30px; text-decoration: none; }
+    .prop-dashboard-actions a:focus-visible, .prop-dashboard-actions button:focus-visible, .prop-dashboard-odds-history summary:focus-visible {
+      outline: 2px solid #c9ef5b; outline-offset: 3px;
+    }
+    .prop-dashboard-content { display: contents; }
     .prop-dashboard-performance {
-      grid-column: 1 / -1; border-color: rgba(195,225,129,.2);
+      grid-column: 2; grid-row: 1; border-color: rgba(195,225,129,.2);
       background:
-        radial-gradient(ellipse at 2% 0%, rgba(162,203,75,.22), transparent 49%),
-        radial-gradient(ellipse at 100% 100%, rgba(53,123,128,.16), transparent 48%),
-        repeating-linear-gradient(135deg, transparent 0 45px, rgba(214,242,161,.025) 46px 47px, transparent 48px 92px),
-        linear-gradient(145deg, #253024, #151d1a 65%, #111917);
+        radial-gradient(ellipse at 0% 0%, rgba(160,206,93,.13), transparent 48%),
+        linear-gradient(145deg, #203127, #17241d 72%);
       box-shadow: inset 0 1px rgba(235,255,194,.1), 0 8px 24px rgba(0,0,0,.15);
     }
-    .prop-dashboard-panel h4 { display: flex; align-items: center; gap: 8px; font-size: .9rem; }
-    .prop-dashboard-panel h4::before { width: 5px; height: 15px; border-radius: 5px; background: var(--accent); content: ""; }
+    .prop-dashboard-panel h4 { display: flex; align-items: center; gap: 7px; font-size: .85rem; letter-spacing: -.01em; }
+    .prop-dashboard-panel h4::before { width: 4px; height: 15px; border-radius: 5px; background: #c9ef5b; content: ""; }
     .prop-dashboard-panel h4:not(:first-child) { margin-top: 8px; }
     .prop-dashboard-panel p.prop-dashboard-muted { margin: 5px 0; }
     .prop-dashboard-empty {
       display: grid; min-height: 50px; place-items: center; padding: 8px 4px; color: #b2bca9;
       text-align: center; font-size: .75rem; line-height: 1.5;
     }
-    .prop-performance-controls { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; margin-top: -22px; }
-    .prop-performance-controls button { border: 1px solid transparent; border-radius: 999px; padding: 5px 10px; background: rgba(0,0,0,.2); color: #b2bca9; cursor: pointer; font-size: .68rem; }
-    .prop-performance-controls button[aria-pressed="true"] { border-color: rgba(201,239,91,.38); background: rgba(201,239,91,.17); color: #e8f7c3; }
+    .prop-performance-controls { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; margin-top: -22px; }
+    .prop-performance-controls button { border: 1px solid rgba(220,235,196,.08); border-radius: 999px; padding: 5px 10px; background: rgba(12,21,15,.45); color: #c8d6c1; cursor: pointer; font-size: .68rem; }
+    .prop-performance-controls button[aria-pressed="true"] { border-color: rgba(201,239,91,.6); background: rgba(201,239,91,.2); color: #f2ffdc; }
     .prop-performance-controls button:focus-visible, .prop-performance-bar:focus-visible { outline: 2px solid #c9ef5b; outline-offset: 3px; }
-    .prop-performance-viewport { overflow-x: auto; }
+    .prop-performance-viewport { overflow-x: auto; scrollbar-color: #708b58 transparent; scrollbar-width: thin; }
     .prop-performance-graph { position: relative; display: flex; gap: 9px; margin-top: 20px; }
     .prop-performance-graph.is-dense { min-width: 400px; }
     .prop-performance-axis { display: flex; width: 30px; height: 90px; flex-direction: column; justify-content: space-between; color: #b2bca9; font-size: .65rem; text-align: right; }
@@ -3957,8 +3978,8 @@
     .prop-performance-column { flex: 1; min-width: 0; max-width: 100px; text-align: center; }
     .prop-performance-plot { position: relative; height: 90px; border-bottom: 1px solid rgba(220,235,196,.16); background: repeating-linear-gradient(to bottom, rgba(220,235,196,.07) 0 1px, transparent 1px 22.5px); }
     .prop-performance-zero { position: absolute; right: 0; left: 0; border-top: 1px solid rgba(220,235,196,.25); }
-    .prop-performance-bar { position: absolute; left: 16%; width: 68%; min-height: 3px; border: 0; border-radius: 5px 5px 2px 2px; padding: 0; background: #e97170; cursor: pointer; }
-    .prop-performance-bar.is-above { background: #a9d957; }
+    .prop-performance-bar { position: absolute; left: 16%; width: 68%; min-height: 3px; border: 0; border-radius: 5px 5px 2px 2px; padding: 0; background: linear-gradient(#f28b82, #db6969); cursor: pointer; }
+    .prop-performance-bar.is-above { background: linear-gradient(#c9ef79, #91c94c); }
     .prop-performance-column.is-next-opponent .prop-performance-bar { outline: 2px solid #f4d28a; outline-offset: 1px; }
     .prop-performance-column.is-next-opponent .prop-performance-bar:focus-visible { outline: 2px solid #c9ef5b; outline-offset: 3px; }
     .prop-performance-column.is-next-opponent .prop-performance-opponent { color: #f4d28a; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
@@ -3970,14 +3991,16 @@
     .prop-performance-opponent .team-identity-name { display: none; }
     .prop-performance-opponent .team-logo, .prop-performance-opponent .team-logo-fallback { width: 23px; height: 23px; }
     .prop-performance-legend { margin-top: 12px; }
+    .prop-dashboard-lines { grid-column: 2; grid-row: 2; }
+    .prop-dashboard-snapshot { grid-column: 1; grid-row: 2; }
     .prop-dashboard-lines .prop-line { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; padding: 6px 0; border-color: rgba(220,235,196,.1); }
-    .prop-dashboard-lines .prop-line-number { grid-column: 1 / -1; color: #d3e6ba; }
+    .prop-dashboard-lines .prop-line-number { grid-column: 1 / -1; justify-self: start; padding: 3px 8px; border: 1px solid rgba(201,239,91,.19); border-radius: 6px; background: rgba(201,239,91,.08); color: #e4f4ce; }
     .prop-dashboard-lines .prop-line-number::before { content: none; }
     .prop-dashboard-lines .market-pick-suggestion { grid-column: 1 / -1; flex-wrap: wrap; }
-    .prop-dashboard-lines .prop-side { background: rgba(14,24,17,.6); border-color: rgba(201,239,91,.16); }
-    .prop-dashboard-lines .prop-side-favorite { background: rgba(137,176,63,.12); border-color: rgba(201,239,91,.4); }
+    .prop-dashboard-lines .prop-side { border-radius: 9px; background: rgba(11,21,15,.65); border-color: rgba(216,237,196,.14); }
+    .prop-dashboard-lines .prop-side-favorite { background: rgba(137,176,63,.14); border-color: rgba(201,239,91,.45); }
     .prop-dashboard-odds-history { margin-top: 8px; color: #b2bca9; font-size: .75rem; }
-    .prop-dashboard-odds-history summary { cursor: pointer; font-weight: 700; }
+    .prop-dashboard-odds-history summary { width: fit-content; padding: 4px 0; color: #d5e8bd; cursor: pointer; font-weight: 700; }
     .prop-odds-chart {
       display: block; width: 100%; height: 110px; margin-top: 12px; border-radius: 8px;
       background: repeating-linear-gradient(to bottom, transparent 0, transparent 26px, rgba(201,239,91,.08) 27px, transparent 28px);
@@ -3988,7 +4011,9 @@
     .prop-dashboard-stats dt { color: #b2bca9; }
     .prop-dashboard-stats dd { margin: 0; color: #edf5df; font-weight: 650; text-align: right; overflow-wrap: anywhere; }
     html[data-theme="light"] .prop-dashboard { background: radial-gradient(ellipse at 12% 0%, rgba(145,179,73,.16), transparent 55%), #edf3e6; }
+    html[data-theme="light"] .prop-dashboard-card { border-color: rgba(69,100,35,.2); background: #edf3e6; box-shadow: 0 12px 30px rgba(42,65,34,.1); }
     html[data-theme="light"] .prop-dashboard-profile, html[data-theme="light"] .prop-dashboard-panel { border-color: rgba(69,100,35,.14); background: linear-gradient(145deg, #fff, #f5f9ef); color: #24311e; }
+    html[data-theme="light"] .prop-dashboard-profile { background: linear-gradient(155deg, #e6f3d9, #f7fbf2); }
     html[data-theme="light"] .prop-dashboard-performance {
       border-color: rgba(77,122,11,.2);
       background:
@@ -3998,8 +4023,9 @@
         linear-gradient(145deg, #fff, #f1f8eb 65%, #eaf5ef);
       box-shadow: inset 0 1px rgba(255,255,255,.9), 0 8px 24px rgba(65,99,47,.08);
     }
-    html[data-theme="light"] .prop-dashboard-photo { border-color: rgba(77,122,11,.16); background: radial-gradient(ellipse at 50% 85%, rgba(120,170,30,.19), transparent 65%), #e6eedf; }
-    html[data-theme="light"] .prop-dashboard-photo .pick-visual { background: #d7e6cb; }
+    html[data-theme="light"] .prop-dashboard-photo { border-color: rgba(77,122,11,.22); background: radial-gradient(circle at 50% 40%, rgba(166,208,112,.38), transparent 44%), linear-gradient(145deg, #dcefd3, #c3dcbc); }
+    html[data-theme="light"] .prop-dashboard-photo::before { border-color: rgba(77,122,11,.3); box-shadow: 0 0 0 7px rgba(77,122,11,.06), 0 0 0 16px rgba(77,122,11,.035); }
+    html[data-theme="light"] .prop-dashboard-photo .pick-visual { border-color: #8eae76; background: #d7e6cb; box-shadow: 0 8px 18px rgba(39,73,30,.16); }
     html[data-theme="light"] .prop-dashboard-eyebrow { color: #527926; }
     html[data-theme="light"] .prop-dashboard-muted, html[data-theme="light"] .prop-dashboard-empty, html[data-theme="light"] .prop-dashboard-stats dt { color: #58664f; }
     html[data-theme="light"] .prop-dashboard-stats div { border-color: rgba(69,100,35,.1); }
@@ -4018,15 +4044,21 @@
     html[data-theme="light"] .prop-dashboard-lines .prop-side { background: rgba(237,245,230,.8); border-color: rgba(69,100,35,.18); }
     html[data-theme="light"] .prop-dashboard-lines .prop-side-favorite { background: rgba(187,218,139,.28); border-color: rgba(77,122,11,.4); }
     html[data-theme="light"] .prop-dashboard-odds-history { color: #58664f; }
+    html[data-theme="light"] .prop-dashboard-odds-history summary { color: #3d6208; }
+    html[data-theme="light"] .prop-dashboard-actions a:focus-visible, html[data-theme="light"] .prop-dashboard-actions button:focus-visible, html[data-theme="light"] .prop-dashboard-odds-history summary:focus-visible { outline-color: #4d7a0b; }
     html[data-theme="light"] .prop-odds-chart { background: repeating-linear-gradient(to bottom, transparent 0, transparent 26px, rgba(77,122,11,.12) 27px, transparent 28px); }
     html[data-theme="light"] .prop-odds-chart polyline { stroke: #4d7a0b; }
     @container (max-width: 550px) {
       .prop-dashboard { grid-template-columns: 1fr; }
-      .prop-dashboard-profile { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: start; gap: 4px 8px; }
+      .prop-dashboard-profile { display: grid; grid-column: auto; grid-row: auto; grid-template-columns: 72px minmax(0, 1fr); align-items: start; gap: 4px 8px; }
+      .prop-dashboard-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(170px, .7fr); gap: 6px; }
+      .prop-dashboard-performance { grid-column: 1 / -1; grid-row: auto; }
+      .prop-dashboard-lines, .prop-dashboard-snapshot { grid-column: auto; grid-row: auto; }
       .prop-dashboard-profile > :not(.prop-dashboard-photo) { grid-column: 2; justify-self: start; }
       .prop-dashboard-actions { margin-top: 0; }
       .prop-dashboard-photo { grid-row: 1 / span 4; min-height: 72px; }
       .prop-dashboard-photo .pick-visual { width: 64px; height: 64px; }
+      .prop-dashboard-photo::before { width: 64px; height: 64px; }
     }
     @container (max-width: 440px) {
       .prop-dashboard-content { grid-template-columns: 1fr; }
@@ -4036,13 +4068,14 @@
     }
     @media (max-width: 600px) {
       .prop-dashboard { grid-template-columns: 1fr; }
-      .prop-dashboard-content { grid-template-columns: 1fr; }
-      .prop-dashboard-performance { grid-column: auto; }
-      .prop-dashboard-profile { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: start; gap: 4px 8px; }
+      .prop-dashboard-content { display: grid; grid-template-columns: 1fr; gap: 6px; }
+      .prop-dashboard-performance, .prop-dashboard-lines, .prop-dashboard-snapshot { grid-column: auto; grid-row: auto; }
+      .prop-dashboard-profile { display: grid; grid-column: auto; grid-row: auto; grid-template-columns: 72px minmax(0, 1fr); align-items: start; gap: 4px 8px; }
       .prop-dashboard-profile > :not(.prop-dashboard-photo) { grid-column: 2; justify-self: start; }
       .prop-dashboard-actions { margin-top: 0; }
       .prop-dashboard-photo { grid-row: 1 / span 4; min-height: 72px; }
       .prop-dashboard-photo .pick-visual { width: 64px; height: 64px; }
+      .prop-dashboard-photo::before { width: 64px; height: 64px; }
       .prop-dashboard-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; }
     }
     .workspace-intro {
@@ -9164,7 +9197,7 @@
       }));
       photo.append(portrait);
       profile.append(photo, element("span", "prop-dashboard-eyebrow", "Player overview"), element("h3", "", playerGroup.player));
-      profile.append(element("span", "prop-dashboard-muted", [event.away_team, event.home_team].filter(Boolean).join(" at ")));
+      profile.append(element("span", "prop-dashboard-muted prop-dashboard-matchup", [event.away_team, event.home_team].filter(Boolean).join(" at ")));
       const actions = element("div", "prop-dashboard-actions");
       actions.append(window.wiselyPremium
         ? createFollowButton(playerGroup.player, sport, eventId)
@@ -9215,7 +9248,7 @@
       history.append(element("summary", "", "Odds history"));
       linesPanel.append(history);
 
-      const stats = element("section", "prop-dashboard-panel");
+      const stats = element("section", "prop-dashboard-panel prop-dashboard-snapshot");
       stats.append(element("h4", "", "Statistics"));
       stats.append(element("p", "prop-dashboard-muted", "Full-season statistics are not available in this dashboard."));
       stats.append(element("h4", "", "Market snapshot"));
