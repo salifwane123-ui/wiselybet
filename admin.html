@@ -419,7 +419,7 @@
         const books = { draftkings: "DraftKings", fanduel: "FanDuel", betmgm: "BetMGM", williamhill_us: "Caesars", fanatics: "Fanatics", espnbet: "ESPN BET", betrivers: "BetRivers", hardrockbet: "Hard Rock Bet", ballybet: "Bally Bet", bovada: "Bovada", betonlineag: "BetOnline.ag", mybookieag: "MyBookie.ag", lowvig: "LowVig.ag", betus: "BetUS" };
         const sports = { basketball_nba: "NBA", basketball_wnba: "WNBA", icehockey_nhl: "NHL", baseball_mlb: "MLB", americanfootball_nfl: "NFL", americanfootball_ncaaf: "College football" };
         const states = { upcoming: "Upcoming", live: "Live", final: "Final", unknown: "Game status unavailable" };
-        const outcomes = { pending: "Pending", live: "Pending", won: "Hit", lost: "Missed", void: "No action", unknown: "Result unavailable" };
+        const outcomes = { pending: "Pending", live: "Pending", won: "Hit", lost: "Missed", void: "Marked void", review: "Check sportsbook", unknown: "Result unavailable" };
         parlays.forEach((entry, index) => {
           select.add(new Option(entry.parlay.name || "Unnamed parlay", String(index)));
           const li = document.createElement("li"), title = document.createElement("strong"), meta = document.createElement("div"), legs = document.createElement("div");

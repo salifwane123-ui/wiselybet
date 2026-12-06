@@ -52,6 +52,33 @@ test("admin tracker results use verified game data and do not invent outcomes", 
   assert.equal(trackerDisplayStatus(hockey, game).outcome, "unknown");
 });
 
+test("injury, missing participation and confirmed void never send a missed-pick alert", async () => {
+  const { trackerAlerts, trackerDisplayStatus } = await import("./push.mjs");
+  const pick = { key: "p", name: "Player A", sport: "basketball_nba", stat: "PTS", target: 20 };
+  const player = { name: pick.name, stats: [{ label: "PTS", value: "8" }], onCourt: false };
+  const game = { state: "in", teams: [{ players: [player] }], injuries: [] };
+  const before = trackerAlerts(pick, null, game).next;
+  const injury = { ...game, injuries: [{ name: pick.name, status: "Out" }] };
+  const pending = trackerAlerts(pick, before, injury);
+  assert.equal(pending.next.outcome, "review");
+  assert.match(pending.messages[0].title, /check sportsbook/i);
+  assert.equal(trackerDisplayStatus(pick, injury).outcome, "review");
+  const final = trackerAlerts(pick, pending.next, { ...game, state: "post" });
+  assert.equal(final.next.outcome, "review");
+  assert.equal(final.messages.length, 0);
+  const voided = trackerAlerts({ ...pick, settlement: "void" }, final.next, game);
+  assert.equal(voided.next.outcome, "void");
+  assert.equal(voided.messages.length, 0);
+  assert.equal(trackerDisplayStatus({ ...pick, settlement: "void" }, { ...game, state: "pre" }).outcome, "void");
+  assert.equal(trackerAlerts({ ...pick, settlement: "regular" }, final.next, { ...game, state: "post" }).next.outcome, "lost");
+  for (const side of ["over", "under"]) {
+    const missing = trackerAlerts({ ...pick, side }, before, { state: "post", teams: [{ players: [] }] });
+    assert.equal(missing.next.outcome, "review");
+    assert.match(missing.messages[0].title, /check participation/i);
+    assert.equal(trackerAlerts({ ...pick, side, settlement: "regular" }, before, { state: "post", teams: [{ players: [] }] }).next.outcome, "review");
+  }
+});
+
 test("tennis phone alerts wait for a verified final and suppress interrupted or missing results", async () => {
   const { trackerAlerts } = await import("./push.mjs");
   const tracker = { key: "t", sport: "tennis_atp_open", name: "Player A", stat: "TWIN", target: 1 };

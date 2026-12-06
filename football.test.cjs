@@ -88,8 +88,8 @@ test("phone tracking excludes passing TDs and settles scored, missed and no-part
   assert.ok(hit.messages.some(message => message.title.includes("Target hit")));
   assert.equal(trackerAlerts(tracker, baseline.next, game(0, 0, "post")).next.outcome, "lost");
   const missing = trackerAlerts(tracker, baseline.next, game(0, 0, "post", false));
-  assert.equal(missing.next.outcome, "void");
-  assert.ok(missing.messages.some(message => message.title.includes("no action")));
+  assert.equal(missing.next.outcome, "review");
+  assert.ok(missing.messages.some(message => message.title.includes("check participation")));
 });
 
 test("browser tracker derives scored touchdowns, animates once on score and marks no-score final lost", () => {
@@ -99,14 +99,14 @@ test("browser tracker derives scored touchdowns, animates once on score and mark
     const c = {
       tennisSupport: require("./tennis.js"),
       footballSupport: football, trackerSnapshots: snapshots, trackers: [tracker], parlays: [],
-      isSoccer: () => false, isFootballSport: () => true, isUnderPick: () => false, followedPlayers: [],
+      isSoccer: () => false, isFootballSport: () => true, isUnderPick: () => false, isScoreStat: () => false, followedPlayers: [],
       normalizeTeamName: value => value, gameMinutesRemaining: () => 30, scoreTrackerStats: {},
       trackerStats: { TD: { label: "Anytime Touchdown" } }, pickReached: () => false, recordHistory() {},
       firstAnnouncement: () => true, playCashSound() {}, pickIdentity: tracker => tracker.key, pickLine: target => target - 0.5,
       pushNotification: (...args) => notifications.push(args), showScorePop: (...args) => animations.push(args),
       window: { wiselyCharacter: { celebrate: kind => characters.push(kind) } }
     };
-    runInNewContext(slice("    function pickOutcome(", "    const trackerSnapshots ="), c);
+    runInNewContext(slice("    function trackerReview(", "    const trackerSnapshots ="), c);
     const start = html.indexOf("    function pickMessage(");
     const stop = html.indexOf("      const need = tracker.target - snapshot.current;", start);
     runInNewContext(html.slice(start, stop) + "\n    }\n" +
@@ -166,13 +166,13 @@ test("browser tracker sums combined NFL yards from the live box score", () => {
   const c = {
     tennisSupport: require("./tennis.js"),
     footballSupport: football, trackerSnapshots: snapshots, trackers: [], parlays: [],
-    isSoccer: () => false, isFootballSport: () => true, isUnderPick: () => false, followedPlayers: [],
+    isSoccer: () => false, isFootballSport: () => true, isUnderPick: () => false, isScoreStat: () => false, followedPlayers: [],
     normalizeTeamName: value => value, gameMinutesRemaining: () => 30, scoreTrackerStats: {},
     trackerStats: { PRYD: { label: "Passing + rushing yards", short: "PASS+RUSH YDS" }, RRYD: { label: "Rushing + receiving yards", short: "RUSH+REC YDS" } },
     pickReached: () => false, recordHistory() {}, firstAnnouncement: () => true, playCashSound() {},
     pickIdentity: tracker => tracker.key, pickLine: target => target - 0.5, pushNotification() {}, showScorePop() {}
   };
-  runInNewContext(slice("    function pickOutcome(", "    const trackerSnapshots ="), c);
+  runInNewContext(slice("    function trackerReview(", "    const trackerSnapshots ="), c);
   runInNewContext(slice("    function trackerUpdatesEnabled(", "    // Packs the tracking windows"), c);
   for (const [stat, total] of [["PRYD", 247], ["RRYD", 116]]) {
     const tracker = { key: stat, name: "Player One", stat, sport: "americanfootball_nfl", target: 100, eventId: "e1" };

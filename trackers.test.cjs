@@ -26,6 +26,8 @@ const code = [
   slice("    // A parlay wins only if every leg hits", "    // Applause:"),
   slice("    function replacementFactor(snapshot) {", "    function trackerInsight(tracker, snapshot) {"),
   slice("    function trackerInsight(tracker, snapshot) {", "    // Always-on performance read"),
+  slice("    function pickMessage(tracker, snapshot, points) {", "    let audioContext = null;"),
+  slice("    function assessTracker(tracker, snapshot) {", "    // End-of-game recap:"),
   slice("    // Over keys keep their original shape", "    function syncTrackButtons"),
   slice("    // Adds a pick to a parlay, or as a single pick", "    const historyKey = "),
   slice("    const historyKey = ", "    function historyRecord()"),
@@ -89,7 +91,7 @@ const context = {
   bpReview: { dataset: {}, hidden: true, title: "", classList: { toggle: noop }, replaceChildren: noop }
 };
 const page = runInNewContext(`${code}
-({ trackerSide, isUnderPick, pickGoal, pickScore, pickOutcome, chooseBookLine, parlayStatus, trackerKey, underProjection, underChance, underRead,
+({ trackerSide, isUnderPick, pickGoal, pickScore, pickOutcome, trackerReview, pickMessage, assessTracker, chooseBookLine, parlayStatus, trackerKey, underProjection, underChance, underRead,
    trackerInsight, trackerMonitorCounts,
    pickIdentity, pickSlot, pickCopyIn, addTracker, placeTrackedPick, deleteParlay, recordHistory, readHistory, goalReachedNames, firstAnnouncement,
    playOnce, bestParlayPicks, trackBestParlayPicks, addBestParlayToTracker, parlayWinOdds, bestParlayLegsFor, bestParlayPlayerKey, rememberBestParlayRemoved,
@@ -789,17 +791,95 @@ test("an Over wins at the target and loses when the game ends short", () => {
   assert.equal(page.pickOutcome(over, live({ current: 24 })), "live");
   assert.equal(page.pickOutcome(over, live({ current: 24, state: "post" })), "lost");
   assert.equal(page.pickOutcome(over, live({ current: 10, fouls: 6 })), "lost");
-  assert.equal(page.pickOutcome(over, { state: "post", current: 0, found: false }), "lost");
+  assert.equal(page.pickOutcome(over, { state: "post", current: 0, found: false }), "review");
 });
 
-test("an Under loses at the target, wins below it and is void if he didn't play", () => {
+test("an Under loses at the target, wins below it and reviews missing participation", () => {
   assert.equal(page.pickOutcome(under, live({ current: 25 })), "lost");
   assert.equal(page.pickOutcome(under, live({ current: 24 })), "live");
   assert.equal(page.pickOutcome(under, { state: "pre", current: 0 }), "live");
   assert.equal(page.pickOutcome(under, live({ current: 24, state: "post" })), "won");
   assert.equal(page.pickOutcome(under, live({ current: 12, fouls: 6 })), "won");
-  assert.equal(page.pickOutcome(under, { state: "post", current: 0, found: false }), "void");
+  assert.equal(page.pickOutcome(under, { state: "post", current: 0, found: false }), "review");
   assert.equal(page.pickOutcome(under, { state: "post", current: 25, found: true }), "lost");
+});
+
+test("injury review is neutral until a sportsbook decision, including after the report disappears", () => {
+  for (const pick of [over, under, { ...over, stat: "TD", sport: "americanfootball_nfl" }]) {
+    const injured = live({ state: "post", current: 0, injury: { status: "Out" } });
+    assert.equal(page.pickOutcome(pick, injured), "review");
+    assert.equal(page.assessTracker(pick, injured).level, "pending");
+    assert.match(page.pickMessage(pick, injured).text, /not automatically void/);
+    assert.equal(page.pickOutcome({ ...pick, injuryReview: { status: "Out" } }, live({ state: "post", current: 0 })), "review");
+    assert.equal(page.pickOutcome({ ...pick, settlement: "void" }, { state: "pre" }), "void");
+    assert.notEqual(page.pickOutcome({ ...pick, settlement: "regular" }, injured), "review");
+    assert.equal(page.pickOutcome({ ...pick, settlement: "regular" }, { state: "post", found: false }), "review");
+  }
+  assert.equal(page.pickOutcome({ ...over, stat: "GPTS" }, live({ state: "post", current: 0, found: false })), "lost");
+});
+
+test("settlement controls require confirmation and save an undoable per-copy decision", () => {
+  const pick = { ...over, parlay: "p", injuryReview: { status: "Out" } };
+  const parlay = { id: "p", report: { key: "old" } };
+  let approved = false, saves = 0;
+  const c = {
+    parlays: [parlay], pickOutcome: page.pickOutcome, trackerReview: page.trackerReview, saveTrackers: () => saves++, saveParlays: noop,
+    renderTrackers: noop, pollTrackers: async () => {}, window: { confirm: () => approved },
+    element: (tag, cls, text) => ({
+      textContent: text, children: [], append(...items) { this.children.push(...items); },
+      setAttribute: noop, addEventListener(event, callback) { this.click = callback; }
+    })
+  };
+  runInNewContext(slice("    function createTrackerSettlementControls(", "    async function sharePickReport("), c);
+  const snapshot = live({ injury: { status: "Out" } });
+  let controls = c.createTrackerSettlementControls(pick, snapshot);
+  controls.children[0].click();
+  assert.equal(pick.settlement, undefined);
+  approved = true;
+  controls.children[0].click();
+  assert.equal(pick.settlement, "void");
+  assert.equal(parlay.report, undefined);
+  controls = c.createTrackerSettlementControls(pick, snapshot);
+  controls.children[0].click();
+  assert.equal(pick.settlement, undefined);
+  controls = c.createTrackerSettlementControls(pick, snapshot);
+  controls.children[1].click();
+  assert.equal(pick.settlement, "regular");
+  controls = c.createTrackerSettlementControls(pick, snapshot);
+  controls.children[1].click();
+  assert.equal(pick.settlement, undefined);
+  assert.equal(saves, 4);
+});
+
+test("injury and confirmed void suppress tracker losses and announcements", () => {
+  const pick = { ...over, key: "injured", eventId: "e1", parlay: "" };
+  const snapshots = new Map([[pick.key, live({ current: 8, stats: {}, onCourt: true })]]);
+  const history = [], alerts = [];
+  const c = {
+    tennisSupport, trackers: [pick], parlays: [], trackerSnapshots: snapshots,
+    pickOutcome: page.pickOutcome, isUnderPick: page.isUnderPick,
+    normalizeTeamName: value => value, isSoccer: () => false, isFootballSport: () => false,
+    gameMinutesRemaining: () => 0, followedPlayers: [], pickReached: () => false, scoreTrackerStats: {},
+    trackerStats: { PTS: { label: "Points" } }, pickLine: target => target - 0.5,
+    pickMessage: page.pickMessage, pushNotification: (...args) => alerts.push(args),
+    showScorePop: noop, recordHistory: (...args) => history.push(args), saveTrackers: noop,
+    firstAnnouncement: () => true, playCashSound: noop, pickIdentity: item => item.key,
+    window: { wiselyCharacter: { celebrate: noop } }
+  };
+  runInNewContext(slice("    function trackerUpdatesEnabled(", "    // Packs the tracking windows"), c);
+  const game = { state: "post", injuries: [{ name: pick.name, status: "Out" }], teams: [{ players: [
+    { name: pick.name, stats: [{ label: "PTS", value: "8" }, { label: "PF", value: "0" }] }
+  ] }] };
+  c.updateTracker(pick, game, "");
+  assert.equal(page.pickOutcome(pick, snapshots.get(pick.key)), "review");
+  assert.equal(pick.injuryReview.status, "Out");
+  assert.equal(history.length, 0);
+  assert.deepEqual(alerts.map(item => item[0]), ["injury"]);
+  alerts.length = 0;
+  pick.settlement = "void";
+  c.updateTracker(pick, { ...game, injuries: [] }, "");
+  assert.equal(history.length, 0);
+  assert.equal(alerts.length, 0);
 });
 
 test("each pick shows its game clock, the final or when the game starts", () => {
@@ -852,7 +932,7 @@ test("live tracker context is specific to the pick and the current game signals"
       replacements: ["Bench Guard"]
     })
   );
-  assert.equal(contextNote.title, "Availability watch");
+  assert.equal(contextNote.title, "Injury — check sportsbook");
   assert.match(contextNote.text, /Questionable/);
   assert.equal(page.trackerInsight(over, live({ fouls: 4 })).title, "Foul pressure");
   const bench = page.trackerInsight(over, live({ onCourt: false, replacements: ["Bench Guard"] }));
@@ -881,6 +961,7 @@ test("analysis notes distinguish missing data, sport context and final results",
 
 test("monitor counts follow the visible picks and separate outcomes from pending feeds", () => {
   const picks = ["live", "waiting", "won", "lost", "void", "stale"].map(key => ({ ...under, key }));
+  picks.find(item => item.key === "void").settlement = "void";
   trackerSnapshots.clear();
   trackerSnapshots.set("live", live());
   trackerSnapshots.set("waiting", { state: "pre", current: 0 });
@@ -917,7 +998,7 @@ test("book lines move to the easier side for each pick", () => {
   assert.deepEqual(pick([[25.5, 1.8]], "over"), [25.5, "higher"]);
 });
 
-test("parlays drop void Under legs like sportsbooks do", () => {
+test("parlays exclude a user-confirmed void and do not settle an unconfirmed leg", () => {
   const legs = [
     { ...over, key: "a", target: 20 },
     { ...under, key: "b" },
@@ -927,6 +1008,8 @@ test("parlays drop void Under legs like sportsbooks do", () => {
   trackerSnapshots.set("a", { state: "post", current: 22, found: true });
   trackerSnapshots.set("b", { state: "post", current: 0, found: false });
   trackerSnapshots.set("c", { state: "post", current: 4, found: true });
+  assert.deepEqual(plain(page.parlayStatus(legs)), { tone: "idle", label: "Check sportsbook", hits: 2, total: 3 });
+  legs[1].settlement = "void";
   assert.deepEqual(plain(page.parlayStatus(legs)), { tone: "hype", label: "Won 🎉", hits: 2, total: 2 });
   assert.deepEqual(plain(page.parlayStatus([legs[1]])), { tone: "idle", label: "Void", hits: 0, total: 0 });
   trackerSnapshots.set("c", { state: "in", current: 10, found: true });
@@ -941,12 +1024,12 @@ test("a hit parlay pays out at each counted leg's price at its sportsbook", () =
     { ...over, key: "a", target: 20, odds: { book: "draftkings", target: 20, price: 1.9 } },
     // The line accepted for the book is what's tracked now, not the one opened earlier.
     { ...over, key: "b", target: 8, bookLine: { book: "draftkings", point: 7.5, price: 1.8, kind: "lower" }, odds: { book: "draftkings", target: 9, price: 2.1 } },
-    { ...under, key: "c", target: 10 }
+    { ...under, key: "c", target: 10, settlement: "void" }
   ];
   trackerSnapshots.clear();
   trackerSnapshots.set("a", { state: "post", current: 22, found: true });
   trackerSnapshots.set("b", { state: "post", current: 9, found: true });
-  // He didn't play, so the Under is void and drops out of the payout like it does at the book.
+  // The user-confirmed void drops out of the estimated payout.
   trackerSnapshots.set("c", { state: "post", current: 0, found: false });
   const parlay = { id: "p1", sportsbook: "draftkings" };
   assert.ok(Math.abs(page.parlayWinOdds(parlay, legs) - 1.9 * 1.8) < 1e-9);
@@ -1025,7 +1108,7 @@ test("phone alerts cover Over and Under picks", async () => {
   result = trackerAlerts(under, before(20), game("post", { PTS: 22, PF: 1 }));
   assert.deepEqual(result.messages, [{ title: "✅ Final — pick hit", body: "Test Player finished with 22 points (Under 24.5).", tag: "final-under" }]);
   assert.deepEqual(titles(trackerAlerts(under, before(26, { hit: true }), game("post", { PTS: 27, PF: 2 }))), ["❌ Final — pick missed"]);
-  assert.deepEqual(titles(trackerAlerts(under, before(0), game("post", null))), ["↩️ Final — no action"]);
+  assert.deepEqual(titles(trackerAlerts(under, before(0), game("post", null))), ["Final — check participation"]);
 
   result = trackerAlerts(under, before(23), game("in", { PTS: 26, PF: 2 }), kind => kind !== "score");
   assert.deepEqual(titles(result), ["Foul"]);

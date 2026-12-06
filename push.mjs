@@ -176,6 +176,9 @@ function injuryText(name, injury) {
 // Picks saved before Unders existed have no side and are Overs.
 export function trackerAlerts(tracker, previous, game, allowed = () => true) {
   const messages = [];
+  if (tracker.settlement === "void") {
+    return { next: { current: previous?.current ?? 0, done: true, outcome: "void", settlement: "void" }, messages };
+  }
   if (tracker.stat === "ML") {
     const outcome = moneylineSupport.result(tracker, game);
     if (!outcome) return { next: previous || { current: 0, done: false, outcome: "live" }, messages };
@@ -212,6 +215,21 @@ export function trackerAlerts(tracker, previous, game, allowed = () => true) {
   const athlete = scoreScope ? null : findAthlete(game, tracker.name);
   const stats = deriveStats(tracker.sport, tracker.stat, athlete);
   if (scoreScope) stats[tracker.stat] = String(scoreCurrent(tracker, scoreScope, game));
+  const injuryEntry = !scoreScope && (game.injuries || []).find(item => normalize(item.name) === normalize(tracker.name));
+  const injury = injuryEntry ? { status: injuryEntry.status, detail: injuryEntry.detail } : null;
+  const injuryKey = injury ? `${injury.status}|${injury.detail}` : "";
+  const reviewInjury = injury || tracker.injuryReview || previous?.reviewInjury;
+  const missingParticipation = game.state === "post" && !scoreScope && (!athlete || (soccer && athlete.appeared !== true));
+  if (!scoreScope && (missingParticipation ||
+      (tracker.settlement !== "regular" && ["in", "post"].includes(game.state) && reviewInjury))) {
+    if (previous && injury && injuryKey !== previous.injuryKey && allowed("injury")) {
+      messages.push({ title: "Injury report — check sportsbook", body: `${injuryText(tracker.name, injury)}. A void is not confirmed.`, tag: `inj-${tracker.key}` });
+    } else if (previous && missingParticipation && previous.outcome !== "review" && allowed("score")) {
+      messages.push({ title: "Final — check participation", body: `${tracker.name} has no confirmed participation. Check your sportsbook for settlement.`, tag: `final-${tracker.key}` });
+    }
+    return { next: { current: Number.parseInt(stats[tracker.stat], 10) || 0, done: false, outcome: "review",
+      injuryKey, reviewInjury, settlement: tracker.settlement }, messages };
+  }
   if (soccer && !scoreScope && (!athlete || stats[tracker.stat] === undefined || Number(game.period) > 2)) {
     return { next: previous || { current: 0, done: false }, messages };
   }
@@ -223,12 +241,9 @@ export function trackerAlerts(tracker, previous, game, allowed = () => true) {
   const hockeyLike = tracker.sport !== "basketball_nba" && tracker.sport !== "basketball_wnba";
   const fouls = hockeyLike ? 0 : Number.parseInt(stats.PF, 10) || 0;
   const onCourt = athlete ? (hockeyLike || Boolean(athlete.onCourt)) : true;
-  const injuryEntry = (game.injuries || []).find(item => normalize(item.name) === normalize(tracker.name));
-  const injury = injuryEntry ? { status: injuryEntry.status, detail: injuryEntry.detail } : null;
-  const injuryKey = injury ? `${injury.status}|${injury.detail}` : "";
   // A fouled-out player can't add to his line, so his Under is already safe.
   const lockedNow = under && fouls >= 6 && current < target;
-  const next = { current, fouls, onCourt, injuryKey, hit: previous?.hit || false, close: previous?.close || false, done: false };
+  const next = { current, fouls, onCourt, injuryKey, hit: previous?.hit || false, close: previous?.close || false, done: false, settlement: tracker.settlement };
   if (soccer) {
     next.yellowCards = Number.parseInt(stats.YC, 10) || 0;
     next.redCards = Number.parseInt(stats.RC, 10) || 0;
@@ -265,29 +280,20 @@ export function trackerAlerts(tracker, previous, game, allowed = () => true) {
     }
   }
   next.hit = next.hit || current >= target;
-  const voided = game.state === "post" && !scoreScope && (((under || tracker.stat === "TD") && !athlete) || (soccer && !athlete?.appeared));
   const finished = game.state === "post" || fouls >= 6;
-  next.outcome = voided ? "void" : under
+  next.outcome = under
     ? current >= target ? "lost" : finished ? "won" : "live"
     : current >= target ? "won" : finished ? "lost" : "live";
   if (under) next.locked = next.locked || lockedNow;
   if (game.state === "post" && previous) {
     next.done = true;
     if (allowed("score")) {
-      if (!scoreScope && (((under || tracker.stat === "TD") && !athlete) || (soccer && !athlete.appeared))) {
-        // Sportsbooks refund props on players who don't play.
-        messages.push({ title: "↩️ Final — no action", body: soccer
-          ? `${tracker.name} didn't play. Check your sportsbook's void rules for this pick.`
-          : tracker.stat === "TD" ? `${tracker.name} did not appear in the box score. Check your sportsbook's Anytime Touchdown participation/void rules.`
-          : `${tracker.name} didn't play, so Under ${line} ${label} is void.`, tag: `final-${tracker.key}` });
-      } else {
-        const hit = under ? current < target : current >= target;
-        messages.push({
-          title: hit ? "✅ Final — pick hit" : "❌ Final — pick missed",
-          body: under ? `${tracker.name} finished with ${current} ${label} (Under ${line}).` : `${tracker.name} finished with ${current} ${label} (target ${target}).`,
-          tag: `final-${tracker.key}`
-        });
-      }
+      const hit = under ? current < target : current >= target;
+      messages.push({
+        title: hit ? "✅ Final — pick hit" : "❌ Final — pick missed",
+        body: under ? `${tracker.name} finished with ${current} ${label} (Under ${line}).` : `${tracker.name} finished with ${current} ${label} (target ${target}).`,
+        tag: `final-${tracker.key}`
+      });
     }
   }
   return { next, messages };
@@ -298,6 +304,7 @@ export function trackerDisplayStatus(tracker, game) {
   const unavailable = { state: "unknown", outcome: "unknown", current: null };
   if (!["pre", "in", "post"].includes(game?.state)) return unavailable;
   const state = { pre: "upcoming", in: "live", post: "final" }[game.state];
+  if (tracker.settlement === "void") return { state, outcome: "void", current: null };
   if (game.state === "pre") return { state, outcome: "pending", current: null };
   const target = Number(tracker.target);
   if (!Number.isSafeInteger(target) || target < 1 || ![undefined, "over", "under"].includes(tracker.side)) {
@@ -448,7 +455,7 @@ async function checkUser({ userKey, data }, fetchGame, fetchParlay) {
   for (const tracker of activeTrackers) {
     const id = `t:${tracker.key}`;
     const previous = userState.get(id);
-    if (previous?.done) continue;
+    if (previous?.done && previous.settlement === tracker.settlement) continue;
     const game = await gameFor(tracker);
     if (!game?.teams) continue;
     const result = trackerAlerts(tracker, previous, game, allowed);

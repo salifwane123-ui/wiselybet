@@ -1304,6 +1304,7 @@
     html[data-theme="light"] .tracker-book-status li.is-pending, html[data-theme="light"] .tracker-book-pending { color: #8a5a00; }
     .tracker-book-status a { flex: 0 0 auto; color: #c9ef5b; font-weight: 800; }
     .tracker-book-note { display: block; margin: 0 0 4px; color: #ffd27a; font-size: .62rem; font-weight: 700; }
+    .tracker-settlement-note { display: inline-block; margin: 0 0 8px; padding: 4px 8px; border-radius: 6px; background: rgba(145,161,179,.16); color: #d7e1eb; font-size: .7rem; font-weight: 750; }
     /* Expert review: an animated status box replaces the sportsbook box until the reviewed targets are in */
     .tracker-review { position: relative; overflow: hidden; border-color: rgba(201,239,91,.45); }
     .tracker-review.is-running { background: linear-gradient(135deg, rgba(201,239,91,.1), rgba(0,0,0,.18) 60%); box-shadow: 0 0 0 1px rgba(201,239,91,.12), 0 0 18px rgba(201,239,91,.08); }
@@ -2854,6 +2855,7 @@
     html[data-theme="light"] .error, html[data-theme="light"] #status.error, html[data-theme="light"] .live-score-sync.error, html[data-theme="light"] #trial-badge.urgent { color: #b42318; }
     html[data-theme="light"] .tracker-book-status li.is-missing { color: #b92b2b; }
     html[data-theme="light"] .tracker-book-note { color: #8a5a00; }
+    html[data-theme="light"] .tracker-settlement-note { background: #e6eced; color: #33464b; }
     html[data-theme="light"] #pick-placement::backdrop, html[data-theme="light"] .parlay-delete::backdrop, html[data-theme="light"] .app-dialog::backdrop { background: rgba(27,36,24,.45); }
     html[data-theme="light"] #bell-badge { background: #d6334f; }
     html[data-theme="light"] #bell-clear, html[data-theme="light"] .news-close { color: #fff; }
@@ -10296,18 +10298,23 @@
       const short = trackerStats[tracker.stat]?.short || tracker.stat;
       return isUnderPick(tracker) ? `${current} ${short} (Under ${pickLine(target)})` : `${current}/${target} ${short}`;
     }
-    // "won", "lost", "live" or "void". An Under is void when the game ends without him in the box score,
-    // because sportsbooks refund props on players who don't play.
+    // Missing participation and injury reports require review, not an assumed sportsbook settlement.
+    function trackerReview(tracker, snapshot) {
+      if (tracker.settlement === "void" ||
+          tracker.stat === "ML" || isScoreStat(tracker.stat) || tennisSupport.isTennis(tracker.sport)) return "";
+      if (snapshot?.state === "post" && snapshot.found === false) return "participation";
+      if (tracker.settlement !== "regular" && (snapshot?.state === "in" || snapshot?.state === "post") && (snapshot.injury || tracker.injuryReview)) return "injury";
+      return "";
+    }
     function pickOutcome(tracker, snapshot) {
+      if (tracker.settlement === "void") return "void";
+      if (trackerReview(tracker, snapshot)) return "review";
       if (tracker.stat === "ML") return snapshot?.moneylineOutcome || "live";
       if (tennisSupport.isTennis(tracker.sport) && (snapshot?.tennisReview || snapshot?.state !== "post")) return "live";
-      if (tracker.stat === "TD" && snapshot?.state === "post" && snapshot.found === false) return "void";
-      if (isSoccer(tracker.sport) && snapshot?.state === "post" && snapshot.found === false) return "void";
       const reached = (Number(snapshot?.current) || 0) >= Number(tracker.target);
       const finished = snapshot?.state === "post" || snapshot?.fouls >= 6;
       if (!isUnderPick(tracker)) return reached ? "won" : finished ? "lost" : "live";
       if (reached) return "lost";
-      if (snapshot?.state === "post" && snapshot.found === false) return "void";
       return finished ? "won" : "live";
     }
     const trackerSnapshots = new Map();
@@ -11568,7 +11575,7 @@
       const unique = list => [...new Set(list)];
       const results = rows.map(row => {
         const score = `${row.tracker.name}: ${pickScore(row.tracker, row.snapshot.current)} (${game(row)})`;
-        if (row.outcome === "void") return `➖ ${score} — he didn't play, so most sportsbooks void this pick.`;
+        if (row.outcome === "void") return `➖ ${score} — marked void by you; confirm the sportsbook's settlement.`;
         if (isUnderPick(row.tracker)) {
           return row.hit
             ? `✅ ${score} — ${row.margin === 0 ? "stayed under with nothing to spare" : `stayed under with ${row.margin} to spare`}`
@@ -11581,14 +11588,14 @@
       const sections = [{ heading: "Final results", items: results }];
       if (!total) {
         return {
-          tone: "bad",
+          tone: "idle",
           subject: `WiselyBet — ${parlay.name}: no action`,
-          intro: `None of the players in ${parlay.name} played, so sportsbooks usually void every pick and refund the stake.`,
+          intro: `Every pick in ${parlay.name} was marked void. Confirm the settlement with your sportsbook.`,
           sections
         };
       }
       const voidNote = voided.length
-        ? `${voided.map(row => row.tracker.name).join(", ")} didn't play, so ${voided.length === 1 ? "that pick is" : "those picks are"} usually voided and the parlay is settled on the other picks. Check your sportsbook's rules.`
+        ? `${voided.map(row => row.tracker.name).join(", ")} ${voided.length === 1 ? "was" : "were"} marked void; the estimate excludes ${voided.length === 1 ? "that pick" : "those picks"}. Check your sportsbook's rules.`
         : "";
 
       if (won) {
@@ -11684,12 +11691,18 @@
       for (const parlay of parlays) {
         const legs = trackers.filter(item => item.parlay === parlay.id);
         if (!legs.length) continue;
+        if (parlay.report && legs.some(item => pickOutcome(item, trackerSnapshots.get(item.key)) === "review")) {
+          delete parlay.report;
+          saveParlays();
+        }
         // A parlay is decided early once every pick is settled, even if games are still live: an Over that reached
         // its target, or an Under that went over the line or whose player fouled out.
         const finished = legs.every(item => {
           const snapshot = trackerSnapshots.get(item.key);
+          if (item.settlement === "void") return true;
           if (!snapshot || snapshot.error) return false;
           const outcome = pickOutcome(item, snapshot);
+          if (outcome === "review") return false;
           return snapshot.state === "post" || (snapshot.state === "in" && (isUnderPick(item) ? outcome !== "live" : outcome === "won"));
         });
         const key = legs.map(item => item.key).sort().join("|");
@@ -11710,7 +11723,7 @@
         if (box.open) collapsedReports.delete(parlay.id);
         else collapsedReports.add(parlay.id);
       });
-      box.append(element("summary", "", report.tone === "hype" ? "🎉 Final report — all picks hit" : "📋 Final report — not a clean sweep"));
+      box.append(element("summary", "", report.tone === "hype" ? "🎉 Final report — all picks hit" : report.tone === "idle" ? "📋 Final report — no action" : "📋 Final report — not a clean sweep"));
       box.append(element("p", "", report.intro));
       for (const section of report.sections) {
         const list = element("ul", "tracker-recap-list");
@@ -11734,7 +11747,7 @@
     }
 
     // A parlay wins only if every leg hits, and loses as soon as one leg can no longer hit.
-    // Void legs (an Under on a player who didn't play) drop out, as they do at sportsbooks.
+    // User-confirmed void legs are excluded from the estimate; sportsbook rules can differ.
     function parlayStatus(legs) {
       const outcomes = legs.map(tracker => pickOutcome(tracker, trackerSnapshots.get(tracker.key) || { current: 0 }));
       const hits = outcomes.filter(item => item === "won").length;
@@ -11742,7 +11755,7 @@
       if (outcomes.includes("lost")) return { tone: "bad", label: "Lost ❌", hits, total };
       if (total && hits === total) return { tone: "hype", label: "Won 🎉", hits, total };
       if (outcomes.length && !total) return { tone: "idle", label: "Void", hits, total };
-      return { tone: "idle", label: "Live", hits, total };
+      return { tone: "idle", label: outcomes.includes("review") ? "Check sportsbook" : "Live", hits, total };
     }
     // The parlay's odds for the payout when it hits: each counted leg's price at the parlay's sportsbook, from the line
     // accepted there or the price when it was opened there from Best parlay. Null when any counted leg has no price.
@@ -11929,7 +11942,7 @@
         item.append(
           element("span", "parlay-win-check", voided ? "–" : "✓"),
           element("span", "parlay-win-leg-name", `${sportEmoji(tracker)} ${tracker.name}`),
-          element("span", "parlay-win-leg-stat", voided ? "Void · didn't play" : pickScore(tracker, snapshot.current))
+          element("span", "parlay-win-leg-stat", voided ? "Marked void" : pickScore(tracker, snapshot.current))
         );
         list.append(item);
       });
@@ -12480,6 +12493,13 @@
     function trackerInsight(tracker, snapshot) {
       const short = trackerStats[tracker.stat].short;
       const note = (title, text, watch = "") => ({ title, text, watch });
+      const outcome = pickOutcome(tracker, snapshot);
+      if (outcome === "void") return note("Marked void", "You marked this pick void.", "Confirm the settlement and payout with your sportsbook.");
+      if (outcome === "review") return note(trackerReview(tracker, snapshot) === "injury" ? "Injury — check sportsbook" : "Participation unconfirmed",
+        trackerReview(tracker, snapshot) === "injury"
+          ? `An injury report lists ${tracker.name} as ${(snapshot.injury || tracker.injuryReview).status}.`
+          : `Stats or participation are unconfirmed for ${tracker.name}.`,
+        "This is not a confirmed void. Check your sportsbook, then mark the pick void or use the regular result.");
       if (snapshot.error) return note("Feed interrupted", `${snapshot.error} Last reported values may be out of date.`, "Wait for a successful refresh before interpreting this pick.");
       if (tracker.stat === "ML") return note("Moneyline", `${snapshot.moneylineScore || "Waiting for a confirmed score."} ${snapshot.periodLabel || ""}`.trim(),
         "The tracker waits for a verified final. Check your sportsbook for settlement rules.");
@@ -12491,7 +12511,6 @@
       if (snapshot.current == null || !Number.isFinite(Number(snapshot.current))) return note("Stat unavailable", `${tracker.name}'s ${short} total is missing; no progress read is available.`);
       const current = Number(snapshot.current);
       const under = isUnderPick(tracker);
-      const outcome = pickOutcome(tracker, snapshot);
       if (outcome !== "live") {
         return note(outcome === "won" ? "Threshold satisfied" : "Threshold missed",
           `${tracker.name}: ${pickScore(tracker, current)}${snapshot.state === "post" ? " at the final" : snapshot.fouls >= 6 ? " after fouling out" : " so far"}.`,
@@ -12553,12 +12572,15 @@
       const counts = { live: 0, waiting: 0, won: 0, lost: 0, void: 0 };
       for (const tracker of visibleTrackers) {
         const snapshot = trackerSnapshots.get(tracker.key);
-        if (!snapshot?.state || snapshot.error || snapshot.state === "pre" ||
+        const outcome = pickOutcome(tracker, snapshot);
+        if (outcome === "void") counts.void += 1;
+        else if (outcome === "review") counts.waiting += 1;
+        else if (!snapshot?.state || snapshot.error || snapshot.state === "pre" ||
             (snapshot.found === false && snapshot.state !== "post") ||
             snapshot.current == null || !Number.isFinite(Number(snapshot.current))) {
           counts.waiting += 1;
         } else {
-          counts[pickOutcome(tracker, snapshot)] += 1;
+          counts[outcome] += 1;
         }
       }
       return counts;
@@ -12567,6 +12589,10 @@
     // Always-on performance read: the tracked number, the time left and the available context.
     function performanceVerdict(tracker, snapshot, assessment) {
       const short = trackerStats[tracker.stat].short;
+      const outcome = pickOutcome(tracker, snapshot);
+      if (outcome === "void" || outcome === "review") return {
+        tone: "idle", title: outcome === "void" ? "Marked void" : "Check sportsbook", text: assessment.text
+      };
       if (tennisSupport.isTennis(tracker.sport)) return {
         tone: assessment.level === "hit" ? "hype" : assessment.level === "far" ? "bad" : "idle",
         title: snapshot.tennisReview ? "Check sportsbook" : "Match update", text: assessment.text
@@ -12604,6 +12630,12 @@
     }
 
     function pickMessage(tracker, snapshot, points) {
+      const reviewOutcome = pickOutcome(tracker, snapshot);
+      if (reviewOutcome === "void") return { tone: "idle", short: "Marked void", text: "Marked void by you. Confirm settlement with your sportsbook." };
+      if (reviewOutcome === "review") return { tone: "idle", short: "Check sportsbook",
+        text: trackerReview(tracker, snapshot) === "injury"
+          ? "Injury reported — check your sportsbook. This pick is not automatically void."
+          : "Participation is unconfirmed — check your sportsbook before settling this pick." };
       if (tracker.stat === "ML") {
         const outcome = pickOutcome(tracker, snapshot);
         return { tone: outcome === "won" ? "hype" : outcome === "lost" ? "bad" : "idle",
@@ -13388,6 +13420,7 @@
           trackerSnapshots.delete(tracker.key);
           forgetSuggestions(tracker);
           tracker.key = newTrackerKey(identity);
+          delete tracker.settlement;
         }
         tracker.target = target;
         delete tracker.requestedTarget;
@@ -13516,6 +13549,39 @@
         button.setAttribute("aria-label", `${action} ${tracker.name} ${pickGoal(tracker)}${tracker.stat === "ML" ? "" : ` ${trackerStats[tracker.stat].label}`} to a parlay`);
         button.addEventListener("click", () => void chooseTrackedPickPlacement(tracker, mode));
         controls.append(button);
+      }
+      return controls;
+    }
+
+    function createTrackerSettlementControls(tracker, snapshot) {
+      const controls = element("div", "tracker-placement");
+      const voidButton = element("button", "", tracker.settlement === "void" ? "Undo void" : "Mark void");
+      voidButton.type = "button";
+      voidButton.setAttribute("aria-label", `${tracker.settlement === "void" ? "Undo void for" : "Mark void for"} ${tracker.name}`);
+      voidButton.addEventListener("click", () => {
+        if (tracker.settlement !== "void" && !window.confirm("Mark this pick void only if your sportsbook confirmed it. This changes this tracker copy, not your actual bet.")) return;
+        if (tracker.settlement === "void") delete tracker.settlement;
+        else tracker.settlement = "void";
+        const parlay = parlays.find(item => item.id === tracker.parlay);
+        if (parlay?.report) { delete parlay.report; saveParlays(); }
+        saveTrackers();
+        renderTrackers();
+      });
+      controls.append(voidButton);
+      if (trackerReview(tracker, snapshot) === "injury" || tracker.settlement === "regular") {
+        const reset = tracker.settlement === "regular";
+        const regular = element("button", "", reset ? "Reset review" : "Use regular result");
+        regular.type = "button";
+        regular.setAttribute("aria-label", `${reset ? "Reset review for" : "Use the regular result for"} ${tracker.name}`);
+        regular.addEventListener("click", () => {
+          if (!reset && !window.confirm("Use the regular tracker result for this pick? Check your sportsbook first.")) return;
+          if (reset) delete tracker.settlement;
+          else tracker.settlement = "regular";
+          saveTrackers();
+          renderTrackers();
+          void pollTrackers();
+        });
+        controls.append(regular);
       }
       return controls;
     }
@@ -13893,6 +13959,8 @@
     }
 
     function assessTracker(tracker, snapshot) {
+      const status = pickOutcome(tracker, snapshot);
+      if (status === "void" || status === "review") return { level: "pending", text: pickMessage(tracker, snapshot).text };
       if (tracker.stat === "ML") {
         const outcome = pickOutcome(tracker, snapshot);
         return { level: outcome === "won" ? "hit" : outcome === "lost" ? "far" : "pending", text: pickMessage(tracker, snapshot).text };
@@ -13971,6 +14039,10 @@
 
     // End-of-game recap: what happened, why the pick missed, and what to do next time.
     function gameRecap(tracker, snapshot) {
+      const status = pickOutcome(tracker, snapshot);
+      if (status === "void" || status === "review") return { tone: "idle",
+        title: status === "void" ? "Marked void" : "Check sportsbook", happened: pickMessage(tracker, snapshot).text,
+        why: [], advice: ["Confirm the sportsbook's settlement for this pick."] };
       if (tracker.stat === "ML") {
         const outcome = pickOutcome(tracker, snapshot);
         return { tone: outcome === "won" ? "hype" : outcome === "lost" ? "bad" : "idle",
@@ -14124,6 +14196,7 @@
     }
 
     function trackerUpdatesEnabled(tracker) {
+      if (pickOutcome(tracker, trackerSnapshots.get(tracker.key)) === "void") return false;
       const parlay = parlays.find(item => item.id === tracker.parlay);
       return !parlay || !trackers.some(leg => leg.parlay === parlay.id &&
         pickOutcome(leg, trackerSnapshots.get(leg.key)) === "lost");
@@ -14304,6 +14377,10 @@
         }
       }
       const injuryEntry = (game.injuries || []).find(item => normalizeTeamName(item.name) === wanted);
+      if (!scoreScope && !tennis && injuryEntry && (game.state === "in" || game.state === "post") && !tracker.injuryReview) {
+        tracker.injuryReview = { status: injuryEntry.status, detail: injuryEntry.detail };
+        saveTrackers();
+      }
       const group = pos => (pos.includes("G") ? "G" : hockey ? (pos.includes("D") ? "D" : "F") : pos.includes("C") ? "C" : "F");
       const myTeam = game.teams.find(team => team.players.some(candidate => normalizeTeamName(candidate.name) === wanted));
       // Same-position teammates on the bench who already played: they can take his minutes.
@@ -14316,7 +14393,8 @@
         : [];
       if (soccer && !scoreScope && (!athlete || stats[tracker.stat] === undefined || soccerSupport.clock(game).remaining === null || Number(game.period) > 2)) {
         trackerSnapshots.set(tracker.key, { ...(previous || { current: 0, stats: {} }),
-          error: Number(game.period) > 2 ? "Extra time: regulation-only player stats cannot be verified." : "Soccer player stats or match clock are not available yet.", state: game.state, periodLabel: game.periodLabel || "" });
+          error: Number(game.period) > 2 ? "Extra time: regulation-only player stats cannot be verified." : "Soccer player stats or match clock are not available yet.", state: game.state,
+          found: false, injury: injuryEntry || previous?.injury || null, periodLabel: game.periodLabel || "" });
         return;
       }
       const current = Number.parseInt(stats[tracker.stat], 10) || 0;
@@ -14390,7 +14468,7 @@
       }
       // After the goal is reached (an Over cashed or an Under busted), stop the score animation for this player.
       const goalAlreadyReached = Boolean(previous) && previous.current >= tracker.target;
-      const popped = !tennis && updatesEnabled && Boolean(previous) && !previous.error && !goalAlreadyReached && current > previous.current;
+      const popped = !tennis && updatesEnabled && pickOutcome(tracker, snapshot) !== "review" && Boolean(previous) && !previous.error && !goalAlreadyReached && current > previous.current;
       if (popped) {
         snapshot.pendingDelta += current - previous.current;
         showScorePop(tracker.name, current - previous.current, tracker.stat, pickMessage(tracker, snapshot), tracker, current);
@@ -14402,7 +14480,7 @@
           firstAnnouncement(JSON.stringify(["character", pickIdentity(tracker), tracker.target]))) {
         window.wiselyCharacter?.celebrate("pick");
       }
-      if (updatesEnabled && (!tennis || outcome !== "live") && current >= tracker.target && !snapshot.hitNotified && hasPriorObservation) {
+      if (updatesEnabled && outcome !== "review" && outcome !== "void" && (!tennis || outcome !== "live") && current >= tracker.target && !snapshot.hitNotified && hasPriorObservation) {
         if (under) {
           pushNotification("score", `${tracker.name} went over ${pickLine(tracker.target)} ${label} — Under lost. ❌`);
         } else {
@@ -14420,7 +14498,7 @@
       snapshot.wonNotified = snapshot.wonNotified || (under && outcome === "won");
       // Record the outcome once: a win when the goal is hit, a loss when the game ends short.
       // An Under is the other way round, and a void Under (he didn't play) is settled without a record.
-      if (previous && !snapshot.recorded && (!tennis || outcome !== "live")) {
+      if (previous && !snapshot.recorded && outcome !== "review" && outcome !== "void" && (!tennis || outcome !== "live")) {
         if (under) {
           if (outcome === "won" || outcome === "lost") recordHistory(tracker, current, outcome === "won" ? "win" : "loss");
           if (outcome !== "live") snapshot.recorded = true;
@@ -14631,7 +14709,8 @@
         card.classList.toggle("is-moneyline", tracker.stat === "ML");
         card.dataset.trackerKey = tracker.key;
         card.style.setProperty("--tracker-enter-delay", `${Math.min(index, 5) * 45}ms`);
-        card.classList.toggle("is-settled", !snapshot.error && snapshot.state !== "" && pickOutcome(tracker, snapshot) !== "live");
+        card.classList.toggle("is-settled", pickOutcome(tracker, snapshot) === "void" ||
+          (!snapshot.error && snapshot.state !== "" && ["won", "lost"].includes(pickOutcome(tracker, snapshot))));
 
         const top = element("div", "tracker-top");
         const title = element("h3", "", tracker.name);
@@ -14679,9 +14758,10 @@
         if (hasCurrent) bar.setAttribute("aria-valuenow", String(Math.min(tracker.target, Math.max(0, snapshot.current))));
         bar.setAttribute("aria-valuetext", hasCurrent ? pickScore(tracker, snapshot.current) : "Awaiting confirmed stats");
         const progressLabel = element("div", "tracker-progress-label");
+        const cardOutcome = pickOutcome(tracker, snapshot);
         progressLabel.append(
           element("span", "", under ? "Toward Under limit" : "Toward target"),
-          element("span", "", !hasCurrent ? "Awaiting data" : under
+          element("span", "", cardOutcome === "void" ? "Marked void" : cardOutcome === "review" ? "Check sportsbook" : !hasCurrent ? "Awaiting data" : under
             ? snapshot.current >= tracker.target ? "Line crossed" : `${tracker.target - 1 - snapshot.current} to spare`
             : snapshot.current >= tracker.target ? "Target reached" : `${tracker.target - snapshot.current} ${snapshot.state === "post" ? "short at final" : "to go"}`)
         );
@@ -14755,8 +14835,15 @@
           report.addEventListener("click", () => void sharePickReport(tracker));
           controls.append(report);
           head.append(controls);
+          if (tracker.stat !== "ML" && !isScoreStat(tracker.stat) && !tennisSupport.isTennis(tracker.sport)) {
+            head.append(createTrackerSettlementControls(tracker, snapshot));
+          }
         }
         card.append(head);
+        if (cardOutcome === "void" || cardOutcome === "review") {
+          card.append(element("span", "tracker-settlement-note", cardOutcome === "void" ? "Marked void" :
+            trackerReview(tracker, snapshot) === "injury" ? "Injury — check sportsbook" : "Participation unconfirmed — check sportsbook"));
+        }
         const legParlay = parlays.find(item => item.id === tracker.parlay);
         if (legParlay?.sportsbook && tracker.bookLine?.book === legParlay.sportsbook && tracker.requestedTarget !== undefined) {
           card.append(element("span", "tracker-book-note",
