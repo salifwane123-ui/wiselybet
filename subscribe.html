@@ -13,6 +13,7 @@
   <title>WiselyBet | Subscribe</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <script src="/client-errors.js"></script>
+  <script src="/trial-duration.js"></script>
   <script defer src="/traffic.js"></script>
   <script>try { if (JSON.parse(localStorage.getItem("courtside.settings.v1") || "{}").theme === "light") { document.documentElement.dataset.theme = "light"; const themeColor = document.createElement("meta"); themeColor.name = "theme-color"; themeColor.content = "#ffffff"; document.head.append(themeColor); } } catch (error) { /* dark by default */ }</script>
   <style>
@@ -214,9 +215,7 @@
         endsAt = Date.now() + sub.remainingMs;
         const update = () => {
           const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
-          const duration = stripeMode && left >= 86400
-            ? `${Math.floor(left / 86400)} days and ${Math.floor(left % 86400 / 3600)} hours`
-            : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+          const duration = window.formatTrialDuration(left);
           statusBox.textContent = `⏱ Your free trial ends in ${duration}. Subscribe now to keep full access.`;
           if (left <= 0) { clearInterval(timer); load(); }
         };

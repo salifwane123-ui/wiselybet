@@ -1940,6 +1940,7 @@ const server = createServer(async (request, response) => {
     if (Object.hasOwn(publicPages, url.pathname)) return await sendPage(response, 200, publicPages[url.pathname]);
     if (url.pathname === "/legal.css") return sendStatic(response, "text/css; charset=utf-8", await readFile(join(directory, "legal.css")));
     if (url.pathname === "/client-errors.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "client-errors.js")));
+    if (url.pathname === "/trial-duration.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "trial-duration.js")));
     if (url.pathname === "/traffic.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "traffic.js")));
     if (url.pathname === "/robots.txt") return sendStatic(response, "text/plain; charset=utf-8", robotsTxt);
 

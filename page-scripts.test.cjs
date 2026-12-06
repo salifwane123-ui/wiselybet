@@ -24,6 +24,47 @@ test("the checker finds the site's pages and scripts", () => {
   assert.ok(inlineScripts(readFileSync(join(__dirname, "index.html"), "utf8")).length >= 5, "index.html's inline scripts were not found");
 });
 
+test("trial duration uses readable units across day, hour and minute boundaries", () => {
+  const { formatTrialDuration } = require("./trial-duration.js");
+  assert.equal(formatTrialDuration(7 * 86400), "7 days 0 hours");
+  assert.equal(formatTrialDuration(6 * 86400 + 23 * 3600 + 55 * 60), "6 days 23 hours");
+  assert.equal(formatTrialDuration(86400 - 1), "23 hours 59 minutes");
+  assert.equal(formatTrialDuration(3600), "1 hour 0 minutes");
+  assert.equal(formatTrialDuration(3599), "59 minutes 59 seconds");
+  assert.equal(formatTrialDuration(60), "1 minute 0 seconds");
+  assert.equal(formatTrialDuration(1), "1 second");
+  assert.equal(formatTrialDuration(0), "0 seconds");
+});
+
+test("the dashboard trial badge displays the remaining time and redirects only at expiry", () => {
+  const { formatTrialDuration } = require("./trial-duration.js");
+  const html = readFileSync(join(__dirname, "index.html"), "utf8");
+  const clock = /\(function trialClock\(\) \{[\s\S]*?\n    \}\)\(\);/.exec(html);
+  assert.ok(clock);
+  let now = 1000, tick, redirected = "", cleared = false;
+  const badge = { hidden: true, classList: { toggle() {}, add() {} } };
+  runInNewContext(clock[0], {
+    document: { querySelector: () => badge },
+    window: { wiselySub: { status: "trial", remainingMs: 7 * 86400_000 }, wiselySubLoadedAt: now, formatTrialDuration },
+    signedIn: true, embedMode: false,
+    Date: { now: () => now },
+    setInterval: fn => { tick = fn; return 1; },
+    clearInterval: () => { cleared = true; },
+    location: { replace: url => { redirected = url; } }
+  });
+  assert.equal(badge.textContent, "⏱ Free trial · 7 days 0 hours left");
+  assert.equal(badge.hidden, false);
+  now += 7 * 86400_000 - 1000;
+  tick();
+  assert.equal(badge.textContent, "⏱ Free trial · 1 second left");
+  assert.equal(redirected, "");
+  now += 1000;
+  tick();
+  assert.equal(badge.textContent, "Trial ended");
+  assert.equal(redirected, "/subscribe");
+  assert.equal(cleared, true);
+});
+
 test("the decorative character appears only for wins and pauses for hidden pages or reduced motion", () => {
   const html = readFileSync(join(__dirname, "index.html"), "utf8");
   const script = /<script id="peek-face-script">([\s\S]*?)<\/script>/.exec(html);

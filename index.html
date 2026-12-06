@@ -21,6 +21,7 @@
   <meta property="og:image" content="https://wiselybet.onrender.com/icon-512.png">
   <meta name="twitter:card" content="summary">
   <script src="/client-errors.js"></script>
+  <script src="/trial-duration.js"></script>
   <script defer src="/traffic.js"></script>
   <script>try { if (JSON.parse(localStorage.getItem("courtside.settings.v1") || "{}").theme === "light") { document.documentElement.dataset.theme = "light"; document.querySelector('meta[name="theme-color"]').content = "#f6f8f1"; } } catch (error) { /* dark by default */ }</script>
     <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -5151,7 +5152,7 @@
           return;
         }
         const total = Math.ceil(left / 1000);
-        badge.textContent = `⏱ Free trial · ${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")} left`;
+        badge.textContent = `⏱ Free trial · ${window.formatTrialDuration(total)} left`;
         badge.classList.toggle("urgent", total <= 60);
       }
       badge.hidden = false;

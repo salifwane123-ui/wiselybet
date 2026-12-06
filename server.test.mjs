@@ -404,7 +404,7 @@ test("health check, legal pages, robots.txt and shared files are public", async 
   const robots = await get("/robots.txt");
   assert.equal(robots.status, 200);
   assert.match(await robots.text(), /^Disallow: \/api\/$/m);
-  for (const [path, type] of [["/legal.css", /^text\/css/], ["/client-errors.js", /^text\/javascript/], ["/parlay-alerts.js", /^text\/javascript/]]) {
+  for (const [path, type] of [["/legal.css", /^text\/css/], ["/client-errors.js", /^text\/javascript/], ["/trial-duration.js", /^text\/javascript/], ["/parlay-alerts.js", /^text\/javascript/]]) {
     const reply = await get(path);
     assert.equal(reply.status, 200, path);
     assert.match(reply.headers.get("content-type"), type, path);
