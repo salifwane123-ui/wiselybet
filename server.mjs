@@ -8,7 +8,7 @@ import { addSubscription, removeSubscription, sendTest, startPushChecker, tracke
 import { bestParlayMarkets, buildBestParlay, combineBestParlays, competitionFor, contextParlaySport, filterParlayPeriod, injuredPlayers, nbaRotationEvents, nflGameContext, parlayBooks, parlayRules, propsTtlMs, reviewParlayLeg, selectSlate, smartTicket } from "./best-parlay.mjs";
 import { createSportsDataIO, sportsDataIOApiKey } from "./sportsdataio.mjs";
 import { createSportsGameOddsClient } from "./sportsgameodds-client.mjs";
-import { createSportsGameOdds } from "./sportsgameodds-odds.mjs";
+import { createSportsGameOdds, sportsGameOddsSports } from "./sportsgameodds-odds.mjs";
 import { createSportsGameOddsPerformance } from "./sportsgameodds-performance.mjs";
 import { createFeedReader } from "./expert-feed.mjs";
 import { loadCompetitionEvidence } from "./competition-history.mjs";
@@ -88,7 +88,6 @@ if (!["the-odds-api", "sportsdataio"].includes(oddsProvider)) {
   throw new Error("ODDS_PROVIDER must be either the-odds-api or sportsdataio.");
 }
 const sportsDataIO = createSportsDataIO({ apiKey: oddsProvider === "sportsdataio" ? sportsDataIOApiKey(process.env) : "" });
-const sportsGameOddsSports = new Set(["basketball_nba", "americanfootball_nfl"]);
 const sportsGameOddsClient = createSportsGameOddsClient({ apiKey: process.env.SPORTSGAMEODDS_API_KEY });
 const sportsGameOdds = createSportsGameOdds({ client: sportsGameOddsClient });
 const playerPerformance = createSportsGameOddsPerformance({ client: sportsGameOddsClient, verifySeason: verifyPerformanceSeason });

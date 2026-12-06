@@ -48,7 +48,8 @@ async function setup({ start = initialTime + 3 * 60 * minute, empty = false, mis
 test("SportsGameOdds routes selected leagues and leaves others on the configured provider", async () => {
   const { context: c, requests } = await setup();
   const calls = [];
-  c.sportsGameOddsSports.add("basketball_nba");
+  const { sportsGameOddsSports } = await import("./sportsgameodds-odds.mjs");
+  c.sportsGameOddsSports = sportsGameOddsSports;
   c.sportsGameOdds = {
     events: async sport => { calls.push(["events", sport]); return [{ id: "123" }]; },
     eventOdds: async (sport, id, options) => {
@@ -56,12 +57,15 @@ test("SportsGameOdds routes selected leagues and leaves others on the configured
       return { id, commence_time: new Date(initialTime + minute).toISOString(), bookmakers: [] };
     }
   };
-  await c.fetchOddsApi("sports/basketball_nba/events/", {});
-  await c.fetchOddsApi("sports/basketball_nba/events/123/odds/", params);
-  await c.fetchOddsApi("sports/icehockey_nhl/events/", {});
+  for (const sport of sportsGameOddsSports) {
+    await c.fetchOddsApi(`sports/${sport}/events/`, {});
+    await c.fetchOddsApi(`sports/${sport}/events/123/odds/`, params);
+  }
+  await c.fetchOddsApi("sports/baseball_mlb/events/", {});
   await c.fetchOddsApi("sports/", {});
-  assert.deepEqual(calls, [["events", "basketball_nba"], ["odds", "basketball_nba", "123", "player_points"]]);
-  assert.deepEqual(requests.map(request => request.path), ["sports/icehockey_nhl/events/", "sports/"]);
+  assert.deepEqual(calls, [...sportsGameOddsSports].flatMap(sport =>
+    [["events", sport], ["odds", sport, "123", "player_points"]]));
+  assert.deepEqual(requests.map(request => request.path), ["sports/baseball_mlb/events/", "sports/"]);
 });
 
 test("provider price expiry shortens the event odds cache", async () => {

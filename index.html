@@ -9440,7 +9440,9 @@
           propResultsElement.replaceChildren(element(
             "div",
             "empty-state",
-            "No player odds were returned for this game and market. It will check again automatically."
+            isSoccer(sport) && !scoreMarket
+              ? "No regulation-only soccer player odds were returned. Full-event odds are excluded because they can include extra time."
+              : "No player odds were returned for this game and market. It will check again automatically."
           ));
           playerPropsLastUpdatedAt = new Date(event.oddsFetchedAt || Date.now());
           playerPropsLastUpdatedKey = selectionKey;

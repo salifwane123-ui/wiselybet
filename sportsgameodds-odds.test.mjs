@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createSportsGameOdds } from "./sportsgameodds-odds.mjs";
+import { createSportsGameOdds, sportsGameOddsSports } from "./sportsgameodds-odds.mjs";
 
 const now = Date.parse("2026-12-06T12:00:00Z");
 const updated = new Date(now - 60_000).toISOString();
@@ -77,4 +77,79 @@ test("NFL touchdown yes/no and team totals retain the correct player, team, line
     [["Over", 0.5, "Jaylen Brown"], ["Under", 0.5, "Jaylen Brown"]]);
   assert.equal(markets.team_totals[0].description, "Boston Celtics");
   assert.equal(markets.team_totals[0].point, 24.5);
+});
+
+test("NHL player goals and hockey points use distinct full-game stats", async () => {
+  const hockey = { ...structuredClone(event), leagueID: "NHL", odds: {} };
+  const mappings = {
+    points: "player_goals", "goals+assists": "player_points", assists: "player_assists",
+    shots_onGoal: "player_shots_on_goal", blocks: "player_blocked_shots",
+    "powerPlay_goals+assists": "player_power_play_points", goalie_saves: "player_total_saves"
+  };
+  for (const statID of Object.keys(mappings)) {
+    hockey.odds[statID] = { periodID: "game", playerID: "JAYLEN", statEntityID: "home", statID, betTypeID: "ou",
+      sideID: "over", byBookmaker: { draftkings: { available: true, odds: "-110", overUnder: "0.5", lastUpdatedAt: updated } } };
+  }
+  hockey.odds.period = { ...hockey.odds.points, periodID: "1p" };
+  hockey.odds.total = { ...hockey.odds.points, playerID: undefined, statEntityID: "all", overUnder: "5.5" };
+  const result = await setup(hockey).odds.eventOdds("icehockey_nhl", "ABC123", {
+    markets: [...Object.values(mappings), "totals"].join(",")
+  });
+  const actual = Object.fromEntries(result.bookmakers[0].markets.map(market => [market.key, market.outcomes]));
+  for (const market of Object.values(mappings)) {
+    assert.equal(actual[market].length, 1);
+    assert.equal(actual[market][0].description, "Jaylen Brown");
+  }
+  assert.equal(actual.totals.length, 1);
+});
+
+test("soccer uses only regulation and complete three-way moneylines", async () => {
+  const soccer = { ...structuredClone(event), leagueID: "EPL", odds: {} };
+  const quote = { available: true, odds: "-110", lastUpdatedAt: updated };
+  for (const sideID of ["home", "away", "draw"]) {
+    soccer.odds[sideID] = { periodID: "reg", statID: "points", betTypeID: "ml3way", sideID,
+      byBookmaker: { draftkings: quote, ...(sideID !== "draw" ? { fanduel: quote } : {}) } };
+  }
+  soccer.odds.inverse = { ...soccer.odds.home, sideID: "not_draw" };
+  soccer.odds.twoWay = { ...soccer.odds.home, betTypeID: "ml" };
+  soccer.odds.fullGame = { ...soccer.odds.home, periodID: "game" };
+  soccer.odds.total = { periodID: "reg", statID: "points", statEntityID: "all", betTypeID: "ou", sideID: "over",
+    byBookmaker: { draftkings: { ...quote, overUnder: "2.5" } } };
+  soccer.odds.fullGameTotal = { ...soccer.odds.total, periodID: "game",
+    byBookmaker: { draftkings: { ...quote, overUnder: "3.5" } } };
+  soccer.odds.player = { periodID: "game", playerID: "JAYLEN", statID: "shots", betTypeID: "ou", sideID: "over",
+    byBookmaker: { draftkings: { ...quote, overUnder: "1.5" } } };
+  const result = await setup(structuredClone(soccer)).odds.eventOdds("soccer_epl", "ABC123", { markets: "h2h,totals,player_shots" });
+  assert.equal(result.bookmakers.length, 1);
+  const actual = Object.fromEntries(result.bookmakers[0].markets.map(market => [market.key, market.outcomes]));
+  assert.deepEqual(actual.h2h.map(outcome => outcome.name), ["Boston Celtics", "New York Knicks", "Draw"]);
+  assert.deepEqual(actual.totals.map(outcome => outcome.point), [2.5]);
+  assert.equal(actual.player_shots, undefined);
+  soccer.odds.player.periodID = "reg";
+  const regulation = await setup(soccer).odds.eventOdds("soccer_epl", "ABC123", { markets: "player_shots" });
+  assert.equal(regulation.bookmakers[0].markets[0].outcomes[0].description, "Jaylen Brown");
+});
+
+test("each selected sport uses its SportsGameOdds league and rejects mismatched events", async () => {
+  const leagues = {
+    basketball_nba: "NBA", americanfootball_nfl: "NFL", icehockey_nhl: "NHL",
+    soccer_epl: "EPL", soccer_spain_la_liga: "LA_LIGA", soccer_uefa_champs_league: "UEFA_CHAMPIONS_LEAGUE",
+    soccer_usa_mls: "MLS", soccer_italy_serie_a: "IT_SERIE_A", soccer_germany_bundesliga: "BUNDESLIGA",
+    soccer_france_ligue_one: "FR_LIGUE_1"
+  };
+  assert.deepEqual([...sportsGameOddsSports].sort(), Object.keys(leagues).sort());
+  for (const [sport, league] of Object.entries(leagues)) {
+    let requestedLeague;
+    const row = { ...structuredClone(event), leagueID: league };
+    const client = {
+      cached: async (key, ttl, load) => load(),
+      pages: async (path, params) => { requestedLeague = params.leagueID; return [row]; },
+      request: async () => ({ data: [row] })
+    };
+    const odds = createSportsGameOdds({ client, now: () => now });
+    assert.equal((await odds.events(sport))[0].id, row.eventID);
+    assert.equal(requestedLeague, league);
+    row.leagueID = "WRONG";
+    await assert.rejects(odds.eventOdds(sport, row.eventID, { markets: "h2h" }), error => error.status === 404);
+  }
 });
