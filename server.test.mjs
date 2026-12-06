@@ -144,7 +144,32 @@ test("live Stripe billing refuses Firebase emulator configuration", async () => 
     clearTimeout(timeout);
     assert.notEqual(code, 0);
     assert.match(output, /Stripe billing configuration is invalid or not isolated/);
+    assert.match(output, /Firebase emulator settings/);
   }
+});
+
+test("Stripe startup reports invalid setting names without exposing secret values", async () => {
+  const child = spawn(process.execPath, [join(directory, "server.mjs")], {
+    cwd: directory,
+    env: {
+      ...process.env, HOST: "127.0.0.1", PORT: "0", NODE_ENV: "production",
+      FIREBASE_KEY_JSON: "{}", FIREBASE_WEB_JSON: "{}", STRIPE_SANDBOX: "",
+      STRIPE_BILLING_MODE: "live", STRIPE_SECRET_KEY: "not-a-secret-key",
+      STRIPE_WEBHOOK_SECRET: "not-a-signing-secret", STRIPE_MONTHLY_PRICE_ID: "price_month",
+      STRIPE_YEARLY_PRICE_ID: "price_year", STRIPE_TRIAL_CUTOFF: "2020-01-01",
+      PUBLIC_BASE_URL: "https://example.test", FIRESTORE_EMULATOR_HOST: "",
+      FIREBASE_AUTH_EMULATOR_HOST: ""
+    },
+    stdio: ["ignore", "ignore", "pipe"]
+  });
+  let output = "";
+  child.stderr.on("data", chunk => { output += chunk; });
+  const timeout = setTimeout(() => child.kill(), 3000);
+  const [code] = await once(child, "exit");
+  clearTimeout(timeout);
+  assert.notEqual(code, 0);
+  assert.match(output, /STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET/);
+  assert.doesNotMatch(output, /not-a-secret-key|not-a-signing-secret/);
 });
 
 test("legal pages describe the configured billing mode", async () => {

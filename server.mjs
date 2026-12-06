@@ -53,16 +53,27 @@ if (stripeBillingMode) {
   const baseUrl = String(process.env.PUBLIC_BASE_URL || "");
   const monthly = String(process.env.STRIPE_MONTHLY_PRICE_ID || "");
   const yearly = String(process.env.STRIPE_YEARLY_PRICE_ID || "");
-  if ((!live && !test) || stripeSandbox || !firebaseEnabled ||
-      (live && (process.env.NODE_ENV !== "production" || process.env.FIRESTORE_EMULATOR_HOST ||
-        process.env.FIREBASE_AUTH_EMULATOR_HOST)) ||
-      (test && (process.env.NODE_ENV === "production" || process.env.HOST !== "127.0.0.1" ||
-        process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:8187" ||
-        process.env.FIREBASE_AUTH_EMULATOR_HOST !== "127.0.0.1:9197")) ||
-      !(live ? /^(sk|rk)_live_/ : /^(sk|rk)_test_/).test(key) || !secret.startsWith("whsec_") ||
-      !monthly.startsWith("price_") || !yearly.startsWith("price_") ||
-      !Number.isFinite(trialCutoff) || trialCutoff > Date.now() || !baseUrl) {
-    throw new Error("Stripe billing configuration is invalid or not isolated.");
+  const configErrors = [];
+  if (!live && !test) configErrors.push("STRIPE_BILLING_MODE");
+  if (stripeSandbox) configErrors.push("STRIPE_SANDBOX");
+  if (!firebaseEnabled) configErrors.push("Firebase configuration");
+  if (live && process.env.NODE_ENV !== "production") configErrors.push("NODE_ENV");
+  if (live && (process.env.FIRESTORE_EMULATOR_HOST || process.env.FIREBASE_AUTH_EMULATOR_HOST)) {
+    configErrors.push("Firebase emulator settings");
+  }
+  if (test && (process.env.NODE_ENV === "production" || process.env.HOST !== "127.0.0.1" ||
+      process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:8187" ||
+      process.env.FIREBASE_AUTH_EMULATOR_HOST !== "127.0.0.1:9197")) {
+    configErrors.push("test isolation settings");
+  }
+  if (!(live ? /^(sk|rk)_live_/ : /^(sk|rk)_test_/).test(key)) configErrors.push("STRIPE_SECRET_KEY");
+  if (!secret.startsWith("whsec_")) configErrors.push("STRIPE_WEBHOOK_SECRET");
+  if (!monthly.startsWith("price_")) configErrors.push("STRIPE_MONTHLY_PRICE_ID");
+  if (!yearly.startsWith("price_")) configErrors.push("STRIPE_YEARLY_PRICE_ID");
+  if (!Number.isFinite(trialCutoff) || trialCutoff > Date.now()) configErrors.push("STRIPE_TRIAL_CUTOFF");
+  if (!baseUrl) configErrors.push("PUBLIC_BASE_URL");
+  if (configErrors.length) {
+    throw new Error(`Stripe billing configuration is invalid or not isolated: ${configErrors.join(", ")}.`);
   }
   const client = new Stripe(key, { maxNetworkRetries: 2 });
   let pending;
