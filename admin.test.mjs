@@ -6,7 +6,7 @@ import { createAdminService } from "./admin.mjs";
 import { createPickReports } from "./pick-reports.mjs";
 import { archiveSelections, archiveSnapshots, createParlayArchive } from "./parlay-archive.mjs";
 
-function fakeDatabase() {
+function fakeDatabase(stripeBilling = false) {
   const data = new Map();
   let sequence = 0;
   const copy = value => value === undefined ? undefined : structuredClone(value);
@@ -50,7 +50,8 @@ function fakeDatabase() {
     async getAll(...args) {
       if (args.at(-1)?.fieldMask) {
         const options = args.pop();
-        assert.deepEqual(options.fieldMask, ["plan", "planUntil", "trialStartedAt", "trialEndsAtOverride", "lastActiveAt"]);
+        assert.deepEqual(options.fieldMask, ["plan", "planUntil", "trialStartedAt", "trialEndsAtOverride",
+          ...(stripeBilling ? ["stripeBilling.status", "stripeBilling.plan", "stripeBilling.periodEnd"] : []), "lastActiveAt"]);
       }
       return Promise.all(args.map(ref => ref.get()));
     },
@@ -58,7 +59,7 @@ function fakeDatabase() {
   };
 }
 function fixture(options = {}) {
-  const db = fakeDatabase(), invalidated = [], updated = [], revoked = [];
+  const db = fakeDatabase(Boolean(options.prepareStripePlanChange)), invalidated = [], updated = [], revoked = [];
   const users = new Map([["user1", { uid: "user1", email: "one@example.test", disabled: false }]]);
   const missing = () => Object.assign(new Error("not found"), { code: "auth/user-not-found" });
   const auth = {
@@ -204,6 +205,27 @@ test("account disable revokes sessions and plan changes invalidate the account c
   assert.deepEqual(invalidated, ["user1", "user1"]);
   await assert.rejects(service.setDisabled("user1", "user1", true), { status: 400 });
   await assert.rejects(service.setSubscription("admin", "user1", "trial", "", 999_999), { status: 400 });
+});
+
+test("admin plan changes cannot override an active Stripe subscription or concurrent checkout", async () => {
+  const { db, service } = fixture({ prepareStripePlanChange: async () => {} });
+  db.data.set("users/user1", { stripeBilling: { subscriptionId: "sub_1", status: "active" } });
+  await assert.rejects(service.setSubscription("admin", "user1", "expired", "", 0), /Cancel the Stripe subscription/);
+  db.data.set("users/user1", { stripeBilling: { status: "canceled", checkout: { key: "pending" } } });
+  await assert.rejects(service.setSubscription("admin", "user1", "trial", "", 2_000_000), /resolve any checkout/);
+  db.data.set("users/user1", { stripeBilling: { subscriptionId: "sub_1", status: "canceled" } });
+  await service.setSubscription("admin", "user1", "trial", "", 2_000_000);
+  assert.equal(db.data.get("users/user1").trialEndsAtOverride, 2_000_000);
+});
+
+test("admin views reflect Stripe access without starting a new trial", async () => {
+  const { db, service } = fixture({ prepareStripePlanChange: async () => {} });
+  db.data.set("users/user1", { stripeBilling: { status: "past_due", plan: "monthly", periodEnd: 2_000_000 } });
+  const account = await service.lookup("admin", "user1");
+  assert.equal(account.subscription.status, "active");
+  assert.equal(account.subscription.billingStatus, "past_due");
+  assert.equal((await service.listUsers("admin", null)).users[0].subscriptionStatus, "active");
+  assert.equal(db.data.get("users/user1").trialStartedAt, undefined);
 });
 
 test("customer directory returns paginated public account fields and audits access", async () => {

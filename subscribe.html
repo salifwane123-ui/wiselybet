@@ -128,7 +128,7 @@
       <section class="plan">
         <h2>Monthly</h2>
         <div class="price">$9.99 <small>/ month</small></div>
-        <p>Full access, billed every 30 days.</p>
+        <p>Full access, billed monthly.</p>
         <button type="button" data-plan="monthly">Subscribe monthly</button>
       </section>
       <section class="plan best">
@@ -141,6 +141,8 @@
     </div>
     <div id="message" role="status" aria-live="polite"></div>
     <div id="demo" class="demo" hidden>Demo checkout: no card is charged and no payment provider is connected yet.</div>
+    <div id="sandbox" class="demo" hidden>Stripe sandbox only: use a Stripe test card. No real payment is made.</div>
+    <div class="account-actions"><button type="button" id="sandbox-portal" hidden>Manage billing</button></div>
     <a class="back" id="back" href="/" hidden>← Back to the dashboard</a>
     <section class="account" aria-labelledby="account-title">
       <h2 id="account-title">Your account &amp; privacy</h2>
@@ -161,6 +163,7 @@
     <form id="delete-form" novalidate>
       <h2 id="delete-title">⚠ Delete your account?</h2>
       <p>This permanently deletes your WiselyBet account and everything saved to it: followed players, trackers, parlays, your pick record, settings, phone alerts and your plan. <strong>It can't be undone.</strong></p>
+      <p id="billing-delete-notice" hidden>Any Stripe subscription will be cancelled immediately before your account is deleted.</p>
       <p>Want a copy first? Close this and use <strong>⬇ Download my data</strong>.</p>
       <label>Type DELETE to confirm
         <input id="delete-confirm" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false">
@@ -177,12 +180,20 @@
     const message = document.querySelector("#message");
     let endsAt = 0;
     let timer = null;
+    let sandboxMode = false;
+    let stripeMode = false;
 
     function render(sub) {
       clearInterval(timer);
       statusBox.className = "status";
-      document.querySelector("#demo").hidden = Boolean(sub.complimentary);
+      sandboxMode = Boolean(sub.sandbox);
+      stripeMode = sandboxMode || sub.billingProvider === "stripe";
+      document.querySelector("#demo").hidden = Boolean(sub.complimentary || stripeMode);
       document.querySelector(".plans").hidden = Boolean(sub.complimentary);
+      document.querySelector("#sandbox").hidden = !sandboxMode;
+      document.querySelector("#sandbox-portal").hidden = !stripeMode;
+      document.querySelector("#sandbox-portal").textContent = sandboxMode ? "Manage test billing" : "Manage billing";
+      document.querySelector("#billing-delete-notice").hidden = !stripeMode;
       if (sub.status === "active") {
         statusBox.classList.add("active");
         statusBox.innerHTML = "";
@@ -194,13 +205,18 @@
           const until = new Date(sub.planUntil).toLocaleDateString();
           strong.textContent = `⭐ You're a Pro member (${sub.plan}).`;
           statusBox.append(strong, document.createElement("br"), `Your access runs until ${until}.`);
+          if (sub.cancelAtPeriodEnd) statusBox.append(document.createElement("br"), "Your subscription is scheduled to cancel at the end of the billing period.");
+          if (sub.billingStatus === "past_due") statusBox.append(document.createElement("br"), "Your payment is past due. Update your payment method in Manage billing.");
         }
         document.querySelector("#back").hidden = false;
       } else if (sub.status === "trial") {
         endsAt = Date.now() + sub.remainingMs;
         const update = () => {
           const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
-          statusBox.textContent = `⏱ Your free trial ends in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}. Subscribe now to keep full access.`;
+          const duration = stripeMode && left >= 86400
+            ? `${Math.floor(left / 86400)} days and ${Math.floor(left % 86400 / 3600)} hours`
+            : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+          statusBox.textContent = `⏱ Your free trial ends in ${duration}. Subscribe now to keep full access.`;
           if (left <= 0) { clearInterval(timer); load(); }
         };
         timer = setInterval(update, 1000);
@@ -208,7 +224,7 @@
         document.querySelector("#back").hidden = false;
       } else {
         statusBox.classList.add("expired");
-        statusBox.textContent = "Your 5-minute free trial has ended. Subscribe to unlock every pick, prop and the live tracker.";
+        statusBox.textContent = stripeMode ? "Your free trial has ended. Subscribe to unlock the full board." : "Your 5-minute free trial has ended. Subscribe to unlock every pick, prop and the live tracker.";
         document.querySelector("#back").hidden = true;
       }
     }
@@ -217,9 +233,15 @@
       try {
         const reply = await fetch("/api/subscription");
         if (reply.status === 401 || reply.redirected) { location.replace("/login"); return; }
+        if (!reply.ok) {
+          const body = await reply.json().catch(() => ({}));
+          throw new Error(body.error || "Could not check the plan. Please refresh.");
+        }
         render(await reply.json());
-      } catch {
-        statusBox.textContent = "Could not check your plan. Please refresh.";
+      } catch (error) {
+        document.querySelector(".plans").hidden = true;
+        document.querySelector("#demo").hidden = true;
+        statusBox.textContent = error.message || "Could not check your plan. Please refresh.";
       }
     }
 
@@ -236,6 +258,12 @@
           });
           const body = await reply.json().catch(() => ({}));
           if (!reply.ok) throw new Error(body.error || "Could not subscribe.");
+          if (stripeMode) {
+            const url = new URL(body.url);
+            if (url.protocol !== "https:" || url.hostname !== "checkout.stripe.com") throw new Error("Invalid Stripe checkout URL.");
+            location.assign(url.href);
+            return;
+          }
           message.textContent = "🎉 You're subscribed! Taking you to the dashboard…";
           render(body);
           setTimeout(() => location.assign("/"), 1200);
@@ -247,6 +275,20 @@
       });
     }
 
+    document.querySelector("#sandbox-portal").addEventListener("click", async () => {
+      try {
+        const reply = await fetch(sandboxMode ? "/api/stripe-sandbox/portal" : "/api/stripe/portal",
+          { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        const body = await reply.json();
+        if (!reply.ok) throw new Error(body.error || "Could not open billing.");
+        const url = new URL(body.url);
+        if (url.protocol !== "https:" || url.hostname !== "billing.stripe.com") throw new Error("Invalid Stripe billing URL.");
+        location.assign(url.href);
+      } catch (error) {
+        message.className = "error";
+        message.textContent = error.message;
+      }
+    });
     document.querySelector("#sign-out").addEventListener("click", async () => {
       try { await fetch("/api/auth/logout", { method: "POST" }); } catch { /* leave anyway */ }
       location.replace("/");

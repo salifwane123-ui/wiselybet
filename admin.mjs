@@ -1,4 +1,5 @@
 import { complimentarySubscription, subscriptionDetails } from "./auth.mjs";
+import { stripeAccessIsActive } from "./stripe-billing.mjs";
 
 const parlayKey = "courtside.parlays.v1";
 const trackerKey = "courtside.trackers.v1";
@@ -30,7 +31,8 @@ function parseArray(value, label) {
   return result;
 }
 
-export function createAdminService({ auth, db, invalidateAccountCaches, fetchGame, summarizeTracker, isComplimentary = async () => false, now = Date.now }) {
+export function createAdminService({ auth, db, invalidateAccountCaches, fetchGame, summarizeTracker, isComplimentary = async () => false,
+  prepareStripePlanChange, now = Date.now }) {
   const userRef = uid => db.collection("users").doc(uid);
   const presenceRef = uid => db.collection("presence").doc(uid);
   const auditRef = () => db.collection("adminAudit").doc();
@@ -39,6 +41,14 @@ export function createAdminService({ auth, db, invalidateAccountCaches, fetchGam
   const requireId = id => { if (!validId(id)) fail(400, "Invalid account ID."); };
   const activeAccount = snapshot => {
     if (snapshot.exists && snapshot.data().deleting === true) fail(409, "Account deletion is in progress.");
+  };
+  const accountSubscription = (data, checkedAt) => {
+    const billing = prepareStripePlanChange && data.stripeBilling;
+    if (billing && stripeAccessIsActive(billing.status)) {
+      return { status: "active", plan: billing.plan, planUntil: billing.periodEnd, trialEndsAt: 0,
+        remainingMs: 0, serverNow: checkedAt, billingStatus: billing.status, billingProvider: "stripe" };
+    }
+    return subscriptionDetails(data, checkedAt);
   };
   async function getUser(id) {
     try { return await auth.getUser(id); }
@@ -69,7 +79,8 @@ export function createAdminService({ auth, db, invalidateAccountCaches, fetchGam
       return [userRef(user.uid), presenceRef(user.uid)];
     });
     const snapshots = refs.length ? await db.getAll(...refs, {
-      fieldMask: ["plan", "planUntil", "trialStartedAt", "trialEndsAtOverride", "lastActiveAt"]
+      fieldMask: ["plan", "planUntil", "trialStartedAt", "trialEndsAtOverride",
+        ...(prepareStripePlanChange ? ["stripeBilling.status", "stripeBilling.plan", "stripeBilling.periodEnd"] : []), "lastActiveAt"]
     }) : [];
     const checkedAt = now();
     const records = new Map(snapshots.map(snapshot => [snapshot.ref.path, snapshot.exists ? snapshot.data() : {}]));
@@ -82,7 +93,7 @@ export function createAdminService({ auth, db, invalidateAccountCaches, fetchGam
         return {
           uid: user.uid, email: user.email || "", disabled: user.disabled === true,
           createdAt: user.metadata?.creationTime || "", lastSignInAt: user.metadata?.lastSignInTime || "",
-          subscriptionStatus: (await isComplimentary(user.uid)) ? "active" : subscriptionDetails(accountData, checkedAt).status,
+          subscriptionStatus: (await isComplimentary(user.uid)) ? "active" : accountSubscription(accountData, checkedAt).status,
           activity: activityDetails(presence, checkedAt)
         };
       })),
@@ -105,7 +116,7 @@ export function createAdminService({ auth, db, invalidateAccountCaches, fetchGam
     return {
       uid: user.uid, email: user.email || "", disabled: user.disabled === true,
       createdAt: user.metadata?.creationTime || "", lastSignInAt: user.metadata?.lastSignInTime || "",
-      subscription: { ...(complimentary ? complimentarySubscription(checkedAt) : subscriptionDetails(data, checkedAt)), trialStartedAt: data.trialStartedAt || 0,
+      subscription: { ...(complimentary ? complimentarySubscription(checkedAt) : accountSubscription(data, checkedAt)), trialStartedAt: data.trialStartedAt || 0,
         trialEndsAtOverride: data.trialEndsAtOverride || 0 },
       activity: activityDetails(presence.exists ? presence.data() : {}, checkedAt)
     };
@@ -144,8 +155,15 @@ export function createAdminService({ auth, db, invalidateAccountCaches, fetchGam
     const update = mode === "active"
       ? { plan, planUntil: timestamp, trialEndsAtOverride: 1 }
       : { plan: "", planUntil: 0, trialEndsAtOverride: mode === "trial" ? timestamp : 1 };
+    if (prepareStripePlanChange && (await userData(uid)).stripeBilling) await prepareStripePlanChange(uid);
     await db.runTransaction(async transaction => {
-      activeAccount(await transaction.get(userRef(uid)));
+      const snapshot = await transaction.get(userRef(uid));
+      activeAccount(snapshot);
+      const billing = snapshot.exists && snapshot.data().stripeBilling;
+      if (prepareStripePlanChange && billing &&
+          (billing.checkout || (billing.subscriptionId && !["canceled", "incomplete_expired"].includes(billing.status)))) {
+        fail(409, "Cancel the Stripe subscription and resolve any checkout before changing this plan.");
+      }
       transaction.set(userRef(uid), update, { merge: true });
       transaction.set(auditRef(), audit(actor, "subscription.changed", uid, { mode, plan: update.plan, until: mode === "expired" ? 0 : timestamp }));
     });

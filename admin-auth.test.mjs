@@ -76,10 +76,11 @@ test("admins receive complimentary access without starting a trial or purchasing
   const end = source.indexOf("export function displayName(", start);
   let admin = true, reads = 0;
   const context = {
+    process: { env: {} },
     hasComplimentaryAdminAccess: async () => admin,
     complimentarySubscription: () => ({ status: "active", plan: "administrator", complimentary: true }),
     subscriptionDetails: record => ({ status: record.planUntil > Date.now() ? "active" : "expired", plan: record.plan }),
-    subscriptions: new Map(), subscriptionsDemo: true,
+    subscriptions: new Map(), subscriptionsDemo: true, stripeBillingResolver: null,
     subscriptionPlans: { monthly: { days: 30 } },
     readSubscription: async () => { reads++; return { trialStartedAt: 1, plan: "", planUntil: 0 }; },
     writeSubscription: async () => {}, console,
@@ -98,15 +99,48 @@ test("admins receive complimentary access without starting a trial or purchasing
   assert.equal((await context.getSubscription("admin")).status, "expired");
 });
 
+test("Stripe trial initialization limits seven-day trials to new accounts and preserves existing plans", async () => {
+  const source = readFileSync(new URL("./auth.mjs", import.meta.url), "utf8");
+  const start = source.indexOf("async function stripeTrialRecord(");
+  const end = source.indexOf("async function readSubscription(", start);
+  let record = {}, creation = Date.now();
+  const ref = {};
+  const context = {
+    stripeTrialCutoff: creation - 1000,
+    httpError: (status, message) => Object.assign(new Error(message), { status }),
+    firebase: async () => ({
+      auth: { getUser: async () => ({ metadata: { creationTime: new Date(creation).toISOString() } }) },
+      db: {
+        collection: () => ({ doc: () => ref }),
+        runTransaction: async callback => callback({
+          get: async () => ({ exists: true, data: () => ({ ...record }) }),
+          set: (_, value) => { record = { ...record, ...value }; }
+        })
+      }
+    })
+  };
+  runInNewContext(source.slice(start, end), context);
+  await context.stripeTrialRecord("new");
+  assert.equal(record.trialEndsAtOverride - record.trialStartedAt, 7 * 86400_000);
+  record = { plan: "yearly", planUntil: creation + 30 * 86400_000 };
+  creation -= 60_000;
+  await context.stripeTrialRecord("existing");
+  assert.equal(record.trialStartedAt, 1);
+  assert.equal(record.trialEndsAtOverride, undefined);
+  assert.ok(record.planUntil > Date.now());
+  record = { deleting: true };
+  await assert.rejects(context.stripeTrialRecord("deleting"), { status: 409 });
+});
+
 test("the subscription page hides checkout and explains complimentary access to administrators", () => {
   const source = readFileSync(new URL("./subscribe.html", import.meta.url), "utf8");
   const start = source.indexOf("    function render(sub) {");
   const end = source.indexOf("    async function load()", start);
   const elements = new Map();
-  for (const selector of ["#demo", ".plans", "#back"]) elements.set(selector, { hidden: false });
+  for (const selector of ["#demo", ".plans", "#back", "#sandbox", "#sandbox-portal", "#billing-delete-notice"]) elements.set(selector, { hidden: false });
   const statusBox = { className: "", classList: { add() {} }, children: [], append(...items) { this.children.push(...items); } };
   const context = {
-    statusBox, timer: null, clearInterval() {},
+    statusBox, timer: null, sandboxMode: false, stripeMode: false, clearInterval() {},
     document: {
       querySelector: selector => elements.get(selector),
       createElement: tag => ({ tag, textContent: "" })

@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { adminEnabled, deleteAccount, displayName, firebaseEnabled, firebaseServices, firebaseSignIn, firebaseWebConfig, getAdminSession, getSessionUser, getSubscription, getUserData, hasComplimentaryAdminAccess, invalidateAccountCaches, logIn, logOut, parlayAlertDataKey, parlayAlertTicketsKey, pushDataKey, queueEmail, reportActive, signUp, subscribe, updateUserData } from "./auth.mjs";
+import { adminEnabled, configureStripeBilling, deleteAccount, displayName, firebaseEnabled, firebaseServices, firebaseSignIn, firebaseWebConfig, getAdminSession, getSessionUser, getSubscription, getUserData, hasComplimentaryAdminAccess, invalidateAccountCaches, logIn, logOut, parlayAlertDataKey, parlayAlertTicketsKey, pushDataKey, queueEmail, reportActive, signUp, subscribe, updateUserData } from "./auth.mjs";
 import { randomBytes } from "node:crypto";
 import { addSubscription, removeSubscription, sendTest, startPushChecker, trackerDisplayStatus, vapidPublicKey, pushEnabled } from "./push.mjs";
 import { bestParlayMarkets, buildBestParlay, combineBestParlays, competitionFor, contextParlaySport, filterParlayPeriod, injuredPlayers, nbaRotationEvents, nflGameContext, parlayBooks, parlayRules, propsTtlMs, reviewParlayLeg, selectSlate, smartTicket } from "./best-parlay.mjs";
@@ -17,6 +17,9 @@ import { createPickReports } from "./pick-reports.mjs";
 import { createParlayArchive } from "./parlay-archive.mjs";
 import { createPropOddsHistory } from "./prop-odds-history.mjs";
 import { createTrafficService } from "./traffic.mjs";
+import { sandboxCheckout, sandboxDelete, sandboxPortal, sandboxWebhook, validateSandboxConfig } from "./stripe-sandbox.mjs";
+import { createStripeBilling } from "./stripe-billing.mjs";
+import Stripe from "stripe";
 import soccerSupport from "./soccer.js";
 import tennisSupport from "./tennis.js";
 import moneylineSupport from "./moneyline.js";
@@ -28,6 +31,7 @@ const readExpertFeed = createFeedReader();
 async function adminService() {
   if (!adminEnabled()) throw httpError(503, "Administrator tools are not enabled.");
   return createAdminService({ ...(await firebaseServices()), invalidateAccountCaches, isComplimentary: hasComplimentaryAdminAccess,
+    prepareStripePlanChange: stripeBilling ? async uid => (await stripeBilling()).prepareAdminPlanChange(uid) : undefined,
     fetchGame: (sport, date, home, away) => {
       if ((!liveGameSports.has(sport) && !tennisSupport.isTennis(sport)) || home.length > 100 || away.length > 100) {
         throw httpError(400, "Game is not supported.");
@@ -36,6 +40,37 @@ async function adminService() {
     }, summarizeTracker: trackerDisplayStatus });
 }
 const port = Number(process.env.PORT || 3000);
+const stripeSandbox = process.env.STRIPE_SANDBOX === "1";
+if (stripeSandbox) validateSandboxConfig({ firebaseEnabled, host: process.env.HOST || "127.0.0.1" });
+const stripeBillingMode = process.env.STRIPE_BILLING_MODE || "";
+let stripeBilling;
+if (stripeBillingMode) {
+  const live = stripeBillingMode === "live";
+  const test = stripeBillingMode === "test";
+  const key = String(process.env.STRIPE_SECRET_KEY || "");
+  const secret = String(process.env.STRIPE_WEBHOOK_SECRET || "");
+  const trialCutoff = Date.parse(process.env.STRIPE_TRIAL_CUTOFF || "");
+  const baseUrl = String(process.env.PUBLIC_BASE_URL || "");
+  const monthly = String(process.env.STRIPE_MONTHLY_PRICE_ID || "");
+  const yearly = String(process.env.STRIPE_YEARLY_PRICE_ID || "");
+  if ((!live && !test) || stripeSandbox || !firebaseEnabled ||
+      (live && (process.env.NODE_ENV !== "production" || process.env.FIRESTORE_EMULATOR_HOST ||
+        process.env.FIREBASE_AUTH_EMULATOR_HOST)) ||
+      (test && (process.env.NODE_ENV === "production" || process.env.HOST !== "127.0.0.1" ||
+        process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:8187" ||
+        process.env.FIREBASE_AUTH_EMULATOR_HOST !== "127.0.0.1:9197")) ||
+      !(live ? /^(sk|rk)_live_/ : /^(sk|rk)_test_/).test(key) || !secret.startsWith("whsec_") ||
+      !monthly.startsWith("price_") || !yearly.startsWith("price_") ||
+      !Number.isFinite(trialCutoff) || trialCutoff > Date.now() || !baseUrl) {
+    throw new Error("Stripe billing configuration is invalid or not isolated.");
+  }
+  const client = new Stripe(key, { maxNetworkRetries: 2 });
+  let pending;
+  stripeBilling = () => pending ||= firebaseServices().then(({ db }) => createStripeBilling({
+    db, stripe: client, prices: { monthly, yearly }, webhookSecret: secret, baseUrl, liveMode: live
+  }));
+  configureStripeBilling(stripeBilling, trialCutoff);
+}
 const apiKey = process.env.THE_ODDS_API_KEY;
 const oddsProvider = (process.env.ODDS_PROVIDER || "the-odds-api").trim().toLowerCase();
 if (!["the-odds-api", "sportsdataio"].includes(oddsProvider)) {
@@ -1416,7 +1451,22 @@ function supportContact() {
 }
 
 async function sendPage(response, status, file) {
-  const html = (await readFile(join(directory, file), "utf8")).replaceAll("%SUPPORT_CONTACT%", supportContact());
+  const liveBilling = stripeBillingMode === "live";
+  const replacements = {
+    "%SUPPORT_CONTACT%": supportContact(),
+    "%BILLING_TERMS%": liveBilling
+      ? "New accounts receive a seven-day free trial without a card. After the trial, subscriptions are $9.99 per month or $79.99 per year and renew automatically until cancelled. Stripe collects payment details and displays the price before purchase. Cancel in Manage billing to stop renewal at the end of the current billing period. Access continues during Stripe payment retries. Deleting your account cancels a subscription immediately. Existing demo access is honored until it expires."
+      : "New accounts include a free trial. When it ends, a plan is needed to keep using the full board. Payments are not connected yet: choosing a plan currently activates it for the plan period without any charge, and no card details are collected. If paid plans are introduced, the price, billing period and cancellation terms will be shown before you pay, and these terms will be updated first.",
+    "%BILLING_PRIVACY%": liveBilling
+      ? "Stripe collects and processes payment details. WiselyBet stores billing identifiers and subscription status, but not full card details. We do not ask for or knowingly keep sensitive information such as health or religion."
+      : "We do not collect payment details: payments are not connected yet. We do not ask for or knowingly keep sensitive information such as health, religion or financial account details.",
+    "%BILLING_PROVIDER%": liveBilling ? "<li><strong>Stripe</strong>: checkout, payment processing, subscriptions and billing management.</li>" : "",
+    "%BILLING_RETENTION%": liveBilling
+      ? "Account and saved data are deleted when you delete your account. A minimal account deletion marker is retained to prevent late requests from recreating the account; Stripe may retain billing records under its own legal obligations."
+      : "Account data, saved app data, plan details and phone alert subscriptions: until you delete your account. Deleting it removes them from our database straight away."
+  };
+  let html = await readFile(join(directory, file), "utf8");
+  for (const [placeholder, value] of Object.entries(replacements)) html = html.replaceAll(placeholder, value);
   response.writeHead(status, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": status === 200 ? "no-cache" : "no-store" });
   response.end(html);
 }
@@ -1473,7 +1523,7 @@ ${sections.map(section => `<h2 style="font-size:14px;margin:16px 0 6px;color:${a
   return { subject, text, html };
 }
 
-async function readJsonBody(request, limit = 20_000) {
+async function readRawBody(request, limit) {
   let size = 0;
   const chunks = [];
   for await (const chunk of request) {
@@ -1485,8 +1535,13 @@ async function readJsonBody(request, limit = 20_000) {
     }
     chunks.push(chunk);
   }
+  return Buffer.concat(chunks);
+}
+
+async function readJsonBody(request, limit = 20_000) {
+  const body = await readRawBody(request, limit);
   try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    return JSON.parse(body.toString("utf8"));
   } catch {
     const error = new Error("Invalid JSON.");
     error.status = 400;
@@ -1658,7 +1713,7 @@ const server = createServer(async (request, response) => {
   const requestPath = (request.url || "").split("?")[0];
   if (request.method !== "GET") {
     const adminPostRoutes = ["/api/admin/user", "/api/admin/account-status", "/api/admin/subscription", "/api/admin/notification", "/api/admin/retract", "/api/admin/parlay-proposal", "/api/admin/support-status", "/api/admin/support-open"];
-    const postRoutes = ["/api/traffic", "/api/auth/signup", "/api/auth/login", "/api/auth/logout", "/api/auth/firebase", "/api/send-parlay-email", "/api/subscription/subscribe", "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/feedback", "/api/client-error", "/api/account/delete", "/api/parlay-review", "/api/notifications/dismiss", "/api/notifications/claim", "/api/pick-reports", "/api/pick-reports/remove", "/api/parlay-archive/enable", "/api/parlay-archive/delete", ...adminPostRoutes];
+    const postRoutes = ["/api/traffic", "/api/stripe/webhook", "/api/stripe/portal", "/api/stripe-sandbox/webhook", "/api/stripe-sandbox/portal", "/api/auth/signup", "/api/auth/login", "/api/auth/logout", "/api/auth/firebase", "/api/send-parlay-email", "/api/subscription/subscribe", "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/feedback", "/api/client-error", "/api/account/delete", "/api/parlay-review", "/api/notifications/dismiss", "/api/notifications/claim", "/api/pick-reports", "/api/pick-reports/remove", "/api/parlay-archive/enable", "/api/parlay-archive/delete", ...adminPostRoutes];
     const allowed = (request.method === "POST" && postRoutes.includes(requestPath)) ||
       (request.method === "PUT" && requestPath === "/api/user-data");
     if (!allowed) {
@@ -1667,6 +1722,16 @@ const server = createServer(async (request, response) => {
       return;
     }
     try {
+      if (requestPath === "/api/stripe/webhook") {
+        if (!stripeBilling) return await sendJson(response, 404, { error: "Not found." });
+        await (await stripeBilling()).webhook(await readRawBody(request, 200_000), request.headers["stripe-signature"]);
+        return await sendJson(response, 200, { received: true });
+      }
+      if (requestPath === "/api/stripe-sandbox/webhook") {
+        if (!stripeSandbox) return await sendJson(response, 404, { error: "Not found." });
+        await sandboxWebhook(await readRawBody(request, 200_000), request.headers["stripe-signature"]);
+        return await sendJson(response, 200, { received: true });
+      }
       const origin = request.headers.origin;
       if (origin && origin !== `http://${request.headers.host}` && origin !== `https://${request.headers.host}`) {
         return await sendJson(response, 403, { error: "Cross-origin requests are not allowed." });
@@ -1765,7 +1830,36 @@ const server = createServer(async (request, response) => {
       }
       if (requestPath === "/api/subscription/subscribe") {
         const body = await readJsonBody(request, 500);
+        if (stripeBilling) {
+          if (!origin || !/^application\/json(?:\s*;|$)/i.test(request.headers["content-type"] || "")) {
+            return await sendJson(response, 403, { error: "A same-origin JSON request is required." });
+          }
+          const current = await getSubscription(userKey);
+          if (current.complimentary) return await sendJson(response, 409, { error: "Administrators already have complimentary access." });
+          return await sendJson(response, 200, await (await stripeBilling()).checkout(userKey, String(body?.plan || ""), current));
+        }
+        if (stripeSandbox) {
+          if (!origin || !/^application\/json(?:\s*;|$)/i.test(request.headers["content-type"] || "")) {
+            return await sendJson(response, 403, { error: "A same-origin JSON request is required." });
+          }
+          return await sendJson(response, 200, await sandboxCheckout(userKey, String(body?.plan || ""), await getSubscription(userKey),
+            async () => (await getSessionUser(request)) === userKey));
+        }
         return await sendJson(response, 200, await subscribe(userKey, String(body?.plan || "")));
+      }
+      if (requestPath === "/api/stripe/portal") {
+        if (!stripeBilling) return await sendJson(response, 404, { error: "Not found." });
+        if (!origin || !/^application\/json(?:\s*;|$)/i.test(request.headers["content-type"] || "")) {
+          return await sendJson(response, 403, { error: "A same-origin JSON request is required." });
+        }
+        return await sendJson(response, 200, await (await stripeBilling()).portal(userKey));
+      }
+      if (requestPath === "/api/stripe-sandbox/portal") {
+        if (!stripeSandbox) return await sendJson(response, 404, { error: "Not found." });
+        if (!origin || !/^application\/json(?:\s*;|$)/i.test(request.headers["content-type"] || "")) {
+          return await sendJson(response, 403, { error: "A same-origin JSON request is required." });
+        }
+        return await sendJson(response, 200, await sandboxPortal(userKey));
       }
       if (requestPath === "/api/push/subscribe") {
         await addSubscription(userKey, await readJsonBody(request, 4000));
@@ -1779,12 +1873,24 @@ const server = createServer(async (request, response) => {
       if (requestPath === "/api/feedback") return await handleFeedback(request, response, userKey);
       if (requestPath === "/api/account/delete") {
         if ((await readJsonBody(request, 500))?.confirm !== "DELETE") return await sendJson(response, 400, { error: "Type DELETE to confirm." });
-        await deleteAccount(userKey, response);
+        if (stripeBilling) await (await stripeBilling()).deleteAccount(userKey, () => deleteAccount(userKey, response, true));
+        else if (stripeSandbox) await sandboxDelete(userKey, () => deleteAccount(userKey, response));
+        else await deleteAccount(userKey, response);
         return await sendJson(response, 200, { ok: true });
       }
       if (requestPath === "/api/parlay-review") return await sendJson(response, 200, await reviewParlay(request, userKey, address));
       return await handleSendEmail(request, response);
     } catch (caught) {
+      if (stripeBilling && (requestPath.startsWith("/api/stripe/") ||
+          requestPath === "/api/subscription/subscribe" || requestPath === "/api/account/delete") && !caught.status) {
+        console.error("Stripe billing operation failed:", caught.message);
+        return sendJson(response, 503, { error: "The billing operation could not be completed. Please try again." });
+      }
+      if ((requestPath.startsWith("/api/stripe-sandbox/") || (stripeSandbox && requestPath === "/api/subscription/subscribe") ||
+          (stripeSandbox && requestPath === "/api/account/delete")) && !caught.status) {
+        console.error("Stripe sandbox operation failed:", caught.message);
+        return sendJson(response, 503, { error: "The Stripe sandbox operation failed. Check the local server logs." });
+      }
       if ((requestPath.startsWith("/api/admin/") || requestPath.startsWith("/api/notifications/")) && !caught.status) {
         console.error("Support request failed:", caught.message);
         return sendJson(response, 503, { error: "The request could not be completed. Please try again." });
@@ -1827,6 +1933,11 @@ const server = createServer(async (request, response) => {
     if (url.pathname === "/robots.txt") return sendStatic(response, "text/plain; charset=utf-8", robotsTxt);
 
     const userKey = await getSessionUser(request);
+    if (url.pathname === "/subscribe" && userKey) {
+      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+      response.end(await readFile(join(directory, "subscribe.html")));
+      return;
+    }
     if (userKey) reportActive(userKey);
     if (url.pathname === "/api/admin/access") {
       const admin = userKey ? await getAdminSession(request) : null;
@@ -1859,11 +1970,6 @@ const server = createServer(async (request, response) => {
     // Premium = signed in with an active trial or subscription; an expired trial falls back to the guest preview.
     const sub = userKey ? await getSubscription(userKey) : null;
     const premium = Boolean(sub && sub.status !== "expired");
-    if (url.pathname === "/subscribe" && userKey) {
-      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-      response.end(await readFile(join(directory, "subscribe.html")));
-      return;
-    }
     if (url.pathname === "/api/subscription" && userKey) return await sendJson(response, 200, sub);
     if (url.pathname === "/login") {
       if (userKey) {

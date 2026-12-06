@@ -92,6 +92,86 @@ let server;
 before(async () => { server = await startServer(); });
 after(async () => { await server?.stop(); });
 
+test("sandbox creates a seven-day trial and protects checkout and webhook endpoints", async () => {
+  const sandbox = await startServer({
+    STRIPE_SANDBOX: "1",
+    STRIPE_TEST_SECRET_KEY: "sk_test_placeholder",
+    STRIPE_TEST_WEBHOOK_SECRET: "whsec_placeholder"
+  });
+  try {
+    const signup = await fetch(`${sandbox.base}/api/auth/signup`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "sandbox-user", password })
+    });
+    assert.equal(signup.status, 200);
+    const cookie = sessionCookie(signup);
+    assert.ok(cookie);
+    const sub = await (await fetch(`${sandbox.base}/api/subscription`, { headers: { Cookie: cookie } })).json();
+    assert.equal(sub.status, "trial");
+    assert.equal(sub.sandbox, true);
+    assert.ok(sub.remainingMs > 7 * 86400_000 - 10_000 && sub.remainingMs <= 7 * 86400_000);
+    const checkout = await fetch(`${sandbox.base}/api/subscription/subscribe`, {
+      method: "POST", headers: { Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ plan: "monthly" })
+    });
+    assert.equal(checkout.status, 403);
+    const webhook = await fetch(`${sandbox.base}/api/stripe-sandbox/webhook`, { method: "POST", body: "{}" });
+    assert.equal(webhook.status, 400);
+  } finally {
+    await sandbox.stop();
+  }
+});
+
+test("live Stripe billing refuses Firebase emulator configuration", async () => {
+  for (const emulator of ["FIRESTORE_EMULATOR_HOST", "FIREBASE_AUTH_EMULATOR_HOST"]) {
+    const child = spawn(process.execPath, [join(directory, "server.mjs")], {
+      cwd: directory,
+      env: {
+        ...process.env, HOST: "127.0.0.1", PORT: "0", NODE_ENV: "production",
+        FIREBASE_KEY_JSON: "{}", FIREBASE_WEB_JSON: "{}", STRIPE_SANDBOX: "",
+        STRIPE_BILLING_MODE: "live", STRIPE_SECRET_KEY: "sk_live_placeholder",
+        STRIPE_WEBHOOK_SECRET: "whsec_placeholder", STRIPE_MONTHLY_PRICE_ID: "price_month",
+        STRIPE_YEARLY_PRICE_ID: "price_year", STRIPE_TRIAL_CUTOFF: "2020-01-01",
+        PUBLIC_BASE_URL: "https://example.test", FIRESTORE_EMULATOR_HOST: "",
+        FIREBASE_AUTH_EMULATOR_HOST: "", [emulator]: "127.0.0.1:8187"
+      },
+      stdio: ["ignore", "ignore", "pipe"]
+    });
+    let output = "";
+    child.stderr.on("data", chunk => { output += chunk; });
+    const timeout = setTimeout(() => child.kill(), 3000);
+    const [code] = await once(child, "exit");
+    clearTimeout(timeout);
+    assert.notEqual(code, 0);
+    assert.match(output, /Stripe billing configuration is invalid or not isolated/);
+  }
+});
+
+test("legal pages describe the configured billing mode", async () => {
+  const demoTerms = await (await fetch(`${server.base}/terms`)).text();
+  const demoPrivacy = await (await fetch(`${server.base}/privacy`)).text();
+  assert.match(demoTerms, /Payments are not connected yet/);
+  assert.match(demoPrivacy, /We do not collect payment details/);
+  const live = await startServer({
+    NODE_ENV: "production", FIREBASE_KEY_JSON: "{}", FIREBASE_WEB_JSON: "{}",
+    STRIPE_SANDBOX: "", STRIPE_BILLING_MODE: "live", STRIPE_SECRET_KEY: "sk_live_placeholder",
+    STRIPE_WEBHOOK_SECRET: "whsec_placeholder", STRIPE_MONTHLY_PRICE_ID: "price_month",
+    STRIPE_YEARLY_PRICE_ID: "price_year", STRIPE_TRIAL_CUTOFF: "2020-01-01",
+    PUBLIC_BASE_URL: "https://example.test", FIRESTORE_EMULATOR_HOST: "", FIREBASE_AUTH_EMULATOR_HOST: ""
+  });
+  try {
+    const terms = await (await fetch(`${live.base}/terms`)).text();
+    const privacy = await (await fetch(`${live.base}/privacy`)).text();
+    assert.match(terms, /\$9\.99 per month or \$79\.99 per year/);
+    assert.match(terms, /renew automatically until cancelled/);
+    assert.match(privacy, /Stripe collects and processes payment details/);
+    assert.match(privacy, /minimal account deletion marker/);
+    assert.doesNotMatch(terms + privacy, /%BILLING_[A-Z]+%/);
+  } finally {
+    await live.stop();
+  }
+});
+
 test("player performance validates input and reports missing provider configuration", async () => {
   const query = new URLSearchParams({ sport: "basketball_nba", player: "Jaylen Brown", home: "Boston Celtics",
     away: "New York Knicks", start: new Date().toISOString() });

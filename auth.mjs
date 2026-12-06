@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hasAdminAccess, verifyAdminCookie } from "./admin-auth.mjs";
 import { archiveSelections } from "./parlay-archive.mjs";
+import { sandboxEntitlement } from "./stripe-sandbox.mjs";
 
 const dataDirectory = process.env.DATA_DIR || join(dirname(fileURLToPath(import.meta.url)), "data");
 const usersFile = join(dataDirectory, "users.json");
@@ -49,7 +50,11 @@ function firebase() {
     const { initializeApp, cert } = await import("firebase-admin/app");
     const { getAuth } = await import("firebase-admin/auth");
     const { getFirestore } = await import("firebase-admin/firestore");
-    const app = initializeApp({ credential: cert(readServiceAccount()) });
+    const app = process.env.STRIPE_BILLING_MODE === "test" &&
+      process.env.FIRESTORE_EMULATOR_HOST === "127.0.0.1:8187" &&
+      process.env.FIREBASE_AUTH_EMULATOR_HOST === "127.0.0.1:9197"
+      ? initializeApp({ projectId: "demo-wiselybet-test" })
+      : initializeApp({ credential: cert(readServiceAccount()) });
     return { auth: getAuth(app), db: getFirestore(app) };
   })();
   return firebasePromise;
@@ -246,6 +251,10 @@ export async function signUp(body, response, address) {
   if (Object.keys(users).length >= 500) throw httpError(403, "Sign-ups are closed.");
   const salt = randomBytes(16).toString("hex");
   users[key] = { username, salt, hash: hashPassword(password, salt), createdAt: new Date().toISOString(), data: {} };
+  if (process.env.STRIPE_SANDBOX === "1") {
+    users[key].trialStartedAt = Date.now();
+    users[key].trialEndsAtOverride = users[key].trialStartedAt + 7 * 86_400_000;
+  }
   await startSession(response, key);
   return { username };
 }
@@ -286,7 +295,7 @@ export async function logOut(request, response) {
 
 // Permanently deletes the account and everything saved with it: synced data, phone alert subscriptions,
 // presence and plan records. Every session of the account stops working.
-export async function deleteAccount(userKey, response) {
+export async function deleteAccount(userKey, response, preserveBillingMarker = false) {
   if (firebaseEnabled) {
     const { auth, db } = await firebase();
     // Blocks late saves (a closing tab, a phone alert check) from recreating the record while it is deleted.
@@ -309,7 +318,9 @@ export async function deleteAccount(userKey, response) {
       await deleteMatches("adminAudit", "target");
       await deleteMatches("adminAudit", "actor");
       await db.collection("adminAccess").doc(userKey).delete();
-      await Promise.all([db.collection("users").doc(userKey).delete(), db.collection("presence").doc(userKey).delete()]);
+      const userRef = db.collection("users").doc(userKey);
+      await Promise.all([preserveBillingMarker ? userRef.set({ deleting: true }) : userRef.delete(),
+        db.collection("presence").doc(userKey).delete()]);
       await auth.deleteUser(userKey).catch(error => {
         if (error?.code !== "auth/user-not-found") throw error;
       });
@@ -478,6 +489,36 @@ export const subscriptionPlans = {
 // No payment provider is connected yet, so subscribing is a demo unless this is turned off.
 export const subscriptionsDemo = process.env.SUBSCRIPTIONS_DEMO !== "0";
 const subscriptions = new Map();
+let stripeBillingResolver;
+let stripeTrialCutoff;
+
+export function configureStripeBilling(resolver, trialCutoff) {
+  stripeBillingResolver = resolver;
+  stripeTrialCutoff = trialCutoff;
+}
+
+async function stripeTrialRecord(userKey) {
+  const { auth, db } = await firebase();
+  const user = await auth.getUser(userKey);
+  const createdAt = Date.parse(user.metadata.creationTime);
+  if (!Number.isFinite(createdAt)) throw httpError(503, "Unable to verify the account's trial eligibility.");
+  const ref = db.collection("users").doc(userKey);
+  return db.runTransaction(async transaction => {
+    const snapshot = await transaction.get(ref);
+    const record = snapshot.exists ? snapshot.data() : {};
+    if (record.deleting) throw httpError(409, "Account deletion is in progress.");
+    if (!record.trialStartedAt && !record.trialEndsAtOverride) {
+      const eligible = createdAt >= stripeTrialCutoff && createdAt <= Date.now() + 60_000;
+      record.trialStartedAt = eligible ? createdAt : 1;
+      if (eligible) record.trialEndsAtOverride = createdAt + 7 * 86_400_000;
+      transaction.set(ref, {
+        trialStartedAt: record.trialStartedAt,
+        ...(eligible ? { trialEndsAtOverride: record.trialEndsAtOverride } : {})
+      }, { merge: true });
+    }
+    return record;
+  });
+}
 
 async function readSubscription(userKey) {
   if (firebaseEnabled) {
@@ -489,7 +530,8 @@ async function readSubscription(userKey) {
   }
   await load();
   const user = users[userKey] || {};
-  return { trialStartedAt: user.trialStartedAt || 0, plan: user.plan || "", planUntil: user.planUntil || 0 };
+  return { trialStartedAt: user.trialStartedAt || 0, trialEndsAtOverride: user.trialEndsAtOverride || 0,
+    plan: user.plan || "", planUntil: user.planUntil || 0 };
 }
 
 async function writeSubscription(userKey, record) {
@@ -537,6 +579,14 @@ export async function hasComplimentaryAdminAccess(userKey) {
 
 export async function getSubscription(userKey) {
   if (await hasComplimentaryAdminAccess(userKey)) return complimentarySubscription();
+  if (stripeBillingResolver) {
+    const record = await stripeTrialRecord(userKey);
+    const stripeSub = await (await stripeBillingResolver()).entitlement(userKey);
+    if (stripeSub) return { ...stripeSub, trialEndsAt: 0, remainingMs: 0, serverNow: Date.now() };
+    return { ...subscriptionDetails(record), billingProvider: "stripe" };
+  }
+  const stripeSub = process.env.STRIPE_SANDBOX === "1" ? await sandboxEntitlement(userKey) : null;
+  if (stripeSub) return { ...stripeSub, trialEndsAt: 0, remainingMs: 0, serverNow: Date.now() };
   let record = subscriptions.get(userKey);
   if (!record) {
     try {
@@ -553,7 +603,7 @@ export async function getSubscription(userKey) {
     }
     subscriptions.set(userKey, record);
   }
-  return subscriptionDetails(record);
+  return { ...subscriptionDetails(record), ...(process.env.STRIPE_SANDBOX === "1" ? { sandbox: true } : {}) };
 }
 
 export async function subscribe(userKey, planKey) {
