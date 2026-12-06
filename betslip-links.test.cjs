@@ -12,12 +12,12 @@ function slice(start, end) {
   return html.slice(from, to);
 }
 const code = [
-  slice("    // Sportsbooks only hand out a betslip link per pick.", "    function sportsbookTitle(key) {"),
+  slice("    function sportsbookSelectionIdentity(", "    function sportsbookTitle(key) {"),
   slice("    function safeLink(value) {", "    function fillStateOptions(select) {")
 ].join("\n");
 const settings = { parlayState: "" };
 const page = runInNewContext(`${code}
-({ combineBetslipLinks, resolveBookLink });`, { URL, settings });
+({ combineBetslipLinks, completeBetslipLink, resolveBookLink, sportsbookSelectionIdentity });`, { URL, settings });
 
 const betrivers = outcome => `https://{state}.betrivers.com/?page=sportsbook#event/1028744840?coupon={pickType}|${outcome}|{wagerAmount}`;
 
@@ -43,4 +43,28 @@ test("links with an unknown placeholder or another protocol are dropped", () => 
   assert.equal(page.resolveBookLink("https://sportsbook.example.com/?bet={betId}"), "");
   assert.equal(page.resolveBookLink("http://sportsbook.example.com/"), "");
   assert.equal(page.resolveBookLink("https://sportsbook.draftkings.com/event/1?outcomes=0QA1"), "https://sportsbook.draftkings.com/event/1?outcomes=0QA1");
+});
+
+test("only identifiable single-selection links can be presented as direct bets", () => {
+  const identity = page.sportsbookSelectionIdentity;
+  assert.ok(identity("draftkings", "https://sportsbook.draftkings.com/?outcomes=0QA1%232"));
+  assert.ok(identity("fanduel", "https://sportsbook.fanduel.com/addToBetslip?marketId=1&selectionId=2"));
+  assert.equal(identity("draftkings", "https://sportsbook.draftkings.com/event/1"), "");
+  assert.equal(identity("draftkings", "https://sportsbook.draftkings.com/?outcomes=1+2"), "");
+  assert.equal(identity("draftkings", "https://example.com/?outcomes=1"), "");
+  assert.equal(identity("fanduel", "https://sportsbook.fanduel.com/?marketId=1&selectionId=2&selectionId=3"), "");
+});
+
+test("combined links require one unique selection per leg and compatible link context", () => {
+  const dk = id => `https://sportsbook.draftkings.com/?outcomes=${id}`;
+  assert.equal(page.combineBetslipLinks("draftkings", [dk("1"), dk("2")]),
+    "https://sportsbook.draftkings.com/?outcomes=1+2");
+  assert.equal(page.completeBetslipLink("draftkings", [dk("1")], 2), "");
+  assert.equal(page.completeBetslipLink("draftkings", [dk("1"), dk("2")], 2),
+    "https://sportsbook.draftkings.com/?outcomes=1+2");
+  assert.equal(page.combineBetslipLinks("draftkings", [dk("1"), dk("1")]), "");
+  assert.equal(page.combineBetslipLinks("draftkings", [dk("1"), dk("2") + "&extra=1"]), "");
+  assert.equal(page.combineBetslipLinks("draftkings", [dk("1"), dk("2").replace(".com/?", ".com/event/1?")]), "");
+  const otherEvent = page.resolveBookLink(betrivers("4396572499").replace("1028744840", "999"), "PA");
+  assert.equal(page.combineBetslipLinks("betrivers", [page.resolveBookLink(betrivers("4396572427"), "PA"), otherEvent]), "");
 });

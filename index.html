@@ -7053,7 +7053,10 @@
       renderBestParlayStats(legs, data, removed.length);
       renderPayoutPreview();
       // Only a leg's own link in "All legs" opens the sportsbook; the main button tracks (syncBestParlayTracked).
-      renderBestParlayDetails(legs, data, legs.map(leg => resolveBookLink(leg.link)), removed);
+      renderBestParlayDetails(legs, data, legs.map(leg => {
+        const link = resolveBookLink(leg.link);
+        return sportsbookSelectionIdentity(data.book, link) ? link : "";
+      }), removed);
       countChangedBestParlayChances(before);
       state.renderedAt = Date.now();
     }
@@ -7111,7 +7114,7 @@
         item.style.setProperty("--bp-i", String(index));
         const legSport = leg.sport || sport;
         const row = createBestParlayLeg(leg, index + 1, legSport, book, true, Boolean(data.previous), legs);
-        const href = direct[index] || resolveBookLink(leg.marketLink) || resolveBookLink(leg.eventLink);
+        const href = direct[index] || resolveBookLink(leg.link) || resolveBookLink(leg.marketLink) || resolveBookLink(leg.eventLink);
         if (href && !data.previous) {
           const link = element("a", "bp-leg-link");
           link.href = href;
@@ -7683,8 +7686,9 @@
         const pick = reviewedPicks.get(identity);
         const moved = holder && pick?.review?.parlay === holder.id && pick.review.to === pick.target && pick.review.from !== pick.target ? pick : null;
         const movedLink = moved ? resolveBookLink(moved.review.link) : "";
-        const direct = moved ? Boolean(movedLink) : link.dataset.direct === "true";
-        const href = reviewing ? "" : movedLink || link.dataset.href || "";
+        const direct = moved ? Boolean(sportsbookSelectionIdentity(book, movedLink)) : link.dataset.direct === "true";
+        const fallback = moved && link.dataset.direct === "true" ? "" : link.dataset.href || "";
+        const href = reviewing ? "" : movedLink || fallback;
         if (href) {
           if (link.getAttribute("href") !== href) link.href = href;
         } else link.removeAttribute("href");
@@ -10602,11 +10606,36 @@
       { key: "betus", title: "BetUS", home: "" }
     ];
     const sportsbookTitles = new Map(sportsbooks.map(book => [book.key, book.title]));
+    function sportsbookSelectionIdentity(book, link) {
+      let url;
+      try { url = new URL(link); } catch { return ""; }
+      const domains = { draftkings: "draftkings.com", fanduel: "fanduel.com", betmgm: "betmgm.com",
+        williamhill_us: "caesars.com", betrivers: "betrivers.com", espnbet: "espnbet.com" };
+      const domain = domains[book];
+      if (url.protocol !== "https:" || url.username || url.password || !domain ||
+          (url.hostname !== domain && !url.hostname.endsWith(`.${domain}`))) return "";
+      const value = name => {
+        const keys = [...url.searchParams.keys()].filter(key => key === name || key.startsWith(`${name}[`));
+        if (keys.length !== 1 || ![name, `${name}[0]`].includes(keys[0])) return "";
+        const all = url.searchParams.getAll(keys[0]);
+        return all.length === 1 ? all[0] : "";
+      };
+      let ids;
+      if (book === "draftkings") ids = [value("outcomes")];
+      else if (book === "fanduel") ids = [value("marketId"), value("selectionId")];
+      else if (book === "williamhill_us") ids = [value("selectionIds")];
+      else if (book === "betmgm") ids = [value("options")];
+      else if (book === "espnbet") ids = [value("market_selection_id")];
+      else ids = [/^#event\/[^?]+\?coupon=single\|([^|]+)\|/.exec(url.hash)?.[1]];
+      return ids.every(id => id && !/[\s,+|]/.test(id)) ? JSON.stringify(ids) : "";
+    }
     // Sportsbooks only hand out a betslip link per pick. These books accept several selections in one link,
     // so the picks' own betslip links are merged into one that loads the whole parlay. Returns "" when the
     // book has no multi-pick format or a link doesn't look as expected.
     function combineBetslipLinks(book, links) {
       if (!links.length) return "";
+      const identities = links.map(link => sportsbookSelectionIdentity(book, link));
+      if (identities.some(id => !id) || new Set(identities).size !== identities.length) return "";
       if (links.length === 1) return links[0];
       let urls;
       try {
@@ -10615,7 +10644,15 @@
         return "";
       }
       const [first] = urls;
-      if (urls.some(url => url.origin !== first.origin)) return "";
+      if (urls.some(url => url.origin !== first.origin || url.pathname !== first.pathname)) return "";
+      const parameters = {
+        fanduel: ["marketId", "selectionId"], draftkings: ["outcomes"], williamhill_us: ["selectionIds"],
+        betmgm: ["options"], espnbet: ["market_selection_id"]
+      };
+      if (book === "betrivers") {
+        if (urls.some(url => url.search !== first.search)) return "";
+      } else if (!parameters[book] || urls.some(url => [...url.searchParams.keys()]
+        .some(key => !parameters[book].some(name => key === name || key === `${name}[0]`)))) return "";
       const values = name => {
         const found = urls.map(url => url.searchParams.get(name) ?? url.searchParams.get(`${name}[0]`));
         return found.every(Boolean) ? found : null;
@@ -10652,7 +10689,7 @@
           // Kambi coupons sit in the hash ("#event/{id}?coupon=single|{outcome}|"); a combination lists every outcome.
           const outcomes = urls.map(url => /^#event\/[^?]+\?coupon=[^|]*\|([^|]+)\|/.exec(url.hash)?.[1]);
           const event = /^#event\/([^?]+)/.exec(first.hash)?.[1];
-          if (!event || !outcomes.every(Boolean)) return "";
+          if (!event || !outcomes.every(Boolean) || urls.some(url => !url.hash.startsWith(`#event/${event}?`))) return "";
           return `${first.origin}${first.pathname}${first.search}#event/${event}?coupon=combination|${outcomes.join(",")}|`;
         }
         case "espnbet": {
@@ -10662,6 +10699,9 @@
         default:
           return "";
       }
+    }
+    function completeBetslipLink(book, links, legCount) {
+      return legCount > 0 && links.length === legCount ? combineBetslipLinks(book, links) : "";
     }
     function sportsbookTitle(key) {
       return sportsbookTitles.get(key) || key;
@@ -10732,6 +10772,7 @@
       const better = (a, b) => (a.direct !== b.direct ? (a.direct ? a : b) : (Number(a.price) >= Number(b.price) ? a : b));
       const byPoint = new Map();
       for (const offer of offers) {
+        if (Math.abs(offer.point - Math.floor(offer.point) - 0.5) > 1e-9) continue;
         const seen = byPoint.get(offer.point);
         byPoint.set(offer.point, seen ? better(seen, offer) : offer);
       }
@@ -10829,7 +10870,7 @@
               point,
               price: Number(outcome.price),
               link: safeLink(outcome.link) || safeLink(propMarket.link) || eventLink,
-              direct: Boolean(safeLink(outcome.link))
+              direct: Boolean(sportsbookSelectionIdentity(book, resolveBookLink(outcome.link)))
             });
           }
         }
@@ -10894,7 +10935,11 @@
       renderTrackers();
     }
     function bookSuggestionPending(tracker, info) {
-      return Boolean(info?.suggest) && !suggestionsSettled(tracker) && tracker.target !== info.suggest.target && tracker.dismissedLine !== suggestionId(info.suggest);
+      return Boolean(info?.suggest) && !suggestionsSettled(tracker) && !bookSuggestionMatches(tracker, info.suggest) && tracker.dismissedLine !== suggestionId(info.suggest);
+    }
+    function bookSuggestionMatches(tracker, suggest) {
+      return Boolean(suggest) && tracker.target === suggest.target &&
+        (suggest.kind === "exact" || (tracker.bookLine?.book === suggest.book && tracker.bookLine.point === suggest.point));
     }
     function removalSuggestionPending(tracker, info, book) {
       return Boolean(info?.suggestRemove) && !suggestionsSettled(tracker) && tracker.dismissedLine !== removalSuggestionId(book);
@@ -11395,13 +11440,13 @@
       const stateMissing = wantsState && !bettingStateName(settings.parlayState);
       const legLinks = legs.map(item => {
         const info = state?.legs.get(item.key);
-        const link = info?.suggest && item.target === info.suggest.target ? resolveBookLink(info.link) : "";
+        const link = bookSuggestionMatches(item, info?.suggest) ? resolveBookLink(info.link) : "";
         return link ? { ...info, link } : null;
       }).filter(Boolean);
       const directLinks = legLinks.filter(info => info.direct).map(info => info.link);
-      const slipLink = combineBetslipLinks(parlay.sportsbook, directLinks);
+      const slipLink = completeBetslipLink(parlay.sportsbook, directLinks, legs.length);
       const carried = slipLink ? directLinks.length : 0;
-      const href = slipLink || resolveBookLink(state?.eventLink) || home || legLinks[0]?.link || "";
+      const href = slipLink || home;
       const openLabel = !carried
         ? `Open in ${title} ↗`
         : carried === legs.length
@@ -11410,14 +11455,14 @@
       const open = element("a", "tracker-book-open", openLabel);
       open.target = "_blank";
       open.rel = "noopener noreferrer";
-      if (carried) open.title = `Loads ${carried === legs.length ? "every pick" : `${carried} of ${legs.length} picks`} into your ${title} betslip`;
+      if (carried) open.title = `Review every pick in ${title} before placing a bet; the sportsbook may change or reject selections.`;
       if (href) {
         open.href = href;
         // After the click, so the sportsbook tab opens before the window redraws.
         followOnOpen(open, () => window.setTimeout(() => finishParlaySportsbookOpen(parlay), 0));
       } else {
         open.setAttribute("aria-disabled", "true");
-        open.title = `No ${title} link is available yet`;
+        open.title = `No complete betslip link or ${title} homepage is available`;
       }
       const controls = wantsState ? [select, createStateSelect(), open] : [select, open];
       const selectionTimer = element("span", "tracker-book-timer");
@@ -11448,12 +11493,12 @@
           : !hasDirect
           ? `${title} doesn't provide direct betslip links for these picks. Open ${title} and add the available picks to your betslip.`
           : legs.length === 1
-            ? `Open adds this pick to your ${title} betslip.`
+            ? `Open the link, then check the pick and line in ${title} before placing a bet.`
             : carried === legs.length
-              ? `Open loads all ${carried} picks into your ${title} betslip. Check that ${title} shows them as a parlay before placing the bet.`
+              ? `Check every pick, side and line in ${title}, and make sure no old picks remain in the betslip before placing a bet.`
               : carried
                 ? `Open loads ${carried} of ${legs.length} picks into your ${title} betslip. Add the rest with the link on each pick, then choose Parlay.`
-                : `${title} doesn't accept a whole parlay from one link. Tap Add on each leg to place it in your ${title} betslip, then choose Parlay.`;
+                : `A complete parlay link isn't available. Add each pick at ${title}, then check every side and line and remove any old picks before betting.`;
         status.append(element("p", "", state.error ? `${state.error} ` : guidance));
         if (pending.length) {
           const note = element("p", "tracker-book-pending", `${pending.length} ${pending.length === 1 ? "line change is" : "line changes are"} suggested for ${title}. Nothing changes unless you accept; unanswered suggestions hide after a minute.`);
@@ -11471,7 +11516,7 @@
           const info = state.legs.get(tracker.key) || {};
           const short = trackerStats[tracker.stat].short;
           const suggest = info.suggest;
-          const matched = suggest && tracker.target === suggest.target;
+          const matched = bookSuggestionMatches(tracker, suggest);
           const isPending = bookSuggestionPending(tracker, info);
           const removePending = removalSuggestionPending(tracker, info, parlay.sportsbook);
           // Once the user answers (or the suggestion times out) the leg goes back to a plain row.
@@ -11481,7 +11526,9 @@
           let text;
           const sideWord = isUnderPick(tracker) ? "Under" : "Over";
           if (removePending || settledMissing) text = `⚠ ${tracker.name} ${pickGoal(tracker)}${tracker.stat === "ML" ? "" : ` ${short}`}: ${info.missing}`;
-          else if (isPending) text = `↻ ${tracker.name} ${short}: ${verb} ${pickGoal(tracker)} → ${pickGoal(tracker, suggest.target)} (${sideWord} ${suggest.point}, ${formatAmericanOdds(suggest.price)})`;
+          else if (isPending) text = tracker.target === suggest.target
+            ? `↻ ${tracker.name} ${short}: ${title} offers ${sideWord} ${suggest.point} instead of ${sideWord} ${tracker.target - 0.5} (${formatAmericanOdds(suggest.price)}).`
+            : `↻ ${tracker.name} ${short}: ${verb} ${pickGoal(tracker)} → ${pickGoal(tracker, suggest.target)} (${sideWord} ${suggest.point}, ${formatAmericanOdds(suggest.price)})`;
           else if (matched) {
             const changedFrom = tracker.requestedTarget !== undefined && tracker.bookLine?.book === suggest.book
               ? ` (${tracker.bookLine.kind === "higher" ? "raised" : "lowered"} from ${pickGoal(tracker, tracker.requestedTarget)}, ${formatAmericanOdds(suggest.price)})`
@@ -11519,7 +11566,7 @@
             item.append(timer);
           }
           const legLink = matched ? resolveBookLink(info.link) : "";
-          if (legLink && legs.length > 1) {
+          if (legLink && (legs.length > 1 || !info.direct)) {
             const add = element("a", "", info.direct ? "Add ↗" : "Find ↗");
             add.href = legLink;
             add.target = "_blank";
@@ -14871,7 +14918,7 @@
         const legLink = legInfo?.link ? resolveBookLink(legInfo.link) : "";
         const reviewNote = parlayReviewNote(tracker);
         if (reviewNote) card.append(reviewNote);
-        if (snapshot.state !== "post" && legLink && legInfo.suggest && tracker.target === legInfo.suggest.target && !parlayReviewRunning(legParlay)) {
+        if (snapshot.state !== "post" && legLink && bookSuggestionMatches(tracker, legInfo.suggest) && !parlayReviewRunning(legParlay)) {
             const bookTitle = legBook.title || sportsbookTitle(legParlay.sportsbook);
             const add = element("a", "tracker-book-add", legInfo.direct ? `Add to ${bookTitle} betslip ↗` : `Find at ${bookTitle} ↗`);
             add.href = legLink;

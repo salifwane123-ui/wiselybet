@@ -153,6 +153,16 @@ test("shared reports use only manually entered results and require explicit conf
   assert.equal(requests[0].body.pickKey, JSON.stringify(["game1-player-pts", 20]));
 });
 
+test("a sportsbook line with the same threshold but a different point requires acceptance", () => {
+  const tracker = { key: "rounding", parlay: "rounding-parlay", target: 2 };
+  const suggest = { book: "draftkings", target: 2, point: 1, kind: "lower" };
+  context.parlays.push({ id: "rounding-parlay" });
+  assert.equal(page.bookSuggestionPending(tracker, { suggest }), true);
+  tracker.bookLine = { book: "draftkings", point: 1 };
+  assert.equal(page.bookSuggestionPending(tracker, { suggest }), false);
+  context.parlays.pop();
+});
+
 test("historical suggested parlays cannot enter the tracker as current picks", () => {
   assert.throws(() => page.trackBestParlayPicks([], { previous: true }, true), /Previous suggestions are read-only/);
 });
@@ -1025,6 +1035,8 @@ test("book lines move to the easier side for each pick", () => {
   assert.deepEqual(pick([[23.5, 1.8]], "under"), [23.5, "lower"]);
   assert.deepEqual(pick([[23.5, 2.4]], "under"), [23.5, "remove"]);
   assert.deepEqual(pick([[25.5, 1.8]], "over"), [25.5, "higher"]);
+  assert.deepEqual(pick([[24, 1.8]], "over"), [null, "remove"]);
+  assert.deepEqual(pick([[24.25, 1.8]], "under"), [null, "remove"]);
 });
 
 test("parlays exclude a user-confirmed void and do not settle an unconfirmed leg", () => {
@@ -1699,11 +1711,14 @@ test("while the expert review runs the suggestion's sportsbook links stay off, t
     fakeLegLink({ player: "Jayson Tatum", identity: second.identity, href: "https://sportsbook.draftkings.com/slip/2", direct: "true" })
   ];
   const account = { ...context.window, wiselyPremium: true, wiselyUser: { uid: "u1" } };
+  const sportsbookSelectionIdentity = runInNewContext(
+    slice("    function sportsbookSelectionIdentity(", "    // Sportsbooks only hand out a betslip link per pick.") +
+      "; sportsbookSelectionIdentity", { URL });
   const node = (tag, className = "", text = "") => ({ tag, className, textContent: text, dataset: {}, children: [], setAttribute: noop,
     append(...items) { this.children.push(...items); } });
   withGlobals({
     window: account, bestParlayState: { shown: { legs: [brunson, tatum], data: draftkings } }, bpDetails: { querySelectorAll: () => links },
-    bpTrackButton: button, bpTrackLabel: label, bpReview: banner, element: node, resolveBookLink: link => link
+    bpTrackButton: button, bpTrackLabel: label, bpReview: banner, element: node, resolveBookLink: link => link, sportsbookSelectionIdentity
   }, () => {
     // Not tracked yet: the links open the sportsbook as usual.
     context.syncBestParlayTracked();
@@ -1728,7 +1743,7 @@ test("while the expert review runs the suggestion's sportsbook links stay off, t
     // Done: Brunson moved from 25+ to 23+ and links straight to that line; Tatum kept his pick and link.
     const moved = context.trackers.find(item => item.name === "Jalen Brunson");
     moved.target = 23;
-    moved.review = { parlay: parlay.id, status: "updated", from: 25, to: 23, link: "https://sportsbook.draftkings.com/slip/23",
+    moved.review = { parlay: parlay.id, status: "updated", from: 25, to: 23, link: "https://sportsbook.draftkings.com/?outcomes=23",
       estimate: 0.79, fromEstimate: 0.62, current: 18, projected: 25.7,
       basis: { source: "live-blend", books: 2 }, notes: [{ text: "Close game with 6 minutes left." }] };
     parlay.review = { status: "done", at: clock, book: "draftkings", changed: 1, out: 0, unread: 0, reviewed: 2 };
@@ -1736,7 +1751,7 @@ test("while the expert review runs the suggestion's sportsbook links stay off, t
     assert.equal(label.textContent, "Reviewed · in your tracker");
     assert.deepEqual([...classes], ["is-tracked"]);
     assert.deepEqual(links.map(link => [link.getAttribute("href"), link.getAttribute("aria-disabled"), link.textContent]), [
-      ["https://sportsbook.draftkings.com/slip/23", null, "✓ Added"], ["https://sportsbook.draftkings.com/slip/2", null, "✓ Added"]
+      ["https://sportsbook.draftkings.com/?outcomes=23", null, "✓ Added"], ["https://sportsbook.draftkings.com/slip/2", null, "✓ Added"]
     ]);
     assert.match(links[0].title, /moved Jalen Brunson to Over 22\.5/);
     assert.equal(banner.children[0].textContent, "✓ Expert review done: 1 target updated. The DraftKings links use the reviewed lines.");
@@ -1753,6 +1768,10 @@ test("while the expert review runs the suggestion's sportsbook links stay off, t
     banner.dataset.key = "";
     context.syncBestParlayTracked();
     assert.deepEqual([links[0].getAttribute("href"), links[0].textContent], ["https://sportsbook.draftkings.com/event/1", "✓ Tracking"]);
+    links[0].dataset.direct = "true";
+    links[0].dataset.href = "https://sportsbook.draftkings.com/?outcomes=old";
+    context.syncBestParlayTracked();
+    assert.equal(links[0].getAttribute("href"), null);
     moved.target = 21;
     context.syncBestParlayTracked();
     assert.match(banner.children[1].textContent, /Details are unavailable/);

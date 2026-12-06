@@ -153,8 +153,10 @@ export function createSportsGameOdds({ client, now = Date.now } = {}) {
           const key = alternate ? alternateKey : market;
           if (!requested.has(key)) continue;
           const outcome = { name, price, ...(point !== null ? { point } : {}), ...(description ? { description } : {}) };
-          const url = cleanLink(quote.deeplink || book.deeplink);
-          if (url) outcome.link = url;
+          const url = cleanLink(quote.deeplink);
+          const mainUrl = alternate ? cleanLink(book.deeplink) : "";
+          // A shared main-line deeplink can select a different line in the sportsbook.
+          if (url && (!alternate || url !== mainUrl)) outcome.link = url;
           const groupId = JSON.stringify([label[0], key]);
           let group = grouped.get(groupId);
           if (!group) {

@@ -13,7 +13,12 @@ const event = {
   odds: {
     over: { periodID: "game", playerID: "JAYLEN", statID: "points", betTypeID: "ou", sideID: "over",
       byBookmaker: { draftkings: { available: true, odds: "-110", overUnder: "22.5", lastUpdatedAt: updated,
-        altLines: [{ available: true, odds: "+120", overUnder: "24.5", lastUpdatedAt: updated }] } } },
+        deeplink: "https://sportsbook.draftkings.com/?outcomes=main",
+        altLines: [{ available: true, odds: "+120", overUnder: "24.5", lastUpdatedAt: updated },
+          { available: true, odds: "+130", overUnder: "25.5", lastUpdatedAt: updated,
+            deeplink: "https://sportsbook.draftkings.com/?outcomes=alt" },
+          { available: true, odds: "+140", overUnder: "26.5", lastUpdatedAt: updated,
+            deeplink: "https://sportsbook.draftkings.com/?outcomes=main" }] } } },
     under: { periodID: "game", playerID: "JAYLEN", statID: "points", betTypeID: "ou", sideID: "under",
       byBookmaker: { draftkings: { available: true, odds: "-105", overUnder: "22.5", lastUpdatedAt: updated },
         fanduel: { available: false, odds: "+110", overUnder: "22.5", lastUpdatedAt: updated } } }
@@ -44,8 +49,12 @@ test("normalizes sportsbook lines, filters unavailable quotes and shares event f
   assert.equal(main.key, "player_points");
   assert.equal(main.outcomes.length, 2);
   assert.deepEqual(main.outcomes.map(({ name, point }) => [name, point]), [["Over", 22.5], ["Under", 22.5]]);
+  assert.equal(main.outcomes[0].link, "https://sportsbook.draftkings.com/?outcomes=main");
   assert.equal(alternate.key, "player_points_alternate");
   assert.equal(alternate.outcomes[0].point, 24.5);
+  assert.equal(alternate.outcomes[0].link, undefined);
+  assert.equal(alternate.outcomes[1].link, "https://sportsbook.draftkings.com/?outcomes=alt");
+  assert.equal(alternate.outcomes[2].link, undefined);
   assert.equal(result.providerFetchedAt, new Date(now).toISOString());
   await odds.eventOdds("basketball_nba", "ABC123", { markets: "player_points", bookmakers: "fanduel" });
   assert.equal(fetches(), 1);
