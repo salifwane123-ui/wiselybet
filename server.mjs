@@ -315,6 +315,7 @@ function playerDirectoryEntries(sport, teams, rosters) {
           teamNames,
           nickname,
           teamColor: String(team.color || ""),
+          teamLogo: String(team.logos?.find(logo => logo.rel?.includes("default"))?.href || team.logos?.[0]?.href || ""),
           position: String(athlete.position?.abbreviation || ""),
           jersey: String(athlete.jersey || ""),
           headshot: String(athlete.headshot?.href || ""),

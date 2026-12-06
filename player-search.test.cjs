@@ -384,7 +384,8 @@ runInNewContext([
 
 test("the server's player directory lists every rostered player with team names for matching games", () => {
   const teams = [
-    { id: "12", displayName: "LA Clippers", shortDisplayName: "Clippers", location: "LA", name: "Clippers", color: "123456" },
+    { id: "12", displayName: "LA Clippers", shortDisplayName: "Clippers", location: "LA", name: "Clippers", color: "123456",
+      logos: [{ href: "https://example.test/dark.png", rel: ["dark"] }, { href: "https://example.test/logo.png", rel: ["default"] }] },
     { id: "1", displayName: "LSU Tigers", shortDisplayName: "LSU", location: "LSU", name: "Tigers" },
     { id: "2", displayName: "Auburn Tigers", shortDisplayName: "Auburn", location: "Auburn", name: "Tigers" },
     { id: "3", displayName: "Missing Roster", location: "Missing", name: "Roster" }
@@ -408,9 +409,10 @@ test("the server's player directory lists every rostered player with team names 
   const { search, ...kawhi } = players[0];
   assert.deepEqual(search.tokens, ["kawhi", "leonard"]);
   assert.deepEqual(kawhi, { name: "Kawhi Leonard", team: "LA Clippers", teamNames: ["LA Clippers", "Clippers"], nickname: "Clippers",
-    teamColor: "123456", position: "F", jersey: "2", headshot: "https://example.test/kawhi.png", note: "" });
+    teamColor: "123456", teamLogo: "https://example.test/logo.png", position: "F", jersey: "2", headshot: "https://example.test/kawhi.png", note: "" });
   // Two teams are the Tigers, so neither nickname is enough to find a game.
   assert.equal(players[2].nickname, "");
+  assert.equal(players[2].teamLogo, "");
   assert.deepEqual(players[2].teamNames, ["LSU Tigers", "LSU"]);
   assert.equal(players[3].note, "Practice squad");
   assert.equal(players[4].note, "Injured reserve/out");
@@ -440,10 +442,10 @@ test("pick visuals use matching roster photos, real jersey numbers and game team
       requests += 1;
       return { results: [
         { name: "Alex Smith", team: "Los Angeles Clippers", teamNames: ["LA Clippers"], nickname: "Clippers",
-          jersey: "00", teamColor: "123456", headshot: "https://example.test/face.png" },
+          jersey: "00", teamColor: "123456", teamLogo: "https://example.test/logo.png", headshot: "https://example.test/face.png" },
         { name: "Alex Smith", team: "Other Team", teamNames: ["Other Team"], jersey: "12" },
         { name: "No Number", team: "LA Clippers", teamNames: ["LA Clippers"], jersey: "", headshot: "https://example.test/no-number.png" },
-        { name: "No Photo", team: "LA Clippers", teamNames: ["LA Clippers"], jersey: "13", teamColor: "123456", headshot: "" }
+        { name: "No Photo", team: "LA Clippers", teamNames: ["LA Clippers"], jersey: "13", teamColor: "123456", teamLogo: "https://example.test/logo.png", headshot: "" }
       ] };
     },
     fetchLiveGame: async () => ({ teams: [{ name: "LA Clippers", logo: "https://example.test/logo.png" }] })
@@ -505,21 +507,31 @@ test("pick visuals use matching roster photos, real jersey numbers and game team
     { home_team: "LA Clippers", away_team: "Lakers" }, "player_points", "game", 0
   ).children[0].children[0].children[0];
   const photo = dashboardPhoto("Alex Smith"), failed = dashboardPhoto("Alex Smith");
-  const noPhotoCard = dashboardPhoto("No Photo"), noNumberCard = dashboardPhoto("No Number");
+  const noPhotoCard = dashboardPhoto("No Photo"), noNumberCard = dashboardPhoto("No Number"), wrongGameCard = dashboardPhoto("Unknown Player");
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(photo.attrs["aria-label"], "Alex Smith, jersey number 00");
-  assert.equal(photo.children[0].children.length, 1, "the badge waits for the photo");
+  assert.equal(photo.attrs["aria-label"], "Alex Smith, Los Angeles Clippers, jersey number 00");
+  const logo = photo.children[0].children.find(child => child.cls === "prop-dashboard-team-badge");
+  assert.equal(logo.src, "https://example.test/logo.png");
+  assert.equal(logo.style.visibility, "hidden");
+  logo.events.load();
+  assert.equal(logo.style.visibility, "visible");
+  assert.equal(photo.children[0].children.length, 2, "the jersey badge waits for the photo");
   photo.children[0].children[0].children[1].events.load();
-  assert.equal(photo.children[0].children[1].textContent, "#00");
-  assert.equal(photo.children[0].children[1].cls, "prop-dashboard-jersey-badge");
+  assert.equal(photo.children[0].children[2].textContent, "#00");
+  assert.equal(photo.children[0].children[2].cls, "prop-dashboard-jersey-badge");
   failed.children[0].children[0].children[1].events.error();
-  assert.equal(failed.children[0].children.length, 1, "a failed photo keeps the jersey without a badge");
+  assert.equal(failed.children[0].children.length, 2, "a failed photo keeps the jersey and team logo without a jersey badge");
+  const failedLogo = failed.children[0].children[1];
+  failedLogo.events.error();
+  assert.equal(failedLogo.removed, true, "a failed team logo is removed");
   assert.equal(failed.children[0].children[0].children[0].children[1].textContent, "00");
   assert.equal(noPhotoCard.children[0].children[0].children[0].children[0].attrs.fill, "#123456");
   assert.equal(noPhotoCard.children[0].children[0].children[0].children[1].textContent, "13");
+  assert.equal(noPhotoCard.children[0].children[1].src, "https://example.test/logo.png", "the logo also appears with a jersey fallback");
   noNumberCard.children[0].children[0].children[1].events.load();
   assert.equal(noNumberCard.children[0].children.length, 1, "unknown numbers do not get badges");
-  assert.equal(noNumberCard.attrs["aria-label"], "No Number, jersey number unavailable");
+  assert.equal(noNumberCard.attrs["aria-label"], "No Number, LA Clippers, jersey number unavailable");
+  assert.equal(wrongGameCard.children[0].children.length, 1, "an unmatched player has no guessed logo");
 });
 
 function pageGames({ sport = "basketball_nba", events = [], eventId = "", date = "all" } = {}) {

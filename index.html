@@ -3949,6 +3949,11 @@
       border: 1px solid #d5ef9e; border-radius: 7px; background: #c9ef5b;
       box-shadow: 0 3px 10px rgba(0,0,0,.35); color: #1b2c14; font-size: .68rem; font-weight: 850; line-height: 1;
     }
+    .prop-dashboard-team-badge {
+      position: absolute; top: 0; right: 0; width: 27px; height: 27px; padding: 3px;
+      border: 1px solid rgba(215,244,171,.75); border-radius: 50%; background: #f5faed;
+      box-shadow: 0 3px 10px rgba(0,0,0,.35); object-fit: contain;
+    }
     .prop-dashboard-eyebrow { display: flex; align-items: center; gap: 5px; color: #c2e490; font-size: .62rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
     .prop-dashboard-eyebrow::before { width: 6px; height: 6px; flex: none; border-radius: 50%; background: #c9ef5b; content: ""; }
     .prop-dashboard-profile h3, .prop-dashboard-panel h4 { margin: 0; color: inherit; }
@@ -5654,7 +5659,7 @@
       visual.append(image);
     }
 
-    function createPickVisual({ name, sport, home, away, date, kind = "player", demo = false, onJersey = null, onPhotoJersey = null }) {
+    function createPickVisual({ name, sport, home, away, date, kind = "player", demo = false, onJersey = null, onPhotoJersey = null, onTeam = null }) {
       const visual = element("span", `pick-visual${kind === "team" ? " is-team" : ""}`);
       visual.setAttribute("aria-hidden", "true");
       if (tennisSupport.isTennis(sport)) {
@@ -5687,6 +5692,7 @@
               playerVisualMatchesGame(player, sport, home, away));
             if (matches.length !== 1) return;
             const player = matches[0];
+            onTeam?.(player);
             if (/^[0-9]{1,3}$/.test(player.jersey)) {
               number.textContent = player.jersey;
               visual.title = `Jersey #${player.jersey}`;
@@ -9195,11 +9201,27 @@
       const profile = element("section", "prop-dashboard-profile");
       const photo = element("div", "prop-dashboard-photo");
       photo.setAttribute("role", "img");
-      photo.setAttribute("aria-label", `${playerGroup.player}, jersey number unavailable`);
+      let teamName = "", jerseyNumber = "";
+      const labelPhoto = () => photo.setAttribute("aria-label", `${playerGroup.player}${teamName ? `, ${teamName}` : ""}, jersey number ${jerseyNumber || "unavailable"}`);
+      labelPhoto();
       const portrait = element("span", "prop-dashboard-portrait");
       portrait.append(createPickVisual({
         name: playerGroup.player, sport, home: event.home_team, away: event.away_team, date: event.commence_time,
-        onJersey: number => photo.setAttribute("aria-label", `${playerGroup.player}, jersey number ${number}`),
+        onTeam: player => {
+          teamName = player.team || "";
+          labelPhoto();
+          if (typeof player.teamLogo !== "string" || !/^https:\/\//i.test(player.teamLogo)) return;
+          const logo = element("img", "prop-dashboard-team-badge");
+          logo.alt = "";
+          logo.title = player.team;
+          logo.style.visibility = "hidden";
+          logo.referrerPolicy = "no-referrer";
+          logo.addEventListener("load", () => { logo.style.visibility = "visible"; });
+          logo.addEventListener("error", () => logo.remove());
+          logo.src = player.teamLogo;
+          portrait.append(logo);
+        },
+        onJersey: number => { jerseyNumber = number; labelPhoto(); },
         onPhotoJersey: number => {
           const badge = element("span", "prop-dashboard-jersey-badge", `#${number}`);
           badge.setAttribute("aria-hidden", "true");
