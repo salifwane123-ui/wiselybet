@@ -14,6 +14,7 @@
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <meta name="description" content="Sign in to WiselyBet to compare live odds and player props and track your picks in real time.">
   <script src="/client-errors.js"></script>
+  <script defer src="/traffic.js"></script>
   <script>try { if (JSON.parse(localStorage.getItem("courtside.settings.v1") || "{}").theme === "light") { document.documentElement.dataset.theme = "light"; document.querySelector('meta[name="theme-color"]').content = "#ffffff"; } } catch (error) { /* dark by default */ }</script>
   <title>Sign in | WiselyBet</title>
   <style>
@@ -158,7 +159,7 @@
   </div>
   <footer>
     18+ · Please gamble responsibly. Odds are for information only.
-    <nav class="legal-links" aria-label="Legal and help"><a href="/terms">Terms of Use</a><a href="/privacy">Privacy Policy</a><a href="/responsible-gaming">Responsible gaming</a></nav>
+    <nav class="legal-links" aria-label="Legal and help"><a href="/terms">Terms of Use</a><a href="/privacy">Privacy Policy</a><a href="/responsible-gaming">Responsible gaming</a><button type="button" class="traffic-preferences">Traffic preferences</button></nav>
   </footer>
   <script>
     let mode = "login";

@@ -102,6 +102,20 @@ test("player performance validates input and reports missing provider configurat
   assert.equal((await request(`/api/player-performance?${query}`)).status, 400);
 });
 
+test("traffic ingestion requires same-origin consent and reporting requires an admin", async () => {
+  const id = "a".repeat(32);
+  assert.equal((await post("/api/traffic", { consent: true, id })).status, 403);
+  assert.equal((await post("/api/traffic", { consent: true, id }, undefined, { Origin: "https://elsewhere.example" })).status, 403);
+  assert.equal((await post("/api/traffic", { consent: false, id }, undefined, { Origin: server.base })).status, 400);
+  const unavailable = await post("/api/traffic", { consent: true, id }, undefined, { Origin: server.base });
+  assert.equal(unavailable.status, 503);
+  assert.match((await unavailable.json()).error, /requires Firebase/);
+  assert.equal((await get("/api/admin/traffic")).status, 401);
+  const script = await get("/traffic.js");
+  assert.equal(script.status, 200);
+  assert.match(script.headers.get("content-type"), /javascript/);
+});
+
 test("SportsGameOdds routes NBA events and reports missing configuration", async () => {
   const trial = await startServer({ ODDS_PROVIDER: "the-odds-api", BALLDONTLIE_ODDS_SPORTS: "basketball_nba" });
   try {
@@ -302,6 +316,7 @@ test("administrator routes reject guests and ordinary accounts, including direct
   assert.deepEqual(await access.json(), { enabled: false });
   assert.equal((await get("/admin", cookie)).status, 403);
   assert.equal((await get("/api/admin/users", cookie)).status, 403);
+  assert.equal((await get("/api/admin/traffic", cookie)).status, 403);
   assert.equal((await get("/api/admin/support?uid=other", cookie)).status, 403);
   assert.equal((await get("/api/admin/support", cookie)).status, 403);
   assert.equal((await get("/api/admin/support-inbox", cookie)).status, 403);

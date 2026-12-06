@@ -55,6 +55,7 @@
           <tr><td><strong>Plan:</strong> when your trial started, your plan and when it ends.</td><td>To give you access to the features your plan includes.</td></tr>
           <tr><td><strong>Phone alerts:</strong> the push address and keys your browser creates when you turn alerts on, recent parlay-pick identifiers and up to 20 notified parlay snapshots.</td><td>To send requested alerts, prevent duplicates and add the exact notified picks when you tap. Snapshots can be opened for 24 hours and are pruned on later alerts. A pending click is kept in this tab through sign-in. Suggestion checks use your saved sports, sportsbook and parlay filters.</td></tr>
           <tr><td><strong>Last active time</strong> and the email of the account.</td><td>To understand whether the service is being used and to support accounts. Administrators can see recent app-request activity when assisting accounts.</td></tr>
+          <tr><td><strong>Optional traffic analytics:</strong> if you allow it, page opens, a random browser identifier and an approximate country when available from our hosting proxy. The identifier is hashed separately for each UTC day and is not linked to your account.</td><td>To estimate page opens, daily visitors and their countries, including visitors without accounts. Country may be unknown or inaccurate.</td></tr>
           <tr><td><strong>Feedback:</strong> your message, account email, plan and app version, plus page, screen size, theme, time zone and browser if you choose to include them.</td><td>To answer you and fix problems.</td></tr>
           <tr><td><strong>Account support:</strong> support requests, in-app messages and proposed parlay changes, and records of administrative actions concerning your account, when the administration feature is enabled.</td><td>To assist with your account and keep an audit of administrative actions.</td></tr>
           <tr><td><strong>Error reports:</strong> the error message and the page or script address (without query strings) when something breaks in your browser. They contain no account details.</td><td>To find and fix bugs.</td></tr>
@@ -66,17 +67,18 @@
 
     <h2 id="device">2. On your device and cookies</h2>
     <p>WiselyBet uses one cookie, <code>wb_session</code>, which keeps you signed in. It is strictly necessary, cannot be read by page scripts and expires after 14 to 30 days or when you sign out. There are no advertising, analytics or third-party tracking cookies.</p>
-    <p>Your settings, trackers and other app data are also kept in your browser's local storage so the board loads quickly and works between syncs. A small play-reminder timer (when you started and when you were last reminded) is also kept in local storage on each device and is never sent to us. Clearing your browser data removes these copies. The sign-in page loads Google's Firebase sign-in scripts, which follow <a href="https://policies.google.com/privacy" rel="noopener" target="_blank">Google's Privacy Policy</a>.</p>
+    <p>Your settings, trackers and other app data are also kept in your browser's local storage so the board loads quickly and works between syncs. A small play-reminder timer (when you started and when you were last reminded) is also kept in local storage on each device and is never sent to us. Traffic preferences are stored locally; if you opt in, a random identifier is also stored and replaced after 30 days when you next visit. Clearing your browser data removes these copies. The sign-in page loads Google's Firebase sign-in scripts, which follow <a href="https://policies.google.com/privacy" rel="noopener" target="_blank">Google's Privacy Policy</a>.</p>
 
     <h2 id="use">3. How we use it</h2>
     <ul>
       <li>To provide WiselyBet: your account, your synced board, your plan and the alerts you turn on.</li>
       <li>With your choice to share each report, to analyze pooled, manually reported pick outcomes. The reports are unverified and are not used to change suggestion rankings.</li>
       <li>With your opt-in, to retain and analyze pooled parlay selections. They are not used to change suggestion rankings.</li>
+      <li>With your consent, to measure app traffic. Counts exclude visitors who decline or block analytics and may count one person more than once across devices or after storage is cleared.</li>
       <li>To answer feedback and support requests and to fix problems.</li>
       <li>To keep the service secure, for example by limiting repeated sign-in attempts and blocking abuse.</li>
     </ul>
-    <p>We do not sell or rent personal information, share it for advertising, or make automated decisions about you that have legal or similarly significant effects. Where the GDPR or UK GDPR applies, we rely on performing our contract with you (running your account and the features you use), on your consent to share reports or archive selections for analysis, and on our legitimate interest in keeping WiselyBet secure and working.</p>
+    <p>We do not sell or rent personal information, share it for advertising, or make automated decisions about you that have legal or similarly significant effects. Where the GDPR or UK GDPR applies, we rely on performing our contract with you (running your account and the features you use), on your consent to share reports, archive selections or measure traffic for analysis, and on our legitimate interest in keeping WiselyBet secure and working.</p>
 
     <h2 id="providers">4. Who processes it</h2>
     <p>We use these service providers. They process data only to provide their service to us:</p>
@@ -94,6 +96,7 @@
       <li>Account data, saved app data, plan details and phone alert subscriptions: until you delete your account. Deleting it removes them from our database straight away.</li>
       <li>Shared outcome reports: until you delete the report in Settings or delete your account.</li>
       <li>Automatic parlay archive: until you stop and delete it in Settings or delete your account, including after a parlay is removed from the tracker.</li>
+      <li>Traffic records and daily aggregates: scheduled for deletion after 30 UTC days. Cleanup runs while the service is running and may be delayed during downtime; provider backups expire separately.</li>
       <li>Feedback emails: as long as needed to handle your request.</li>
       <li>In-app support requests and administrative action records: until the associated account is deleted. In-app messages and proposals are removed when dismissed.</li>
       <li>Error reports and request logs: for the limited period our hosting provider keeps logs.</li>
@@ -106,6 +109,7 @@
       <li>The plan page download also includes in-app support requests, messages and account-related administrative action records.</li>
       <li><strong>Shared reports:</strong> choose Manage shared reports in Settings to view or delete individual reports. Your data export includes them.</li>
       <li><strong>Automatic archive:</strong> manage it in Settings to opt in or stop and delete your snapshots. Your data export includes them.</li>
+      <li><strong>Traffic analytics:</strong> choose Traffic preferences in the app footer to change your choice. Declining removes the browser identifier and stops future measurement; previously collected daily totals remain until their retention period ends.</li>
       <li><strong>Delete your account:</strong> Settings → Your data → Delete my account, or on the plan page. This is permanent and signs you out everywhere.</li>
       <li><strong>Phone alerts:</strong> turn them off in Settings or in your browser at any time.</li>
     </ul>

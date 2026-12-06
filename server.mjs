@@ -16,6 +16,7 @@ import { createAdminService } from "./admin.mjs";
 import { createPickReports } from "./pick-reports.mjs";
 import { createParlayArchive } from "./parlay-archive.mjs";
 import { createPropOddsHistory } from "./prop-odds-history.mjs";
+import { createTrafficService } from "./traffic.mjs";
 import soccerSupport from "./soccer.js";
 import tennisSupport from "./tennis.js";
 import moneylineSupport from "./moneyline.js";
@@ -54,6 +55,21 @@ if (firebaseEnabled && oddsProvider === "the-odds-api") {
   const cleanup = () => {
     propOddsHistory().then(history => history.prune())
       .catch(error => console.error("Odds history cleanup failed:", error.message));
+  };
+  setTimeout(cleanup, 30_000).unref();
+  setInterval(cleanup, 60 * 60_000).unref();
+}
+let trafficServicePromise;
+function trafficService() {
+  trafficServicePromise ||= firebaseServices().then(({ db }) => createTrafficService(db)).catch(error => {
+    trafficServicePromise = null;
+    throw error;
+  });
+  return trafficServicePromise;
+}
+if (firebaseEnabled) {
+  const cleanup = () => {
+    trafficService().then(service => service.prune()).catch(error => console.error("Traffic cleanup failed:", error.message));
   };
   setTimeout(cleanup, 30_000).unref();
   setInterval(cleanup, 60 * 60_000).unref();
@@ -1505,6 +1521,10 @@ async function deliverMail(message) {
     try {
       await queueEmail(mailConfig.to, message);
     } catch (caught) {
+      if (requestPath === "/api/traffic" && !caught.status) {
+        console.error("Traffic collection failed:", caught.message);
+        return sendJson(response, 503, { error: "Traffic collection is unavailable." });
+      }
       console.error("Email queue failed:", caught.message);
       throw httpError(502, "The email could not be queued.");
     }
@@ -1606,6 +1626,7 @@ async function handleFeedback(request, response, userKey) {
 
 // Script errors from visitors' browsers go to the server log (without personal data) so problems surface quickly.
 const clientErrors = { count: 0, reset: 0, max: 60, seen: new Map() };
+const trafficLimit = { count: 0, reset: 0 };
 const withoutQuery = value => cleanText(value, 1500).replace(/[?#][^\s)'"]*/g, "");
 
 async function handleClientError(request) {
@@ -1637,7 +1658,7 @@ const server = createServer(async (request, response) => {
   const requestPath = (request.url || "").split("?")[0];
   if (request.method !== "GET") {
     const adminPostRoutes = ["/api/admin/user", "/api/admin/account-status", "/api/admin/subscription", "/api/admin/notification", "/api/admin/retract", "/api/admin/parlay-proposal", "/api/admin/support-status", "/api/admin/support-open"];
-    const postRoutes = ["/api/auth/signup", "/api/auth/login", "/api/auth/logout", "/api/auth/firebase", "/api/send-parlay-email", "/api/subscription/subscribe", "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/feedback", "/api/client-error", "/api/account/delete", "/api/parlay-review", "/api/notifications/dismiss", "/api/notifications/claim", "/api/pick-reports", "/api/pick-reports/remove", "/api/parlay-archive/enable", "/api/parlay-archive/delete", ...adminPostRoutes];
+    const postRoutes = ["/api/traffic", "/api/auth/signup", "/api/auth/login", "/api/auth/logout", "/api/auth/firebase", "/api/send-parlay-email", "/api/subscription/subscribe", "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/feedback", "/api/client-error", "/api/account/delete", "/api/parlay-review", "/api/notifications/dismiss", "/api/notifications/claim", "/api/pick-reports", "/api/pick-reports/remove", "/api/parlay-archive/enable", "/api/parlay-archive/delete", ...adminPostRoutes];
     const allowed = (request.method === "POST" && postRoutes.includes(requestPath)) ||
       (request.method === "PUT" && requestPath === "/api/user-data");
     if (!allowed) {
@@ -1651,6 +1672,19 @@ const server = createServer(async (request, response) => {
         return await sendJson(response, 403, { error: "Cross-origin requests are not allowed." });
       }
       const address = request.socket.remoteAddress || "local";
+      if (requestPath === "/api/traffic") {
+        if (!origin || !/^application\/json(?:\s*;|$)/i.test(request.headers["content-type"] || "")) {
+          return await sendJson(response, 403, { error: "A same-origin JSON request is required." });
+        }
+        const now = Date.now();
+        if (now >= trafficLimit.reset) Object.assign(trafficLimit, { count: 0, reset: now + 60_000 });
+        if (++trafficLimit.count > 120) return await sendJson(response, 429, { error: "Traffic collection is temporarily at capacity." });
+        const body = await readJsonBody(request, 300);
+        if (body?.consent !== true) return await sendJson(response, 400, { error: "Consent is required." });
+        if (!firebaseEnabled) return await sendJson(response, 503, { error: "Traffic analytics requires Firebase." });
+        await (await trafficService()).record(body.id, request.headers["cf-ipcountry"]);
+        return await sendJson(response, 200, { ok: true });
+      }
       if (requestPath === "/api/client-error") {
         await handleClientError(request);
         response.writeHead(204, { "Cache-Control": "no-store" });
@@ -1789,6 +1823,7 @@ const server = createServer(async (request, response) => {
     if (Object.hasOwn(publicPages, url.pathname)) return await sendPage(response, 200, publicPages[url.pathname]);
     if (url.pathname === "/legal.css") return sendStatic(response, "text/css; charset=utf-8", await readFile(join(directory, "legal.css")));
     if (url.pathname === "/client-errors.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "client-errors.js")));
+    if (url.pathname === "/traffic.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "traffic.js")));
     if (url.pathname === "/robots.txt") return sendStatic(response, "text/plain; charset=utf-8", robotsTxt);
 
     const userKey = await getSessionUser(request);
@@ -1808,6 +1843,7 @@ const server = createServer(async (request, response) => {
       }
       if (limitAdminActions(admin)) return await sendJson(response, 429, { error: "Too many administrator actions. Please wait a minute." });
       const service = await adminService();
+      if (url.pathname === "/api/admin/traffic") return await sendJson(response, 200, await (await trafficService()).summary());
       if (url.pathname === "/api/admin/users") return await sendJson(response, 200, await service.listUsers(admin, url.searchParams.get("pageToken")));
       if (url.pathname === "/api/admin/parlays") return await sendJson(response, 200, { parlays: await service.parlays(admin, url.searchParams.get("uid"), url.searchParams.get("tz") || "UTC") });
       if (url.pathname === "/api/admin/notifications") return await sendJson(response, 200, { notifications: await service.sentNotices(admin, url.searchParams.get("uid")) });

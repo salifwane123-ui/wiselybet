@@ -161,9 +161,20 @@
     <fieldset id="workspace-controls"><legend class="visually-hidden">Administration workspace</legend>
       <div class="workspace">
         <nav class="panel admin-nav" aria-label="Administration sections">
-          <a href="#directory">Customers</a><a href="#customer-section">Customer details</a><a href="#support-overview">Support requests</a><a href="#audit-overview">Audit log</a>
+          <a href="#traffic-overview">Traffic</a><a href="#directory">Customers</a><a href="#customer-section">Customer details</a><a href="#support-overview">Support requests</a><a href="#audit-overview">Audit log</a>
         </nav>
         <div class="content">
+          <section id="traffic-overview" class="panel" aria-labelledby="traffic-heading">
+            <div class="panel-heading"><div><div class="eyebrow">Visitors</div><h2 id="traffic-heading">App traffic</h2></div><button id="refresh-traffic" class="secondary" type="button">Refresh</button></div>
+            <div class="overview" aria-label="Traffic overview">
+              <div class="overview-card"><span>Page opens today (UTC)</span><strong id="traffic-today">—</strong></div>
+              <div class="overview-card"><span>Approx. visitors today</span><strong id="traffic-unique">—</strong></div>
+              <div class="overview-card"><span>Page opens, last 7 days</span><strong id="traffic-week">—</strong></div>
+            </div>
+            <p class="small">Only consenting visitors are counted, including guests. Blockers, cleared storage and rate limits affect counts; separate devices count separately. History starts when measurement is enabled. Countries use an optional proxy header and may be unavailable, inaccurate or spoofed.</p>
+            <p id="traffic-state" class="small" role="status" aria-live="polite">Loading traffic…</p>
+            <ul id="traffic-countries" class="item-list" aria-label="Today's approximate visitors by country"></ul>
+          </section>
           <section id="directory" class="panel" aria-labelledby="customers-heading">
             <div class="panel-heading"><div><div class="eyebrow">Directory</div><h2 id="customers-heading">Customer management</h2><p id="directory-count" class="small">Loading customers…</p></div></div>
             <div class="stack">
@@ -283,6 +294,27 @@
         const value = await response.json();
         if (!response.ok) throw new Error(value.error || `Request failed (${response.status}).`);
         return value;
+      }
+      async function loadTraffic() {
+        try {
+          const result = await api("/api/admin/traffic");
+          const today = result.days[0];
+          $("traffic-today").textContent = today.views.toLocaleString();
+          $("traffic-unique").textContent = today.unique.toLocaleString();
+          $("traffic-week").textContent = result.days.reduce((total, item) => total + item.views, 0).toLocaleString();
+          const list = $("traffic-countries"); list.replaceChildren();
+          const names = new Intl.DisplayNames(["en"], { type: "region" });
+          for (const [code, count] of Object.entries(today.countries).sort((a, b) => b[1] - a[1])) {
+            const li = document.createElement("li");
+            li.textContent = `${code === "unknown" ? "Unknown" : names.of(code)}: ${count.toLocaleString()}`;
+            list.append(li);
+          }
+          $("traffic-state").className = "small";
+          $("traffic-state").textContent = list.childElementCount ? "Today's visitors by estimated country (UTC):" : "No consenting visitors recorded today.";
+        } catch (error) {
+          $("traffic-state").className = "small error";
+          $("traffic-state").textContent = `Traffic could not be loaded: ${error.message}`;
+        }
       }
       function current() {
         if (!account) throw new Error("Select an account first.");
@@ -754,6 +786,8 @@
         if (!document.hidden) { pollInbox(); void refreshWorkspace(); }
       });
       pollInbox();
+      void loadTraffic();
+      $("refresh-traffic").addEventListener("click", () => void loadTraffic());
       $("filter-users").addEventListener("input", renderUsers);
       for (const id of ["filter-access", "filter-plan", "filter-activity", "sort-users"]) $(id).addEventListener("change", renderUsers);
       function clearFilters() {
