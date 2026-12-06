@@ -494,6 +494,10 @@ test("parlay sportsbook dropdown resets on open or 60-second expiry without eras
   assert.equal(first.suggestionsOff, true);
   assert.equal(second.sportsbookSelectionReset, undefined);
   assert.equal(leg.odds.book, "draftkings");
+  const partial = { id: "partial", sportsbook: "draftkings" };
+  c.finishParlaySportsbookOpen(partial, false);
+  assert.equal(partial.sportsbookSelectionReset, true);
+  assert.equal(partial.suggestionsOff, undefined);
   c.suggestionShownAt({ key: "parlay:p2" }, "selection");
   c.shownSuggestionKeys.add("parlay:p2|selection");
   c.trackerPanelOpen = false;
@@ -536,7 +540,7 @@ test("parlay sportsbook dropdown resets on open or 60-second expiry without eras
   assert.doesNotMatch(slice("    function setTrackerPanelOpen(", "    function clockMinutes("), /suggestionSeenAt\.clear/);
   assert.match(slice("    function setTrackerPanelOpen(", "    function clockMinutes("), /expireSuggestions\(\)/,
     "reopening checks elapsed time even if the browser delayed a background timeout");
-  assert.ok(html.includes('followOnOpen(open, () => window.setTimeout(() => finishParlaySportsbookOpen(parlay), 0))'));
+  assert.ok(html.includes('finishParlaySportsbookOpen(parlay, carried > 0 && carried === legs.length)'));
 });
 
 test("closing and reopening the tracking panel keeps the original sportsbook deadline", () => {

@@ -17,7 +17,7 @@ const code = [
 ].join("\n");
 const settings = { parlayState: "" };
 const page = runInNewContext(`${code}
-({ combineBetslipLinks, completeBetslipLink, resolveBookLink, sportsbookSelectionIdentity });`, { URL, settings });
+({ combineBetslipLinks, selectBetslipLink, resolveBookLink, sportsbookSelectionIdentity });`, { URL, settings });
 
 const betrivers = outcome => `https://{state}.betrivers.com/?page=sportsbook#event/1028744840?coupon={pickType}|${outcome}|{wagerAmount}`;
 
@@ -59,12 +59,64 @@ test("combined links require one unique selection per leg and compatible link co
   const dk = id => `https://sportsbook.draftkings.com/?outcomes=${id}`;
   assert.equal(page.combineBetslipLinks("draftkings", [dk("1"), dk("2")]),
     "https://sportsbook.draftkings.com/?outcomes=1+2");
-  assert.equal(page.completeBetslipLink("draftkings", [dk("1")], 2), "");
-  assert.equal(page.completeBetslipLink("draftkings", [dk("1"), dk("2")], 2),
-    "https://sportsbook.draftkings.com/?outcomes=1+2");
+  assert.equal(page.selectBetslipLink("draftkings", [dk("1")]).link, dk("1"));
+  const all = page.selectBetslipLink("draftkings", [dk("1"), dk("2")]);
+  assert.equal(all.count, 2);
+  assert.equal(all.link, "https://sportsbook.draftkings.com/?outcomes=1+2");
   assert.equal(page.combineBetslipLinks("draftkings", [dk("1"), dk("1")]), "");
   assert.equal(page.combineBetslipLinks("draftkings", [dk("1"), dk("2") + "&extra=1"]), "");
   assert.equal(page.combineBetslipLinks("draftkings", [dk("1"), dk("2").replace(".com/?", ".com/event/1?")]), "");
   const otherEvent = page.resolveBookLink(betrivers("4396572499").replace("1028744840", "999"), "PA");
   assert.equal(page.combineBetslipLinks("betrivers", [page.resolveBookLink(betrivers("4396572427"), "PA"), otherEvent]), "");
+});
+
+test("incompatible or duplicate links still transfer the largest compatible subset", () => {
+  const dk = id => `https://sportsbook.draftkings.com/?outcomes=${id}`;
+  const other = id => `https://sportsbook.draftkings.com/event/1?outcomes=${id}`;
+  const partial = page.selectBetslipLink("draftkings", [dk("1"), other("2"), other("3")]);
+  assert.equal(partial.count, 2);
+  assert.equal(partial.link, "https://sportsbook.draftkings.com/event/1?outcomes=2+3");
+  const duplicate = page.selectBetslipLink("draftkings", [dk("1"), dk("1")]);
+  assert.equal(duplicate.count, 0);
+  assert.equal(duplicate.link, "");
+  assert.equal(page.selectBetslipLink("draftkings", ["https://sportsbook.draftkings.com/event/1"]).count, 0);
+});
+
+test("tracker opens the matched subset and clearly labels the remaining picks", () => {
+  const first = { key: "first", name: "Player A", stat: "PTS", target: 20 };
+  const second = { key: "second", name: "Player B", stat: "PTS", target: 20 };
+  const link = "https://sportsbook.draftkings.com/?outcomes=123";
+  const state = { signature: "current", status: "ready", title: "DraftKings", legs: new Map([
+    ["first", { link, direct: true, suggest: { target: 20, point: 19.5, kind: "exact" } }],
+    ["second", { suggest: { target: 20, point: 19.5, kind: "exact" } }]
+  ]) };
+  const node = (tag, className = "", textContent = "") => ({
+    tag, className, textContent, childNodes: [], style: {}, attributes: {}, classList: { add() {}, toggle() {} },
+    append(...children) { this.childNodes.push(...children); },
+    prepend(...children) { this.childNodes.unshift(...children); },
+    setAttribute(name, value) { this.attributes[name] = value; }, addEventListener() {}
+  });
+  const context = {
+    URL, settings, element: node, Option: function Option(text, value) { this.text = text; this.value = value; },
+    parlayReviewRunning: () => false, suggestionShownAt: () => Date.now(), parlayBookSignature: () => "current",
+    parlayBookState: new Map([["p1", state]]), sportsbookTitle: () => "DraftKings",
+    sportsbooks: [{ key: "draftkings", home: "https://sportsbook.draftkings.com" }],
+    sportsbookTitles: new Map([["draftkings", "DraftKings"]]), stateSportsbooks: new Set(),
+    bookSuggestionMatches: () => true, bookSuggestionPending: () => false, removalSuggestionPending: () => false,
+    suggestionsSettled: () => false, followOnOpen: () => {}, trackerStats: { PTS: { short: "PTS" } },
+    pickGoal: tracker => `${tracker.target}+`, isUnderPick: () => false, suggestionTimeoutMs: 60_000
+  };
+  runInNewContext(code + slice("    function createParlayBookTools(", "    function dismissBookInfo("), context);
+  const result = context.createParlayBookTools({ id: "p1", name: "Test", sportsbook: "draftkings" }, [first, second]);
+  const open = result.controls[1];
+  assert.equal(open.href, link);
+  assert.match(open.textContent, /1 of 2 picks/);
+  assert.ok(result.status.childNodes.some(child => /1 of 2 picks/.test(child.textContent)));
+  const list = result.status.childNodes.find(child => child.tag === "ul");
+  assert.match(list.childNodes[0].childNodes[0].textContent, /included in link/);
+  assert.match(list.childNodes[1].childNodes[0].textContent, /add manually/);
+  state.status = "loading";
+  const loading = context.createParlayBookTools({ id: "p1", name: "Test", sportsbook: "draftkings" }, [first, second]);
+  assert.equal(loading.controls[1].href, undefined);
+  assert.equal(loading.controls[1].attributes["aria-disabled"], "true");
 });

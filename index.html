@@ -10700,8 +10700,25 @@
           return "";
       }
     }
-    function completeBetslipLink(book, links, legCount) {
-      return legCount > 0 && links.length === legCount ? combineBetslipLinks(book, links) : "";
+    function selectBetslipLink(book, links) {
+      const identities = links.map(link => sportsbookSelectionIdentity(book, link));
+      const unique = links.filter((link, index) => identities[index] &&
+        identities.indexOf(identities[index]) === identities.lastIndexOf(identities[index]));
+      let best = { link: "", count: 0, selections: [] };
+      for (let i = 0; i < unique.length; i++) {
+        const selected = [unique[i]];
+        let link = combineBetslipLinks(book, selected);
+        if (!link) continue;
+        for (const next of unique.slice(i + 1)) {
+          const combined = combineBetslipLinks(book, [...selected, next]);
+          if (combined) {
+            selected.push(next);
+            link = combined;
+          }
+        }
+        if (selected.length > best.count) best = { link, count: selected.length, selections: selected };
+      }
+      return best;
     }
     function sportsbookTitle(key) {
       return sportsbookTitles.get(key) || key;
@@ -10928,9 +10945,9 @@
       suggestionSeenAt.delete(`parlay:${parlay.id}|selection`);
       return true;
     }
-    function finishParlaySportsbookOpen(parlay) {
+    function finishParlaySportsbookOpen(parlay, complete = true) {
       resetParlaySportsbookSelection(parlay);
-      parlay.suggestionsOff = true;
+      if (complete) parlay.suggestionsOff = true;
       saveParlays();
       renderTrackers();
     }
@@ -11444,9 +11461,9 @@
         return link ? { ...info, link } : null;
       }).filter(Boolean);
       const directLinks = legLinks.filter(info => info.direct).map(info => info.link);
-      const slipLink = completeBetslipLink(parlay.sportsbook, directLinks, legs.length);
-      const carried = slipLink ? directLinks.length : 0;
-      const href = slipLink || home;
+      const { link: slipLink, count: carried, selections } = selectBetslipLink(parlay.sportsbook, directLinks);
+      const loading = !state || state.status === "loading";
+      const href = loading || stateMissing ? "" : slipLink || home;
       const openLabel = !carried
         ? `Open in ${title} ↗`
         : carried === legs.length
@@ -11455,14 +11472,15 @@
       const open = element("a", "tracker-book-open", openLabel);
       open.target = "_blank";
       open.rel = "noopener noreferrer";
-      if (carried) open.title = `Review every pick in ${title} before placing a bet; the sportsbook may change or reject selections.`;
+      if (carried) open.title = `This link includes ${carried} of ${legs.length} picks. Review every pick in ${title} before placing a bet.`;
       if (href) {
         open.href = href;
         // After the click, so the sportsbook tab opens before the window redraws.
-        followOnOpen(open, () => window.setTimeout(() => finishParlaySportsbookOpen(parlay), 0));
+        followOnOpen(open, () => window.setTimeout(() => finishParlaySportsbookOpen(parlay, carried > 0 && carried === legs.length), 0));
       } else {
         open.setAttribute("aria-disabled", "true");
-        open.title = `No complete betslip link or ${title} homepage is available`;
+        open.title = loading ? `Checking ${title} lines` : stateMissing
+          ? `Choose your state to open ${title}` : `No betslip link or ${title} homepage is available`;
       }
       const controls = wantsState ? [select, createStateSelect(), open] : [select, open];
       const selectionTimer = element("span", "tracker-book-timer");
@@ -11484,12 +11502,15 @@
         const removable = missing.filter(item => removalSuggestionPending(item, state.legs.get(item.key), parlay.sportsbook));
         const pending = legs.filter(item => bookSuggestionPending(item, state.legs.get(item.key)));
         const hasDirect = legLinks.some(info => info.direct);
+        const matched = legs.some(item => bookSuggestionMatches(item, state.legs.get(item.key)?.suggest));
         const guidance = stateMissing
           ? `Choose your state so ${title} links open your state's ${title} site.`
           : legLinks.length === 0
           ? pending.length
             ? `${title} doesn't offer these exact lines. Review the suggestions below.`
-            : `None of these picks are available at ${title} right now.`
+            : matched
+              ? `These lines have no selection links. Find and add them manually at ${title}; alternate lines may not have direct links.`
+              : `None of these picks are available at ${title} right now.`
           : !hasDirect
           ? `${title} doesn't provide direct betslip links for these picks. Open ${title} and add the available picks to your betslip.`
           : legs.length === 1
@@ -11497,7 +11518,7 @@
             : carried === legs.length
               ? `Check every pick, side and line in ${title}, and make sure no old picks remain in the betslip before placing a bet.`
               : carried
-                ? `Open loads ${carried} of ${legs.length} picks into your ${title} betslip. Add the rest with the link on each pick, then choose Parlay.`
+                ? `This link includes ${carried} of ${legs.length} picks. Add the rest at ${title}, then check every side and line and remove any old picks before betting.`
                 : `A complete parlay link isn't available. Add each pick at ${title}, then check every side and line and remove any old picks before betting.`;
         status.append(element("p", "", state.error ? `${state.error} ` : guidance));
         if (pending.length) {
@@ -11512,6 +11533,7 @@
         }
         if (removable.length) status.append(element("p", "", `${removable.length} ${removable.length === 1 ? "pick has" : "picks have"} no safer line at ${title}. Removing ${removable.length === 1 ? "it" : "them"} is the safer bet.`));
         const list = element("ul");
+        const includedLinks = new Set(selections);
         for (const tracker of legs) {
           const info = state.legs.get(tracker.key) || {};
           const short = trackerStats[tracker.stat].short;
@@ -11535,6 +11557,10 @@
               : "";
             text = `✓ ${tracker.name} ${pickGoal(tracker)}${tracker.stat === "ML" ? "" : ` ${short}`}${changedFrom}`;
           } else text = `${tracker.name} ${pickGoal(tracker)}${tracker.stat === "ML" ? "" : ` ${short}`}`;
+          if (carried && carried < legs.length) {
+            const link = matched && info.direct ? resolveBookLink(info.link) : "";
+            text += includedLinks.delete(link) ? " · included in link" : " · add manually";
+          }
           item.append(element("span", "", text));
           const actions = element("span", "tracker-book-actions");
           const pendingId = isPending ? suggestionId(suggest) : removePending ? removalSuggestionId(parlay.sportsbook) : "";
