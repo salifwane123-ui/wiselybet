@@ -100,6 +100,34 @@ const page = runInNewContext(`${code}
 // Objects made inside the vm have their own prototypes; compare plain copies.
 const plain = value => JSON.parse(JSON.stringify(value));
 
+test("individual tracker remove controls are hidden only when the game is final", () => {
+  const code = slice('        const top = element("div", "tracker-top");', '        const score = tracker.stat === "ML"');
+  const removed = [];
+  function node(tag, className, textContent = "") {
+    return {
+      tag, className, textContent, children: [], listeners: {}, attributes: {},
+      append(...children) { this.children.push(...children); },
+      setAttribute(name, value) { this.attributes[name] = value; },
+      addEventListener(name, callback) { this.listeners[name] = callback; }
+    };
+  }
+  for (const [state, error, expected] of [["post", "", false], ["post", "Final result unavailable", false],
+    ["in", "", true], ["pre", "", true], ["", "Game unavailable", true]]) {
+    const tracker = { key: state, name: "Player", stat: "PTS", target: 20 };
+    const c = { tracker, snapshot: { state, error }, trackerStats: { PTS: { short: "PTS", label: "Points" } },
+      scoreTrackerStats: {}, element: node, createPickVisual: () => node("span", "visual"),
+      isUnderPick: () => false, pickLine: value => value - .5, removeTracker: key => removed.push(key) };
+    const top = runInNewContext(`${code}\ntop`, c);
+    const remove = top.children.find(child => child.className === "tracker-remove");
+    assert.equal(Boolean(remove), expected, `${state || "unknown"} with ${error || "no error"}`);
+    if (remove) {
+      assert.equal(remove.attributes["aria-label"], "Stop tracking Player Points");
+      remove.listeners.click();
+      assert.equal(removed.at(-1), state);
+    }
+  }
+});
+
 test("shared reports use only manually entered results and require explicit confirmation", async () => {
   const tracker = { key: "copy", eventId: "game1", name: "Player", sport: "basketball_nba", stat: "PTS",
     target: 20, side: "over", date: "2026-12-01T00:00:00Z" };

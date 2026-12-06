@@ -14731,10 +14731,6 @@
         title.append(element("span", "tracker-stat-tag", trackerStats[tracker.stat].short));
         const under = isUnderPick(tracker);
         const line = pickLine(tracker.target);
-        const remove = element("button", "tracker-remove", "Remove");
-        remove.type = "button";
-        remove.setAttribute("aria-label", `Stop tracking ${tracker.name} ${trackerStats[tracker.stat].label}${under ? ` Under ${line}` : ""}`);
-        remove.addEventListener("click", () => removeTracker(tracker.key));
         const identity = element("span", "tracker-identity");
         identity.append(createPickVisual({
           name: tracker.name, sport: tracker.sport, home: tracker.home, away: tracker.away, date: tracker.date,
@@ -14748,7 +14744,14 @@
             identity.append(badge);
           }
         }));
-        top.append(identity, title, remove);
+        top.append(identity, title);
+        if (snapshot.state !== "post") {
+          const remove = element("button", "tracker-remove", "Remove");
+          remove.type = "button";
+          remove.setAttribute("aria-label", `Stop tracking ${tracker.name} ${trackerStats[tracker.stat].label}${under ? ` Under ${line}` : ""}`);
+          remove.addEventListener("click", () => removeTracker(tracker.key));
+          top.append(remove);
+        }
 
         const score = tracker.stat === "ML" ? createMoneylineScore(tracker, snapshot) : element("div", "tracker-score");
         if (tracker.stat !== "ML") score.append(element("span", "tracker-score-label", "Recorded"),
