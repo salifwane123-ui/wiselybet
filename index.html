@@ -1284,6 +1284,9 @@
     .tracker-state-select.is-needed { border-color: #ffd27a; box-shadow: 0 0 0 2px rgba(255,210,122,.18); color: #ffd27a; }
     .tracker-book-open { position: relative; display: inline-flex; align-items: center; justify-content: center; min-height: 30px; padding: 4px 10px; border-radius: 6px; background: #c9ef5b; color: #10160a; font-size: .7rem; font-weight: 850; text-decoration: none; }
     .tracker-book-open[aria-disabled="true"] { opacity: .55; pointer-events: none; }
+    .tracker-prizepicks { margin: 0 0 8px; }
+    .tracker-prizepicks summary { cursor: pointer; }
+    .tracker-prizepicks-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
     .tracker-book-status { margin: 0 0 8px; padding: 7px 8px; border: 1px solid rgba(201,239,91,.25); border-radius: 8px; background: rgba(0,0,0,.18); color: #d9e3cf; font-size: .64rem; line-height: 1.4; }
     .tracker-book-status p { margin: 0 0 5px; }
     .tracker-book-status ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
@@ -5230,6 +5233,7 @@
       parlayStat: "",
       parlayBook: "",
       parlayState: "",
+      prizePicksState: "",
       parlayLegs: 8,
       parlayStrategy: "standard",
       reminder: 60
@@ -10828,6 +10832,66 @@
       });
       return select;
     }
+    // PrizePicks Player Picks availability, published November 13, 2026; other PrizePicks products differ.
+    const prizePicksPlayerStates = new Set("AK AL AR AZ CA CO DC DE FL GA IL IN KS KY MA ME MN MO NC ND NE NH NM NY OK OR RI SC SD TN TX UT VA VT WI WV WY".split(" "));
+    const prizePicksStates = [...bettingStates,
+      ["AL", "Alabama"], ["AK", "Alaska"], ["CA", "California"], ["FL", "Florida"], ["GA", "Georgia"],
+      ["HI", "Hawaii"], ["ID", "Idaho"], ["MN", "Minnesota"], ["MS", "Mississippi"], ["MT", "Montana"],
+      ["NE", "Nebraska"], ["NM", "New Mexico"], ["NC", "North Carolina"], ["ND", "North Dakota"],
+      ["OK", "Oklahoma"], ["SC", "South Carolina"], ["SD", "South Dakota"], ["TX", "Texas"],
+      ["UT", "Utah"], ["WA", "Washington"], ["WI", "Wisconsin"]
+    ].filter(([code], index, states) => states.findIndex(([other]) => other === code) === index)
+      .sort((a, b) => a[1].localeCompare(b[1]));
+    const prizePicksPanels = new Set();
+    function createPrizePicksTools(parlay) {
+      const details = element("details", "tracker-book-status tracker-prizepicks");
+      details.open = prizePicksPanels.has(parlay.id);
+      details.addEventListener("toggle", () => {
+        if (details.open) prizePicksPanels.add(parlay.id);
+        else prizePicksPanels.delete(parlay.id);
+      });
+      details.append(element("summary", "", "PrizePicks (manual entry)"));
+      const controls = element("div", "tracker-prizepicks-controls");
+      const select = element("select", "tracker-book-select tracker-state-select");
+      select.setAttribute("aria-label", "Your state for PrizePicks Player Picks");
+      select.append(new Option("Your state…", ""), ...prizePicksStates.map(([code, name]) => new Option(name, code)));
+      select.value = settings.prizePicksState || "";
+      const open = element("a", "tracker-book-open", "Open PrizePicks ↗");
+      open.target = "_blank";
+      open.rel = "noopener noreferrer";
+      const notice = element("p");
+      notice.setAttribute("role", "status");
+      const update = () => {
+        const available = prizePicksPlayerStates.has(select.value);
+        const reviewing = parlayReviewRunning(parlay);
+        if (available && !reviewing) {
+          open.href = "https://app.prizepicks.com/";
+          open.removeAttribute("aria-disabled");
+        } else {
+          open.removeAttribute("href");
+          open.setAttribute("aria-disabled", "true");
+        }
+        notice.textContent = reviewing ? "The link is available after expert review finishes."
+          : !select.value ? "Choose your state to check Player Picks availability."
+          : !available ? "Player Picks are not listed for this state. Other PrizePicks products may be available; check the current state rules."
+          : "This opens the PrizePicks board, not a prefilled lineup. WiselyBet has not checked these picks at PrizePicks. Add them manually and verify each player, side and line, eligibility, lineup rules and payout there. Availability may change.";
+      };
+      select.addEventListener("change", () => {
+        settings.prizePicksState = select.value;
+        saveSettings();
+        update();
+        if (details.open) prizePicksPanels.add(parlay.id);
+        renderTrackers();
+      });
+      controls.append(select, open);
+      const source = element("a", "tracker-book-add", "Check PrizePicks state and age rules ↗");
+      source.href = "https://www.prizepicks.com/help-center/where-can-i-play";
+      source.target = "_blank";
+      source.rel = "noopener noreferrer";
+      details.append(controls, notice, source);
+      update();
+      return details;
+    }
     function trackerMarket(tracker) {
       const map = marketToTrackerStatBySport[tracker.sport] || {};
       return Object.keys(map).find(market => map[market] === tracker.stat) || "";
@@ -15076,6 +15140,7 @@
         const reviewSummary = createParlayReviewSummary(parlay, legs);
         if (reviewSummary) group.append(reviewSummary);
         if (bookTools.status) group.append(bookTools.status);
+        group.append(createPrizePicksTools(parlay));
         group.append(element("div", "tracker-window-events"));
         const legsKey = legs.map(item => item.key).sort().join("|");
         if (parlay.report && parlay.report.key === legsKey) group.append(createParlayReportBox(parlay));
@@ -15633,7 +15698,7 @@
             settings.parlayTotals !== previous.parlayTotals || settings.parlayPeriod !== previous.parlayPeriod ||
             settings.parlayTimeZone !== previous.parlayTimeZone || settings.parlayStat !== previous.parlayStat) void loadBestParlay();
         else if (["parlayState", "parlayLegs", "oddsFormat"].some(key => settings[key] !== previous[key])) renderBestParlay();
-        if (settings.parlayState !== previous.parlayState) renderTrackers();
+        if (settings.parlayState !== previous.parlayState || settings.prizePicksState !== previous.prizePicksState) renderTrackers();
       } else if (event.key === historyKey) {
         renderHistory();
       } else if (event.key === bestParlayRemovedKey) {

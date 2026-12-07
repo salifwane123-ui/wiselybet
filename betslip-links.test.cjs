@@ -82,6 +82,51 @@ test("incompatible or duplicate links still transfer the largest compatible subs
   assert.equal(page.selectBetslipLink("draftkings", ["https://sportsbook.draftkings.com/event/1"]).count, 0);
 });
 
+test("PrizePicks board link requires a supported state and completed review", () => {
+  const node = (tag, className = "", textContent = "") => ({
+    tag, className, textContent, childNodes: [], attributes: {}, listeners: {},
+    append(...children) { this.childNodes.push(...children); },
+    setAttribute(name, value) { this.attributes[name] = value; },
+    removeAttribute(name) { delete this.attributes[name]; if (name === "href") delete this.href; },
+    addEventListener(name, callback) { this.listeners[name] = callback; }
+  });
+  let saves = 0, renders = 0, reviewing = false;
+  const context = {
+    settings: { prizePicksState: "" }, element: node,
+    Option: function Option(text, value) { this.text = text; this.value = value; },
+    saveSettings: () => saves++, renderTrackers: () => renders++,
+    parlayReviewRunning: () => reviewing
+  };
+  runInNewContext(slice("    // States with legal online sports betting.", "    function bettingStateName(") +
+    slice("    // PrizePicks Player Picks availability,", "    function trackerMarket("), context);
+  const panel = context.createPrizePicksTools({ id: "p1" });
+  const [select, open] = panel.childNodes[1].childNodes;
+  const notice = panel.childNodes[2];
+  assert.equal(select.childNodes.length, 52);
+  assert.equal(open.attributes["aria-disabled"], "true");
+  assert.match(notice.textContent, /Choose your state/);
+  panel.open = true;
+  select.value = "CA";
+  select.listeners.change();
+  assert.equal(context.settings.prizePicksState, "CA");
+  assert.equal(open.href, "https://app.prizepicks.com/");
+  assert.equal(open.attributes["aria-disabled"], undefined);
+  assert.match(notice.textContent, /not a prefilled lineup.*not checked/i);
+  assert.equal(saves, 1);
+  assert.equal(renders, 1);
+  select.value = "OH";
+  select.listeners.change();
+  assert.equal(open.href, undefined);
+  assert.equal(open.attributes["aria-disabled"], "true");
+  assert.match(notice.textContent, /not listed.*other PrizePicks products/i);
+  reviewing = true;
+  context.settings.prizePicksState = "TX";
+  const waiting = context.createPrizePicksTools({ id: "p1" });
+  assert.equal(waiting.open, true);
+  assert.equal(waiting.childNodes[1].childNodes[1].attributes["aria-disabled"], "true");
+  assert.match(waiting.childNodes[2].textContent, /after expert review/);
+});
+
 test("incomplete quotes do not generate removal suggestions or claim unavailable lines", async () => {
   const missing = { key: "missing", name: "Player A", stat: "PTS", target: 20, eventId: "missing" };
   const harder = { key: "harder", name: "Player B", stat: "PTS", target: 20, eventId: "harder" };
