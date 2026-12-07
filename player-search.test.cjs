@@ -386,6 +386,15 @@ runInNewContext([
   "result.playerDirectoryEntries = playerDirectoryEntries;"
 ].join("\n"), { soccerSupport, playerSearch, result: directory });
 
+test("college football matching recognizes a provider's school name without matching other cities", () => {
+  const context = { soccerSupport };
+  runInNewContext(between(server, "function normalizeTeamName(", "async function verifyPerformanceSeason("), context);
+  const school = { displayName: "Montana State Bobcats", shortDisplayName: "Montana St", name: "Bobcats", location: "Montana State" };
+  assert.equal(context.teamsMatch(school, "Montana State", "americanfootball_ncaaf"), true);
+  assert.equal(context.teamsMatch(school, "Montana", "americanfootball_ncaaf"), false);
+  assert.equal(context.teamsMatch(school, "Montana State", "basketball_nba"), false);
+});
+
 test("the server's player directory lists every rostered player with team names for matching games", () => {
   const teams = [
     { id: "12", displayName: "LA Clippers", shortDisplayName: "Clippers", location: "LA", name: "Clippers", color: "123456",

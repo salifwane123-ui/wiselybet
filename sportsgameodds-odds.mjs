@@ -1,5 +1,7 @@
 const leagues = {
-  basketball_nba: "NBA", americanfootball_nfl: "NFL", icehockey_nhl: "NHL",
+  basketball_nba: "NBA", basketball_wnba: "WNBA", baseball_mlb: "MLB",
+  americanfootball_nfl: "NFL", americanfootball_ncaaf: "NCAAF", icehockey_nhl: "NHL",
+  tennis_atp_tour: "ATP", tennis_wta_tour: "WTA",
   soccer_epl: "EPL", soccer_spain_la_liga: "LA_LIGA", soccer_uefa_champs_league: "UEFA_CHAMPIONS_LEAGUE",
   soccer_usa_mls: "MLS", soccer_italy_serie_a: "IT_SERIE_A", soccer_germany_bundesliga: "BUNDESLIGA",
   soccer_france_ligue_one: "FR_LIGUE_1"
@@ -16,6 +18,14 @@ const markets = {
     shots_onGoal: "player_shots_on_goal", blocks: "player_blocked_shots",
     "powerPlay_goals+assists": "player_power_play_points", goalie_saves: "player_total_saves"
   },
+  baseball_mlb: {
+    batting_hits: "batter_hits", batting_totalBases: "batter_total_bases",
+    batting_homeRuns: "batter_home_runs", batting_RBI: "batter_rbis",
+    points: "batter_runs_scored", "batting_hits+runs+rbi": "batter_hits_runs_rbis",
+    batting_basesOnBalls: "batter_walks", batting_stolenBases: "batter_stolen_bases",
+    pitching_strikeouts: "pitcher_strikeouts", pitching_hits: "pitcher_hits_allowed",
+    pitching_earnedRuns: "pitcher_earned_runs", pitching_outs: "pitcher_outs"
+  },
   americanfootball_nfl: {
     passing_yards: "player_pass_yds", passing_touchdowns: "player_pass_tds",
     passing_completions: "player_pass_completions", passing_attempts: "player_pass_attempts",
@@ -26,6 +36,10 @@ const markets = {
     "rushing+receiving_yards": "player_rush_reception_yds"
   }
 };
+markets.basketball_wnba = markets.basketball_nba;
+markets.americanfootball_ncaaf = markets.americanfootball_nfl;
+markets.tennis_atp_tour = {};
+markets.tennis_wta_tour = {};
 const soccerMarkets = { shots: "player_shots", shots_onGoal: "player_shots_on_target", assists: "player_assists" };
 for (const sport of sportsGameOddsSports) {
   if (sport.startsWith("soccer_")) markets[sport] = soccerMarkets;
@@ -69,6 +83,24 @@ function eventSummary(event, sport) {
 }
 
 export function createSportsGameOdds({ client, now = Date.now } = {}) {
+  async function sports() {
+    return client.cached("sports", 2 * 60 * 60_000, async () => {
+      const { data } = await client.request("leagues");
+      const enabled = new Set(data.filter(league => league.enabled === true).map(league => league.leagueID));
+      const titles = {
+        basketball_nba: "NBA", basketball_wnba: "WNBA", baseball_mlb: "MLB",
+        americanfootball_nfl: "NFL", americanfootball_ncaaf: "College football", icehockey_nhl: "NHL",
+        tennis_atp_tour: "ATP Tour", tennis_wta_tour: "WTA Tour",
+        soccer_epl: "Premier League", soccer_spain_la_liga: "La Liga",
+        soccer_uefa_champs_league: "Champions League", soccer_usa_mls: "MLS",
+        soccer_italy_serie_a: "Serie A", soccer_germany_bundesliga: "Bundesliga",
+        soccer_france_ligue_one: "Ligue 1"
+      };
+      return Object.entries(leagues).filter(([, league]) => enabled.has(league))
+        .map(([key]) => ({ key, title: titles[key], active: true, has_outrights: false }));
+    });
+  }
+
   async function events(sport) {
     const league = leagues[sport];
     if (!league) throw fail(400, "This sport is not configured for SportsGameOdds.");
@@ -91,7 +123,8 @@ export function createSportsGameOdds({ client, now = Date.now } = {}) {
           (row.eventID !== id && !row.aliases?.includes(id))) {
         throw fail(404, "SportsGameOdds game is unavailable. Refresh the game list.");
       }
-      const stats = new Set(["points", ...Object.keys(markets[sport]), ...(sport === "americanfootball_nfl" ? ["touchdowns"] : [])]);
+      const stats = new Set(["points", ...Object.keys(markets[sport]), ...(sport.startsWith("tennis_") ? ["games"] : []),
+        ...(sport === "americanfootball_nfl" ? ["touchdowns"] : [])]);
       const period = sport.startsWith("soccer_") ? "reg" : "game";
       row.odds = Object.fromEntries(Object.entries(row.odds || {}).filter(([, odd]) =>
         odd.periodID === period && stats.has(odd.statID) && ["ml", "ml3way", "sp", "ou", "yn"].includes(odd.betTypeID)));
@@ -103,6 +136,7 @@ export function createSportsGameOdds({ client, now = Date.now } = {}) {
     const { row, fetchedAt } = await event(sport, id);
     const summary = eventSummary(row, sport);
     const soccer = sport.startsWith("soccer_");
+    const tennis = sport.startsWith("tennis_");
     const requested = new Set(String(parameters.markets || "").split(",").filter(Boolean));
     const baseMarket = key => key.replace(/^alternate_/, "").replace(/_alternate$/, "");
     const allowed = new Set(["h2h", "spreads", "totals", "team_totals", ...Object.values(markets[sport]),
@@ -124,7 +158,7 @@ export function createSportsGameOdds({ client, now = Date.now } = {}) {
         market = "h2h"; name = odd.sideID === "draw" ? "Draw" : odd.sideID === "home" ? summary.home_team : summary.away_team;
       } else if (!odd.playerID && odd.statID === "points" && odd.betTypeID === "sp" && ["home", "away"].includes(odd.sideID)) {
         market = "spreads"; name = odd.sideID === "home" ? summary.home_team : summary.away_team; pointField = "spread";
-      } else if (!odd.playerID && odd.statID === "points" && odd.betTypeID === "ou" && ["over", "under"].includes(odd.sideID) &&
+      } else if (!odd.playerID && odd.statID === (tennis ? "games" : "points") && odd.betTypeID === "ou" && ["over", "under"].includes(odd.sideID) &&
           ["all", "home", "away"].includes(odd.statEntityID)) {
         market = odd.statEntityID === "all" ? "totals" : "team_totals";
         name = odd.sideID === "over" ? "Over" : "Under"; pointField = "overUnder";
@@ -182,5 +216,5 @@ export function createSportsGameOdds({ client, now = Date.now } = {}) {
     return { ...summary, bookmakers, providerFetchedAt: new Date(fetchedAt).toISOString(),
       ...(expiries.length && bookmakers.length ? { oddsExpiresAt: new Date(Math.min(...expiries)).toISOString() } : {}) };
   }
-  return { events, eventOdds, event };
+  return { sports, events, eventOdds, event };
 }

@@ -83,9 +83,9 @@ if (stripeBillingMode) {
   configureStripeBilling(stripeBilling, trialCutoff);
 }
 const apiKey = process.env.THE_ODDS_API_KEY;
-const oddsProvider = (process.env.ODDS_PROVIDER || "the-odds-api").trim().toLowerCase();
-if (!["the-odds-api", "sportsdataio"].includes(oddsProvider)) {
-  throw new Error("ODDS_PROVIDER must be either the-odds-api or sportsdataio.");
+const oddsProvider = (process.env.ODDS_PROVIDER || "sportsgameodds").trim().toLowerCase();
+if (!["sportsgameodds", "the-odds-api", "sportsdataio"].includes(oddsProvider)) {
+  throw new Error("ODDS_PROVIDER must be sportsgameodds, the-odds-api, or sportsdataio.");
 }
 const sportsDataIO = createSportsDataIO({ apiKey: oddsProvider === "sportsdataio" ? sportsDataIOApiKey(process.env) : "" });
 const sportsGameOddsClient = createSportsGameOddsClient({ apiKey: process.env.SPORTSGAMEODDS_API_KEY });
@@ -96,7 +96,7 @@ function propOddsHistory() {
   propOddsHistoryPromise ||= firebaseServices().then(({ db }) => createPropOddsHistory(db));
   return propOddsHistoryPromise;
 }
-if (firebaseEnabled && oddsProvider === "the-odds-api") {
+if (firebaseEnabled) {
   const cleanup = () => {
     propOddsHistory().then(history => history.prune())
       .catch(error => console.error("Odds history cleanup failed:", error.message));
@@ -235,12 +235,14 @@ async function fetchOddsApi(endpoint, parameters = {}) {
 }
 
 function oddsRequestFor(endpoint) {
+  if (endpoint === "sports/") return () => sportsGameOdds.sports();
   const match = /^sports\/([a-z0-9_]+)\/events(?:\/([^/]+)\/odds)?\/?$/i.exec(endpoint);
   if (match && sportsGameOddsSports.has(match[1])) {
     return match[2] ? (path, params) => sportsGameOdds.eventOdds(match[1], decodeURIComponent(match[2]), params)
       : () => sportsGameOdds.events(match[1]);
   }
-  return oddsProvider === "sportsdataio" ? (path, params) => sportsDataIO.request(path, params) : requestOddsApi;
+  if (oddsProvider === "sportsdataio") return (path, params) => sportsDataIO.request(path, params);
+  return () => { throw Object.assign(new Error("This sport is not configured for SportsGameOdds."), { status: 501 }); };
 }
 
 async function requestOddsApi(endpoint, parameters) {
@@ -466,9 +468,12 @@ function normalizeTeamName(name) {
 }
 
 function teamsMatch(eventTeam, requestedTeam, sport = "") {
-  if (eventTeam && typeof eventTeam === "object") return [
-    eventTeam.displayName, eventTeam.shortDisplayName, eventTeam.name
-  ].some(name => teamsMatch(name, requestedTeam, sport));
+  if (eventTeam && typeof eventTeam === "object") {
+    if (sport === "americanfootball_ncaaf" && normalizeTeamName(eventTeam.location) &&
+        normalizeTeamName(eventTeam.location) === normalizeTeamName(requestedTeam)) return true;
+    return [eventTeam.displayName, eventTeam.shortDisplayName, eventTeam.name]
+      .some(name => teamsMatch(name, requestedTeam, sport));
+  }
   if (soccerSupport.isSoccer(sport)) return Boolean(soccerSupport.teamName(eventTeam)) &&
     soccerSupport.teamName(eventTeam) === soccerSupport.teamName(requestedTeam);
   const eventName = normalizeTeamName(eventTeam);

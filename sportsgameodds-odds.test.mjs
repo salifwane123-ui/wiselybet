@@ -141,7 +141,9 @@ test("soccer uses only regulation and complete three-way moneylines", async () =
 
 test("each selected sport uses its SportsGameOdds league and rejects mismatched events", async () => {
   const leagues = {
-    basketball_nba: "NBA", americanfootball_nfl: "NFL", icehockey_nhl: "NHL",
+    basketball_nba: "NBA", basketball_wnba: "WNBA", baseball_mlb: "MLB",
+    americanfootball_nfl: "NFL", americanfootball_ncaaf: "NCAAF", icehockey_nhl: "NHL",
+    tennis_atp_tour: "ATP", tennis_wta_tour: "WTA",
     soccer_epl: "EPL", soccer_spain_la_liga: "LA_LIGA", soccer_uefa_champs_league: "UEFA_CHAMPIONS_LEAGUE",
     soccer_usa_mls: "MLS", soccer_italy_serie_a: "IT_SERIE_A", soccer_germany_bundesliga: "BUNDESLIGA",
     soccer_france_ligue_one: "FR_LIGUE_1"
@@ -161,4 +163,40 @@ test("each selected sport uses its SportsGameOdds league and rejects mismatched 
     row.leagueID = "WRONG";
     await assert.rejects(odds.eventOdds(sport, row.eventID, { markets: "h2h" }), error => error.status === 404);
   }
+});
+
+test("sport discovery uses enabled SportsGameOdds leagues", async () => {
+  const client = {
+    cached: async (key, ttl, load) => load(),
+    request: async path => {
+      assert.equal(path, "leagues");
+      return { data: [{ leagueID: "MLB", enabled: true }, { leagueID: "ATP", enabled: true },
+        { leagueID: "WTA", enabled: false }] };
+    }
+  };
+  const result = await createSportsGameOdds({ client }).sports();
+  assert.deepEqual(result.map(sport => sport.key), ["baseball_mlb", "tennis_atp_tour"]);
+});
+
+test("baseball player runs and pitcher outs use their correct full-game statistics", async () => {
+  const baseball = { ...structuredClone(event), leagueID: "MLB", odds: {} };
+  for (const statID of ["points", "pitching_outs", "batting_hits+runs+rbi"]) {
+    baseball.odds[statID] = { periodID: "game", playerID: "JAYLEN", statID, betTypeID: "ou", sideID: "over",
+      byBookmaker: { draftkings: { available: true, odds: "-110", overUnder: "0.5", lastUpdatedAt: updated } } };
+  }
+  const result = await setup(baseball).odds.eventOdds("baseball_mlb", "ABC123", {
+    markets: "batter_runs_scored,pitcher_outs,batter_hits_runs_rbis"
+  });
+  assert.deepEqual(result.bookmakers[0].markets.map(item => item.key),
+    ["batter_runs_scored", "pitcher_outs", "batter_hits_runs_rbis"]);
+});
+
+test("tennis match totals count games, not sets", async () => {
+  const tennis = { ...structuredClone(event), leagueID: "ATP", odds: {} };
+  for (const statID of ["points", "games"]) {
+    tennis.odds[statID] = { periodID: "game", statID, statEntityID: "all", betTypeID: "ou", sideID: "over",
+      byBookmaker: { draftkings: { available: true, odds: "-110", overUnder: statID === "games" ? "21.5" : "2.5", lastUpdatedAt: updated } } };
+  }
+  const result = await setup(tennis).odds.eventOdds("tennis_atp_tour", "ABC123", { markets: "totals" });
+  assert.deepEqual(result.bookmakers[0].markets[0].outcomes.map(item => item.point), [21.5]);
 });

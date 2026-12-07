@@ -16,7 +16,7 @@ services:
       - key: SUBSCRIPTIONS_DEMO
         value: "1"
       - key: ODDS_PROVIDER
-        value: the-odds-api
+        value: sportsgameodds
       - key: THE_ODDS_API_KEY
         sync: false
       - key: SPORTSGAMEODDS_API_KEY

@@ -22,7 +22,8 @@ async function setup({ start = initialTime + 3 * 60 * minute, empty = false, mis
   const context = {
     tennisSupport: require("./tennis.js"),
     Date: class extends Date { static now() { return now; } },
-    propsTtlMs, bestParlayMarkets, regions: "us", oddsProvider, sportsGameOddsSports: new Set(), marketsWithoutAlternates: new Set(),
+    propsTtlMs, bestParlayMarkets, regions: "us", oddsProvider,
+    sportsGameOddsSports: new Set(oddsProvider === "sportsdataio" ? [] : ["basketball_nba"]), marketsWithoutAlternates: new Set(),
     alternateMarketKey: market => `${market}_alternate`,
     sportsDataIO: { request: async () => { throw new Error("SportsDataIO was not expected"); } },
     requestOddsApi: async (path, parameters) => {
@@ -40,17 +41,23 @@ async function setup({ start = initialTime + 3 * 60 * minute, empty = false, mis
       };
     }
   };
+  context.sportsGameOdds = {
+    sports: () => context.requestOddsApi("sports/"),
+    events: sport => context.requestOddsApi(`sports/${sport}/events/`),
+    eventOdds: (sport, id, parameters) => context.requestOddsApi(`sports/${sport}/events/${id}/odds`, parameters)
+  };
   runInNewContext(slice("async function fetchOddsApi(", "async function requestOddsApi(") +
     slice("const apiCache = new Map();", "async function buildParlayResponse("), context);
   return { context, requests, advance: ms => { now += ms; } };
 }
 
-test("SportsGameOdds routes selected leagues and leaves others on the configured provider", async () => {
+test("SportsGameOdds routes all supported sports and discovery without The Odds API", async () => {
   const { context: c, requests } = await setup();
   const calls = [];
   const { sportsGameOddsSports } = await import("./sportsgameodds-odds.mjs");
   c.sportsGameOddsSports = sportsGameOddsSports;
   c.sportsGameOdds = {
+    sports: async () => { calls.push(["sports"]); return []; },
     events: async sport => { calls.push(["events", sport]); return [{ id: "123" }]; },
     eventOdds: async (sport, id, options) => {
       calls.push(["odds", sport, id, options.markets]);
@@ -61,11 +68,11 @@ test("SportsGameOdds routes selected leagues and leaves others on the configured
     await c.fetchOddsApi(`sports/${sport}/events/`, {});
     await c.fetchOddsApi(`sports/${sport}/events/123/odds/`, params);
   }
-  await c.fetchOddsApi("sports/baseball_mlb/events/", {});
   await c.fetchOddsApi("sports/", {});
+  await assert.rejects(c.fetchOddsApi("sports/unsupported/events/", {}), error => error.status === 501);
   assert.deepEqual(calls, [...sportsGameOddsSports].flatMap(sport =>
-    [["events", sport], ["odds", sport, "123", "player_points"]]));
-  assert.deepEqual(requests.map(request => request.path), ["sports/baseball_mlb/events/", "sports/"]);
+    [["events", sport], ["odds", sport, "123", "player_points"]]).concat([["sports"]]));
+  assert.deepEqual(requests, []);
 });
 
 test("provider price expiry shortens the event odds cache", async () => {

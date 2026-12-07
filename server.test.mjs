@@ -221,7 +221,7 @@ test("traffic ingestion requires same-origin consent and reporting requires an a
   assert.match(script.headers.get("content-type"), /javascript/);
 });
 
-test("SportsGameOdds routes NBA, NHL and soccer events and reports missing configuration", async () => {
+test("SportsGameOdds routes supported events and discovery and reports missing configuration", async () => {
   const trial = await startServer({ ODDS_PROVIDER: "the-odds-api", BALLDONTLIE_ODDS_SPORTS: "basketball_nba" });
   try {
     const events = await fetch(`${trial.base}/api/events?sport=basketball_nba`);
@@ -230,14 +230,15 @@ test("SportsGameOdds routes NBA, NHL and soccer events and reports missing confi
     const props = await fetch(`${trial.base}/api/player-props?sport=basketball_nba&eventId=Event123&market=player_points`);
     assert.equal(props.status, 503);
     assert.match((await props.json()).error, /SportsGameOdds is not configured/);
-    for (const sport of ["icehockey_nhl", "soccer_epl"]) {
+    for (const sport of ["icehockey_nhl", "soccer_epl", "baseball_mlb", "basketball_wnba",
+      "americanfootball_ncaaf", "tennis_atp_tour", "tennis_wta_tour"]) {
       const events = await fetch(`${trial.base}/api/events?sport=${sport}`);
       assert.equal(events.status, 503);
       assert.match((await events.json()).error, /SportsGameOdds is not configured/);
     }
-    const baseball = await fetch(`${trial.base}/api/events?sport=baseball_mlb`);
-    assert.equal(baseball.status, 503);
-    assert.match((await baseball.json()).error, /THE_ODDS_API_KEY/);
+    const sports = await fetch(`${trial.base}/api/sports`);
+    assert.equal(sports.status, 503);
+    assert.match((await sports.json()).error, /SportsGameOdds is not configured/);
   } finally {
     await trial.stop();
   }
