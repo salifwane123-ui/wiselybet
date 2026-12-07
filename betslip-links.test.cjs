@@ -130,6 +130,40 @@ test("a matched 40+ receiving-yards quote is retained even without a direct link
   assert.equal(info.missing, undefined);
 });
 
+test("rechecking an accepted target uses its exact link, not the original target's link", async () => {
+  const tracker = { key: "pick", name: "Player A", stat: "PTS", target: 18, requestedTarget: 20,
+    bookLine: { book: "draftkings", point: 17.5 }, eventId: "game" };
+  const parlay = { id: "p1", sportsbook: "draftkings" };
+  const currentLink = "https://sportsbook.draftkings.com/?outcomes=current";
+  const originalLink = "https://sportsbook.draftkings.com/?outcomes=original";
+  const context = {
+    parlayBookState: new Map(), trackers: [tracker], trackerStats: { PTS: { label: "Points" } },
+    trackerMarket: () => "player_points", trackerSide: () => "over", scoreTrackerStats: {},
+    footballSupport: { anytimeMarket: "player_anytime_td" }, sportsbookTitle: () => "DraftKings",
+    fetchBookProps: async () => ({ bookmakers: [{ key: "draftkings", markets: [{
+      outcomes: [
+        { name: "Over", description: "Player A", point: 19.5, price: 1.8, link: originalLink },
+        { name: "Over", description: "Player A", point: 17.5, price: 1.5, link: currentLink }
+      ]
+    }] }] }),
+    safeLink: value => value || "", sportsbookSelectionIdentity: (book, link) => link,
+    resolveBookLink: value => value || "", renderTrackers: () => {}
+  };
+  runInNewContext(slice("    function chooseBookLine(", "    const bookPropsCache") +
+    slice("    function parlayBookSignature(", "    function restoreRequestedTargets(") +
+    slice("    async function resolveParlayBook(", "    const suggestionId"), context);
+  const signature = context.parlayBookSignature(parlay, [tracker]);
+  await context.resolveParlayBook(parlay, [tracker], signature);
+  const info = context.parlayBookState.get("p1").legs.get("pick");
+  assert.equal(info.suggest.target, 18);
+  assert.equal(info.suggest.point, 17.5);
+  assert.equal(info.suggest.kind, "exact");
+  assert.equal(info.link, currentLink);
+  assert.equal(info.direct, true);
+  tracker.target = 19;
+  assert.notEqual(context.parlayBookSignature(parlay, [tracker]), signature);
+});
+
 test("tracker opens the matched subset and clearly labels the remaining picks", () => {
   const first = { key: "first", name: "Player A", stat: "PTS", target: 20, parlay: "p1" };
   const second = { key: "second", name: "Player B", stat: "PTS", target: 20, parlay: "p1" };
@@ -155,7 +189,9 @@ test("tracker opens the matched subset and clearly labels the remaining picks", 
     parlayBookState: new Map([["p1", state]]), sportsbookTitle: () => "DraftKings",
     sportsbooks: [{ key: "draftkings", home: "https://sportsbook.draftkings.com" }],
     sportsbookTitles: new Map([["draftkings", "DraftKings"]]), stateSportsbooks: new Set(),
-    bookSuggestionMatches: () => true, bookSuggestionPending: () => false,
+    bookSuggestionMatches: (tracker, suggest) => Boolean(suggest) && tracker.target === suggest.target &&
+      (suggest.kind === "exact" || (tracker.bookLine?.book === suggest.book && tracker.bookLine.point === suggest.point)),
+    bookSuggestionPending: () => false,
     suggestionsSettled: () => false, followOnOpen: () => {}, trackerStats: { PTS: { short: "PTS" } },
     pickGoal: tracker => `${tracker.target}+`, isUnderPick: () => false, suggestionTimeoutMs: 60_000,
     removeTracker: key => removed.push(key)
@@ -194,6 +230,16 @@ test("tracker opens the matched subset and clearly labels the remaining picks", 
   assert.deepEqual(removed, []);
   assert.equal(confirmations.length, 3);
   second.parlay = "p1";
+  state.legs.set("second", { link: "https://sportsbook.draftkings.com/?outcomes=456", direct: true,
+    suggest: { target: 21, point: 20.5, kind: "higher" } });
+  const differentTarget = context.createParlayBookTools(parlay, [first, second]);
+  assert.equal(differentTarget.controls[1].href, link);
+  const differentList = differentTarget.status.childNodes.find(child => child.tag === "ul");
+  assert.match(differentList.childNodes[1].childNodes[0].textContent, /exact target not found in returned quotes; check sportsbook/);
+  assert.ok(!differentList.childNodes[1].childNodes.some(child => child.className === "tracker-book-actions" &&
+    child.childNodes.some(action => action.textContent === "Add ↗")));
+  state.legs.set("second", { link: "https://sportsbook.draftkings.com/event/123",
+    suggest: { target: 20, point: 19.5, kind: "exact" } });
   state.legs.get("first").direct = false;
   const noneLinked = context.createParlayBookTools(parlay, [first, second]);
   assert.ok(noneLinked.status.childNodes.some(child => /0 of 2 picks/.test(child.textContent)));

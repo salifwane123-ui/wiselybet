@@ -10870,7 +10870,7 @@
 
     const parlayBookState = new Map();
     function parlayBookSignature(parlay, legs) {
-      return [parlay.sportsbook, ...legs.map(item => `${item.key}:${item.requestedTarget ?? item.target}`).sort()].join("|");
+      return [parlay.sportsbook, ...legs.map(item => `${item.key}:${item.target}:${item.requestedTarget ?? item.target}`).sort()].join("|");
     }
     function restoreRequestedTargets(legs) {
       let changed = false;
@@ -10948,11 +10948,11 @@
           return;
         }
         if (parlay.sportsbook !== book || !trackers.includes(tracker)) return;
-        const wanted = tracker.requestedTarget ?? tracker.target;
+        const wanted = tracker.target;
         const choice = chooseBookLine(offers, wanted, side);
         if (choice.kind === "remove") {
           const only = choice.offer
-            ? `The feed returned ${side === "under" ? "Under" : "Over"} ${choice.offer.point} (${formatAmericanOdds(choice.offer.price)}), an underdog line. Check ${state.title} for the requested line.`
+            ? `Exact target not found in the returned quotes. The feed returned ${side === "under" ? "Under" : "Over"} ${choice.offer.point} (${formatAmericanOdds(choice.offer.price)}), an underdog line. Check ${state.title} for the tracked target.`
             : `No matching line was returned.`;
           state.legs.set(tracker.key, { missing: only });
           return;
@@ -11615,7 +11615,7 @@
             if (included) text += " · included in link";
             else if (info.checkFailed) text += " · check failed; retry";
             else if (info.missing) text += " · not included";
-            else if (isPending || !matched) text += " · line not confirmed";
+            else if (isPending || !matched) text += " · exact target not found in returned quotes; check sportsbook";
             else if (!info.direct) text += " · exact line found in odds feed; add manually (no usable direct link)";
             else text += " · exact line found in odds feed; link could not be combined, add separately";
           }
