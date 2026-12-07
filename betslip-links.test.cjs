@@ -107,8 +107,8 @@ test("incomplete quotes do not generate removal suggestions or claim unavailable
 });
 
 test("tracker opens the matched subset and clearly labels the remaining picks", () => {
-  const first = { key: "first", name: "Player A", stat: "PTS", target: 20 };
-  const second = { key: "second", name: "Player B", stat: "PTS", target: 20 };
+  const first = { key: "first", name: "Player A", stat: "PTS", target: 20, parlay: "p1" };
+  const second = { key: "second", name: "Player B", stat: "PTS", target: 20, parlay: "p1" };
   const link = "https://sportsbook.draftkings.com/?outcomes=123";
   const state = { signature: "current", status: "ready", title: "DraftKings", legs: new Map([
     ["first", { link, direct: true, suggest: { target: 20, point: 19.5, kind: "exact" } }],
@@ -122,8 +122,11 @@ test("tracker opens the matched subset and clearly labels the remaining picks", 
     addEventListener(name, callback) { this.listeners[name] = callback; }
   });
   const removed = [];
+  const confirmations = [];
+  let confirmed = false;
   const context = {
     URL, settings, element: node, Option: function Option(text, value) { this.text = text; this.value = value; },
+    trackers: [first, second], window: { confirm: message => { confirmations.push(message); return confirmed; } },
     parlayReviewRunning: () => false, suggestionShownAt: () => Date.now(), parlayBookSignature: () => "current",
     parlayBookState: new Map([["p1", state]]), sportsbookTitle: () => "DraftKings",
     sportsbooks: [{ key: "draftkings", home: "https://sportsbook.draftkings.com" }],
@@ -142,19 +145,36 @@ test("tracker opens the matched subset and clearly labels the remaining picks", 
   assert.ok(result.status.childNodes.some(child => /1 of 2 picks/.test(child.textContent)));
   const list = result.status.childNodes.find(child => child.tag === "ul");
   assert.match(list.childNodes[0].childNodes[0].textContent, /included in link/);
-  assert.match(list.childNodes[1].childNodes[0].textContent, /no direct selection link; may be available manually/);
-  assert.ok(result.status.childNodes.some(child => /Missing links or quotes do not mean picks are unavailable or rejected/.test(child.textContent)));
+  assert.match(list.childNodes[1].childNodes[0].textContent, /not transferred automatically; find manually/);
+  assert.ok(result.status.childNodes.some(child => /does not mean they are unavailable or rejected/.test(child.textContent)));
+  assert.ok(result.status.childNodes.some(child => /confirms a pick or combination cannot be accepted/.test(child.textContent)));
   assert.ok(result.status.childNodes.some(child => /Lower odds can still lose/.test(child.textContent)));
   assert.deepEqual(removed, []);
   const actions = list.childNodes[1].childNodes.find(child => child.className === "tracker-book-actions");
   assert.ok(actions.childNodes.some(child => child.textContent === "Find ↗"));
-  assert.ok(!actions.childNodes.some(child => child.textContent === "Remove"));
+  const remove = actions.childNodes.find(child => child.textContent === "Remove…");
+  remove.listeners.click();
+  assert.match(confirmations[0], /does not change your sportsbook betslip/);
+  assert.deepEqual(removed, []);
+  confirmed = true;
+  remove.listeners.click();
+  assert.deepEqual(removed, ["second"]);
+  removed.length = 0;
+  const includedActions = list.childNodes[0].childNodes.find(child => child.className === "tracker-book-actions");
+  includedActions.childNodes.find(child => child.textContent === "Remove…").listeners.click();
+  assert.deepEqual(removed, ["first"]);
+  removed.length = 0;
+  second.parlay = "other";
+  remove.listeners.click();
+  assert.deepEqual(removed, []);
+  assert.equal(confirmations.length, 3);
+  second.parlay = "p1";
   state.legs.get("first").direct = false;
   const noneLinked = context.createParlayBookTools(parlay, [first, second]);
   assert.ok(noneLinked.status.childNodes.some(child => /0 of 2 picks/.test(child.textContent)));
   const noneList = noneLinked.status.childNodes.find(child => child.tag === "ul");
-  assert.ok(noneList.childNodes.every(item => !item.childNodes.some(child => child.className === "tracker-book-actions" &&
-    child.childNodes.some(action => action.textContent === "Remove"))));
+  assert.ok(noneList.childNodes.every(item => item.childNodes.some(child => child.className === "tracker-book-actions" &&
+    child.childNodes.some(action => action.textContent === "Remove…"))));
   state.legs.get("first").direct = true;
   state.legs.set("second", { missing: "Lines couldn't be loaded.", checkFailed: true });
   state.error = "Unable to load quotes.";
@@ -163,17 +183,15 @@ test("tracker opens the matched subset and clearly labels the remaining picks", 
   const failedList = failed.status.childNodes.find(child => child.tag === "ul");
   assert.match(failedList.childNodes[1].childNodes[0].textContent, /check failed; retry/);
   assert.ok(failed.status.childNodes.some(child => child.textContent === "Retry"));
-  assert.ok(!failedList.childNodes[1].childNodes.some(child => child.className === "tracker-book-actions" &&
-    child.childNodes.some(action => action.textContent === "Remove")));
+  assert.deepEqual(removed, []);
   state.legs.set("second", { missing: "No matching quote was returned. Availability is unconfirmed." });
   state.error = "";
   state.status = "ready";
   const missing = context.createParlayBookTools(parlay, [first, second]);
   const missingList = missing.status.childNodes.find(child => child.tag === "ul");
   assert.match(missingList.childNodes[1].childNodes[0].textContent, /Availability is unconfirmed.*not included/);
+  assert.equal(missingList.childNodes[1].className, "");
   assert.doesNotMatch(missingList.childNodes[1].childNodes[0].textContent, /rejected/i);
-  assert.ok(!missingList.childNodes[1].childNodes.some(child => child.className === "tracker-book-actions" &&
-    child.childNodes.some(action => action.textContent === "Remove")));
   assert.deepEqual(removed, []);
   state.status = "loading";
   const loading = context.createParlayBookTools({ ...parlay, bookInfoDismissed: false }, [first, second]);

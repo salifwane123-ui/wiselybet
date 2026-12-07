@@ -1302,7 +1302,7 @@
     .tracker-book-timer { position: absolute; right: 0; bottom: 0; left: 0; height: 2px; border-radius: 2px; background: currentColor; opacity: .45; transform-origin: left center; animation: tracker-suggestion-timer linear forwards; pointer-events: none; }
     @keyframes tracker-suggestion-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
     @media (prefers-reduced-motion: reduce) { .tracker-book-timer { display: none; } }
-    .tracker-book-actions { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; }
+    .tracker-book-actions { display: inline-flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
     .tracker-book-actions .tracker-parlay-btn { min-height: 26px; padding: 2px 8px; }
     .tracker-book-pending { color: #ffd27a; font-weight: 700; }
     .tracker-book-pending .tracker-parlay-btn { min-height: 26px; padding: 2px 8px; }
@@ -11570,10 +11570,10 @@
         if (state.error) status.append(element("p", "", state.error));
         if (partial) {
           status.append(
-            element("p", "", `${carried} of ${legs.length} picks are included in the link. Missing links or quotes do not mean picks are unavailable or rejected. Try adding the others manually and check every selection at ${title}.`),
-            element("p", "", "Avoid adding uncertain picks just to chase a bigger payout. Lower odds can still lose; set a limit and never chase losses.")
+            element("p", "", `${carried} of ${legs.length} picks are included in the link. The others were not transferred automatically; this does not mean they are unavailable or rejected. Find and add them manually at ${title}.`)
           );
         } else if (!state.error) status.append(element("p", "", guidance));
+        status.append(element("p", "", `Check every pick and exact target at ${title}. If ${title} confirms a pick or combination cannot be accepted, consider removing it instead of forcing a parlay for a bigger payout. Lower odds can still lose; set a limit and never chase losses.`));
         if (pending.length) {
           const note = element("p", "tracker-book-pending", `${pending.length} ${pending.length === 1 ? "line change is" : "line changes are"} suggested for ${title}. Nothing changes unless you accept; unanswered suggestions hide after a minute.`);
           if (pending.length > 1) {
@@ -11594,11 +11594,11 @@
           const isPending = bookSuggestionPending(tracker, info);
           // Once the user answers (or the suggestion times out) the leg goes back to a plain row.
           const settledMissing = info.missing || "";
-          const item = element("li", settledMissing ? "is-missing" : isPending ? "is-pending" : "");
+          const item = element("li", isPending ? "is-pending" : "");
           const verb = suggest?.kind === "higher" ? "Raise" : "Lower";
           let text;
           const sideWord = isUnderPick(tracker) ? "Under" : "Over";
-          if (settledMissing) text = `⚠ ${tracker.name} ${pickGoal(tracker)}${tracker.stat === "ML" ? "" : ` ${short}`}: ${info.missing}`;
+          if (settledMissing) text = `${tracker.name} ${pickGoal(tracker)}${tracker.stat === "ML" ? "" : ` ${short}`}: ${info.missing}`;
           else if (isPending) text = tracker.target === suggest.target
             ? `↻ ${tracker.name} ${short}: ${title} offers ${sideWord} ${suggest.point} instead of ${sideWord} ${tracker.target - 0.5} (${formatAmericanOdds(suggest.price)}).`
             : `↻ ${tracker.name} ${short}: ${verb} ${pickGoal(tracker)} → ${pickGoal(tracker, suggest.target)} (${sideWord} ${suggest.point}, ${formatAmericanOdds(suggest.price)})`;
@@ -11616,7 +11616,7 @@
             else if (info.checkFailed) text += " · check failed; retry";
             else if (info.missing) text += " · not included";
             else if (isPending || !matched) text += " · line not confirmed";
-            else if (!info.direct) text += " · no direct selection link; may be available manually";
+            else if (!info.direct) text += " · not transferred automatically; find manually";
             else text += " · link could not be combined; add separately";
           }
           item.append(element("span", "", text));
@@ -11653,6 +11653,14 @@
               : `Find ${tracker.name} ${short} at ${title}`);
             actions.append(add);
           }
+          const remove = element("button", "tracker-parlay-btn", "Remove…");
+          remove.type = "button";
+          remove.setAttribute("aria-label", `Remove ${tracker.name} ${pickGoal(tracker)} ${short} from ${parlay.name}`);
+          remove.addEventListener("click", () => {
+            if (!trackers.includes(tracker) || tracker.parlay !== parlay.id) return;
+            if (window.confirm(`Remove ${tracker.name} ${pickGoal(tracker)} ${short} from your WiselyBet tracker? Only remove it if you choose to, for example after ${title} confirms it cannot accept the pick or combination. This does not change your sportsbook betslip.`)) removeTracker(tracker.key);
+          });
+          actions.append(remove);
           if (actions.childNodes.length) item.append(actions);
           list.append(item);
         }
