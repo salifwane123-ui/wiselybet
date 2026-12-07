@@ -95,7 +95,7 @@ const page = runInNewContext(`${code}
    trackerInsight, trackerMonitorCounts,
    pickIdentity, pickSlot, pickCopyIn, addTracker, placeTrackedPick, deleteParlay, recordHistory, readHistory, goalReachedNames, firstAnnouncement,
    playOnce, bestParlayPicks, trackBestParlayPicks, addBestParlayToTracker, parlayWinOdds, bestParlayLegsFor, bestParlayPlayerKey, rememberBestParlayRemoved,
-   forgetBestParlayRemoved, syncBestParlayRemoved, trackerClock, suggestionsSettled, bookSuggestionPending, removalSuggestionPending,
+   forgetBestParlayRemoved, syncBestParlayRemoved, trackerClock, suggestionsSettled, bookSuggestionPending,
   disableParlaySuggestions, bestParlayOutcomeText, bestParlayLegText, createLiveNow, measureTrackerHeader });`, context);
 // Objects made inside the vm have their own prototypes; compare plain copies.
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -1376,15 +1376,12 @@ test("opening a parlay at the sportsbook turns its suggestions off for good", ()
   const otherParlay = track("Test Player", "PTS", 25, "p2");
   const single = track("Test Player", "PTS", 22, "");
   const lineChange = { suggest: { book: "draftkings", target: 24, point: 23.5, price: 1.9, kind: "lower" } };
-  const removal = { suggestRemove: true };
   assert.equal(page.bookSuggestionPending(leg, lineChange), true);
-  assert.equal(page.removalSuggestionPending(leg, removal, "draftkings"), true);
 
   page.disableParlaySuggestions("p1");
   assert.equal(context.parlays[0].suggestionsOff, true);
   assert.equal(page.suggestionsSettled(leg), true);
   assert.equal(page.bookSuggestionPending(leg, lineChange), false);
-  assert.equal(page.removalSuggestionPending(leg, removal, "draftkings"), false);
   // A pick added to that parlay later gets none either; other parlays and single picks are unaffected.
   const later = track("Other Player", "REB", 8, "p1");
   assert.equal(page.bookSuggestionPending(later, lineChange), false);

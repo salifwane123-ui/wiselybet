@@ -82,13 +82,37 @@ test("incompatible or duplicate links still transfer the largest compatible subs
   assert.equal(page.selectBetslipLink("draftkings", ["https://sportsbook.draftkings.com/event/1"]).count, 0);
 });
 
+test("incomplete quotes do not generate removal suggestions or claim unavailable lines", async () => {
+  const missing = { key: "missing", name: "Player A", stat: "PTS", target: 20, eventId: "missing" };
+  const harder = { key: "harder", name: "Player B", stat: "PTS", target: 20, eventId: "harder" };
+  const parlay = { id: "p1", sportsbook: "draftkings" };
+  const context = {
+    parlayBookState: new Map(), trackers: [missing, harder], trackerStats: { PTS: { label: "Points" } },
+    trackerMarket: () => "player_points", trackerSide: () => "over", scoreTrackerStats: {},
+    footballSupport: { anytimeMarket: "player_anytime_td" }, sportsbookTitle: () => "DraftKings",
+    fetchBookProps: async (sport, eventId) => ({ bookmakers: [{ key: "draftkings", markets: [{
+      outcomes: eventId === "harder" ? [{ name: "Over", description: "Player B", point: 20.5, price: 2.2 }] : []
+    }] }] }),
+    safeLink: () => "", sportsbookSelectionIdentity: () => "", resolveBookLink: () => "",
+    formatAmericanOdds: () => "+120", renderTrackers: () => {}
+  };
+  runInNewContext(slice("    function chooseBookLine(", "    const bookPropsCache") +
+    slice("    async function resolveParlayBook(", "    const suggestionId"), context);
+  await context.resolveParlayBook(parlay, [missing, harder], "current");
+  const state = context.parlayBookState.get("p1");
+  assert.match(state.legs.get("missing").missing, /Availability is unconfirmed/);
+  assert.match(state.legs.get("harder").missing, /feed returned.*check DraftKings/i);
+  assert.equal(state.legs.get("missing").suggestRemove, undefined);
+  assert.equal(state.legs.get("harder").suggestRemove, undefined);
+});
+
 test("tracker opens the matched subset and clearly labels the remaining picks", () => {
   const first = { key: "first", name: "Player A", stat: "PTS", target: 20 };
   const second = { key: "second", name: "Player B", stat: "PTS", target: 20 };
   const link = "https://sportsbook.draftkings.com/?outcomes=123";
   const state = { signature: "current", status: "ready", title: "DraftKings", legs: new Map([
     ["first", { link, direct: true, suggest: { target: 20, point: 19.5, kind: "exact" } }],
-    ["second", { suggest: { target: 20, point: 19.5, kind: "exact" } }]
+    ["second", { link: "https://sportsbook.draftkings.com/event/123", suggest: { target: 20, point: 19.5, kind: "exact" } }]
   ]) };
   const node = (tag, className = "", textContent = "") => ({
     tag, className, textContent, childNodes: [], style: {}, attributes: {}, listeners: {}, classList: { add() {}, toggle() {} },
@@ -104,7 +128,7 @@ test("tracker opens the matched subset and clearly labels the remaining picks", 
     parlayBookState: new Map([["p1", state]]), sportsbookTitle: () => "DraftKings",
     sportsbooks: [{ key: "draftkings", home: "https://sportsbook.draftkings.com" }],
     sportsbookTitles: new Map([["draftkings", "DraftKings"]]), stateSportsbooks: new Set(),
-    bookSuggestionMatches: () => true, bookSuggestionPending: () => false, removalSuggestionPending: () => false,
+    bookSuggestionMatches: () => true, bookSuggestionPending: () => false,
     suggestionsSettled: () => false, followOnOpen: () => {}, trackerStats: { PTS: { short: "PTS" } },
     pickGoal: tracker => `${tracker.target}+`, isUnderPick: () => false, suggestionTimeoutMs: 60_000,
     removeTracker: key => removed.push(key)
@@ -119,12 +143,19 @@ test("tracker opens the matched subset and clearly labels the remaining picks", 
   const list = result.status.childNodes.find(child => child.tag === "ul");
   assert.match(list.childNodes[0].childNodes[0].textContent, /included in link/);
   assert.match(list.childNodes[1].childNodes[0].textContent, /no direct selection link; may be available manually/);
-  assert.ok(result.status.childNodes.some(child => /does not confirm what DraftKings will accept/.test(child.textContent)));
+  assert.ok(result.status.childNodes.some(child => /Missing links or quotes do not mean picks are unavailable or rejected/.test(child.textContent)));
   assert.ok(result.status.childNodes.some(child => /Lower odds can still lose/.test(child.textContent)));
   assert.deepEqual(removed, []);
   const actions = list.childNodes[1].childNodes.find(child => child.className === "tracker-book-actions");
-  actions.childNodes.find(child => child.textContent === "Remove").listeners.click();
-  assert.deepEqual(removed, ["second"]);
+  assert.ok(actions.childNodes.some(child => child.textContent === "Find ↗"));
+  assert.ok(!actions.childNodes.some(child => child.textContent === "Remove"));
+  state.legs.get("first").direct = false;
+  const noneLinked = context.createParlayBookTools(parlay, [first, second]);
+  assert.ok(noneLinked.status.childNodes.some(child => /0 of 2 picks/.test(child.textContent)));
+  const noneList = noneLinked.status.childNodes.find(child => child.tag === "ul");
+  assert.ok(noneList.childNodes.every(item => !item.childNodes.some(child => child.className === "tracker-book-actions" &&
+    child.childNodes.some(action => action.textContent === "Remove"))));
+  state.legs.get("first").direct = true;
   state.legs.set("second", { missing: "Lines couldn't be loaded.", checkFailed: true });
   state.error = "Unable to load quotes.";
   state.status = "error";
@@ -132,13 +163,18 @@ test("tracker opens the matched subset and clearly labels the remaining picks", 
   const failedList = failed.status.childNodes.find(child => child.tag === "ul");
   assert.match(failedList.childNodes[1].childNodes[0].textContent, /check failed; retry/);
   assert.ok(failed.status.childNodes.some(child => child.textContent === "Retry"));
-  state.legs.set("second", { missing: "No matching quote was returned. Availability is unconfirmed.", suggestRemove: true });
+  assert.ok(!failedList.childNodes[1].childNodes.some(child => child.className === "tracker-book-actions" &&
+    child.childNodes.some(action => action.textContent === "Remove")));
+  state.legs.set("second", { missing: "No matching quote was returned. Availability is unconfirmed." });
   state.error = "";
   state.status = "ready";
   const missing = context.createParlayBookTools(parlay, [first, second]);
   const missingList = missing.status.childNodes.find(child => child.tag === "ul");
   assert.match(missingList.childNodes[1].childNodes[0].textContent, /Availability is unconfirmed.*not included/);
   assert.doesNotMatch(missingList.childNodes[1].childNodes[0].textContent, /rejected/i);
+  assert.ok(!missingList.childNodes[1].childNodes.some(child => child.className === "tracker-book-actions" &&
+    child.childNodes.some(action => action.textContent === "Remove")));
+  assert.deepEqual(removed, []);
   state.status = "loading";
   const loading = context.createParlayBookTools({ ...parlay, bookInfoDismissed: false }, [first, second]);
   assert.equal(loading.controls[1].href, undefined);

@@ -10944,7 +10944,7 @@
           }
         }
         if (!offers.length) {
-          state.legs.set(tracker.key, { missing: `No matching quote was returned for ${state.title}. Availability is unconfirmed.`, suggestRemove: true });
+          state.legs.set(tracker.key, { missing: `No matching quote was returned for ${state.title}. Availability is unconfirmed.` });
           return;
         }
         if (parlay.sportsbook !== book || !trackers.includes(tracker)) return;
@@ -10952,9 +10952,9 @@
         const choice = chooseBookLine(offers, wanted, side);
         if (choice.kind === "remove") {
           const only = choice.offer
-            ? `Only ${side === "under" ? "Under" : "Over"} ${choice.offer.point} (${formatAmericanOdds(choice.offer.price)}) is offered, an underdog line.`
+            ? `The feed returned ${side === "under" ? "Under" : "Over"} ${choice.offer.point} (${formatAmericanOdds(choice.offer.price)}), an underdog line. Check ${state.title} for the requested line.`
             : `No matching line was returned.`;
-          state.legs.set(tracker.key, { missing: only, suggestRemove: true });
+          state.legs.set(tracker.key, { missing: only });
           return;
         }
         // Only a suggestion: the tracked target changes when the user accepts it.
@@ -10972,7 +10972,6 @@
       renderTrackers();
     }
     const suggestionId = suggest => `${suggest.book}:${suggest.point}:${suggest.target}`;
-    const removalSuggestionId = book => `${book}:remove`;
     // Once a pick's suggestion is accepted, kept or times out, that pick never gets another suggestion in this parlay
     // (even if the book moves its line or a different sportsbook is chosen). Moving it to another parlay starts fresh.
     // A parlay opened at the sportsbook never gets suggestions again, for any of its picks.
@@ -11009,9 +11008,6 @@
     function bookSuggestionMatches(tracker, suggest) {
       return Boolean(suggest) && tracker.target === suggest.target &&
         (suggest.kind === "exact" || (tracker.bookLine?.book === suggest.book && tracker.bookLine.point === suggest.point));
-    }
-    function removalSuggestionPending(tracker, info, book) {
-      return Boolean(info?.suggestRemove) && !suggestionsSettled(tracker) && tracker.dismissedLine !== removalSuggestionId(book);
     }
     // Unanswered suggestions expire after this long, even while the tracking window is closed.
     const suggestionTimeoutMs = 60 * 1000;
@@ -11551,8 +11547,6 @@
         if (parlay.bookInfoDismissed && legs.every(suggestionsSettled)) return { controls, status: null };
         status.append(element("p", "", `Checking ${title} lines…`));
       } else {
-        const missing = legs.filter(item => state.legs.get(item.key)?.missing);
-        const removable = missing.filter(item => removalSuggestionPending(item, state.legs.get(item.key), parlay.sportsbook));
         const pending = legs.filter(item => bookSuggestionPending(item, state.legs.get(item.key)));
         const hasDirect = legLinks.some(info => info.direct);
         const matched = legs.some(item => bookSuggestionMatches(item, state.legs.get(item.key)?.suggest));
@@ -11560,12 +11554,12 @@
           ? `Choose your state so ${title} links open your state's ${title} site.`
           : legLinks.length === 0
           ? pending.length
-            ? `${title} doesn't offer these exact lines. Review the suggestions below.`
+            ? `The feed did not return these exact lines. Review the suggestions below and check ${title}.`
             : matched
               ? `These lines have no selection links. Find and add them manually at ${title}; alternate lines may not have direct links.`
               : `No matching picks could be confirmed from the available ${title} quotes.`
           : !hasDirect
-          ? `${title} doesn't provide direct betslip links for these picks. Open ${title} and add the available picks to your betslip.`
+          ? `No direct betslip links were returned for these picks. Open ${title} and add the available picks to your betslip.`
           : legs.length === 1
             ? `Open the link, then check the pick and line in ${title} before placing a bet.`
             : carried === legs.length
@@ -11576,7 +11570,7 @@
         if (state.error) status.append(element("p", "", state.error));
         if (partial) {
           status.append(
-            element("p", "", `${carried} of ${legs.length} picks are included in the link. Quotes can be delayed or incomplete; this does not confirm what ${title} will accept. Add the others manually or remove them from this tracker parlay, then check every selection at ${title}.`),
+            element("p", "", `${carried} of ${legs.length} picks are included in the link. Missing links or quotes do not mean picks are unavailable or rejected. Try adding the others manually and check every selection at ${title}.`),
             element("p", "", "Avoid adding uncertain picks just to chase a bigger payout. Lower odds can still lose; set a limit and never chase losses.")
           );
         } else if (!state.error) status.append(element("p", "", guidance));
@@ -11590,7 +11584,6 @@
           }
           status.append(note);
         }
-        if (removable.length) status.append(element("p", "", `${removable.length} ${removable.length === 1 ? "pick has" : "picks have"} no suitable quote in the current feed. Check ${title} before deciding whether to remove ${removable.length === 1 ? "it" : "them"}.`));
         const list = element("ul");
         const includedLinks = new Set(selections);
         for (const tracker of legs) {
@@ -11599,14 +11592,13 @@
           const suggest = info.suggest;
           const matched = bookSuggestionMatches(tracker, suggest);
           const isPending = bookSuggestionPending(tracker, info);
-          const removePending = removalSuggestionPending(tracker, info, parlay.sportsbook);
           // Once the user answers (or the suggestion times out) the leg goes back to a plain row.
           const settledMissing = info.missing || "";
-          const item = element("li", settledMissing || removePending ? "is-missing" : isPending ? "is-pending" : "");
+          const item = element("li", settledMissing ? "is-missing" : isPending ? "is-pending" : "");
           const verb = suggest?.kind === "higher" ? "Raise" : "Lower";
           let text;
           const sideWord = isUnderPick(tracker) ? "Under" : "Over";
-          if (removePending || settledMissing) text = `⚠ ${tracker.name} ${pickGoal(tracker)}${tracker.stat === "ML" ? "" : ` ${short}`}: ${info.missing}`;
+          if (settledMissing) text = `⚠ ${tracker.name} ${pickGoal(tracker)}${tracker.stat === "ML" ? "" : ` ${short}`}: ${info.missing}`;
           else if (isPending) text = tracker.target === suggest.target
             ? `↻ ${tracker.name} ${short}: ${title} offers ${sideWord} ${suggest.point} instead of ${sideWord} ${tracker.target - 0.5} (${formatAmericanOdds(suggest.price)}).`
             : `↻ ${tracker.name} ${short}: ${verb} ${pickGoal(tracker)} → ${pickGoal(tracker, suggest.target)} (${sideWord} ${suggest.point}, ${formatAmericanOdds(suggest.price)})`;
@@ -11629,27 +11621,13 @@
           }
           item.append(element("span", "", text));
           const actions = element("span", "tracker-book-actions");
-          const pendingId = isPending ? suggestionId(suggest) : removePending ? removalSuggestionId(parlay.sportsbook) : "";
+          const pendingId = isPending ? suggestionId(suggest) : "";
           if (isPending) {
             const accept = element("button", "tracker-parlay-btn", "Accept");
             accept.type = "button";
             accept.setAttribute("aria-label", `Accept ${pickGoal(tracker, suggest.target)} for ${tracker.name} ${short}`);
             accept.addEventListener("click", () => acceptBookSuggestions([[tracker, suggest]]));
             actions.append(accept);
-          }
-          if (removePending) {
-            const drop = element("button", "tracker-parlay-btn", "Remove");
-            drop.type = "button";
-            drop.setAttribute("aria-label", `Remove ${tracker.name} ${short} from tracking`);
-            drop.addEventListener("click", () => removeTracker(tracker.key));
-            actions.append(drop);
-          }
-          if (partial && !included && !removePending) {
-            const drop = element("button", "tracker-parlay-btn", "Remove");
-            drop.type = "button";
-            drop.setAttribute("aria-label", `Remove ${tracker.name} ${short} from this tracker parlay`);
-            drop.addEventListener("click", () => removeTracker(tracker.key));
-            actions.append(drop);
           }
           if (pendingId) {
             const keep = element("button", "tracker-parlay-btn", "Keep");
@@ -11690,7 +11668,7 @@
         }
         // Nothing left to decide: close the box as soon as the last suggestion is answered,
         // otherwise let it time out (or be closed) like the suggestions do.
-        if (!partial && !state.error && !pending.length && !removable.length) {
+        if (!partial && !state.error && !pending.length) {
           if (state.hadSuggestions) return { controls, status: dismissBookInfo(parlay) };
           if (parlay.bookInfoDismissed) return { controls, status: null };
           const close = element("button", "tracker-book-close", "✕");
@@ -11705,7 +11683,7 @@
           status.classList.add("is-dismissible");
           status.prepend(close);
           status.append(timer);
-        } else if (pending.length || removable.length) state.hadSuggestions = true;
+        } else if (pending.length) state.hadSuggestions = true;
       }
       return { controls, status };
     }
