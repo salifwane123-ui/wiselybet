@@ -11570,11 +11570,13 @@
         if (state.error) status.append(element("p", "", state.error));
         if (partial) {
           status.append(
-            element("p", "", `${carried} of ${legs.length} picks are included in the link. The others were not transferred automatically; this does not mean they are unavailable or rejected. Find and add them manually at ${title}. Odds feed data may be delayed.`)
+            element("p", "", `${carried} of ${legs.length} picks are included in the link. Only the picks not included are listed below. A missing link does not mean a pick is unavailable or rejected; try adding it manually at ${title}. Odds feed data may be delayed.`),
+            element("p", "", "If you cannot add a listed pick, consider removing it from the tracker so it matches your sportsbook betslip. With fewer legs, fewer outcomes need to win, but winning is not guaranteed. Set a limit and never chase losses.")
           );
-        } else if (!state.error) status.append(element("p", "", guidance));
-        status.append(element("p", "", `Check every pick and exact target at ${title}. If ${title} confirms a pick or combination cannot be accepted, consider removing it instead of forcing a parlay for a bigger payout. Lower odds can still lose; set a limit and never chase losses.`));
-        if (pending.length) {
+        } else if (!state.error) {
+          status.append(element("p", "", guidance));
+        }
+        if (pending.length && !stateMissing) {
           const note = element("p", "tracker-book-pending", `${pending.length} ${pending.length === 1 ? "line change is" : "line changes are"} suggested for ${title}. Nothing changes unless you accept; unanswered suggestions hide after a minute.`);
           if (pending.length > 1) {
             const all = element("button", "tracker-parlay-btn", "Accept all");
@@ -11586,11 +11588,13 @@
         }
         const list = element("ul");
         const includedLinks = new Set(selections);
-        for (const tracker of legs) {
+        for (const tracker of partial ? legs : []) {
           const info = state.legs.get(tracker.key) || {};
           const short = trackerStats[tracker.stat].short;
           const suggest = info.suggest;
           const matched = bookSuggestionMatches(tracker, suggest);
+          const link = matched && info.direct ? resolveBookLink(info.link) : "";
+          if (includedLinks.delete(link)) continue;
           const isPending = bookSuggestionPending(tracker, info);
           // Once the user answers (or the suggestion times out) the leg goes back to a plain row.
           const settledMissing = info.missing || "";
@@ -11606,19 +11610,13 @@
             const changedFrom = tracker.requestedTarget !== undefined && tracker.bookLine?.book === suggest.book
               ? ` (${tracker.bookLine.kind === "higher" ? "raised" : "lowered"} from ${pickGoal(tracker, tracker.requestedTarget)}, ${formatAmericanOdds(suggest.price)})`
               : "";
-            text = `${partial ? "" : "✓ "}${tracker.name} ${pickGoal(tracker)}${tracker.stat === "ML" ? "" : ` ${short}`}${changedFrom}`;
+            text = `${tracker.name} ${pickGoal(tracker)}${tracker.stat === "ML" ? "" : ` ${short}`}${changedFrom}`;
           } else text = `${tracker.name} ${pickGoal(tracker)}${tracker.stat === "ML" ? "" : ` ${short}`}`;
-          let included = false;
-          if (partial) {
-            const link = matched && info.direct ? resolveBookLink(info.link) : "";
-            included = includedLinks.delete(link);
-            if (included) text += " · included in link";
-            else if (info.checkFailed) text += " · check failed; retry";
-            else if (info.missing) text += " · not included";
-            else if (isPending || !matched) text += " · exact target not found in returned quotes; check sportsbook";
-            else if (!info.direct) text += " · exact line found in odds feed; add manually (no usable direct link)";
-            else text += " · exact line found in odds feed; link could not be combined, add separately";
-          }
+          if (info.checkFailed) text += " · check failed; retry";
+          else if (info.missing) text += " · not included";
+          else if (isPending || !matched) text += " · exact target not found in returned quotes; check sportsbook";
+          else if (!info.direct) text += " · exact line found in odds feed; add manually (no usable direct link)";
+          else text += " · exact line found in odds feed; link could not be combined, add separately";
           item.append(element("span", "", text));
           const actions = element("span", "tracker-book-actions");
           const pendingId = isPending ? suggestionId(suggest) : "";
@@ -11664,7 +11662,7 @@
           if (actions.childNodes.length) item.append(actions);
           list.append(item);
         }
-        status.append(list);
+        if (partial) status.append(list);
         if (state.error) {
           const retry = element("button", "tracker-parlay-btn", "Retry");
           retry.type = "button";
