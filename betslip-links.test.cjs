@@ -106,6 +106,30 @@ test("incomplete quotes do not generate removal suggestions or claim unavailable
   assert.equal(state.legs.get("harder").suggestRemove, undefined);
 });
 
+test("a matched 40+ receiving-yards quote is retained even without a direct link", async () => {
+  const tracker = { key: "dk", name: "DK Metcalf", stat: "RECYD", target: 40, eventId: "game" };
+  const parlay = { id: "p1", sportsbook: "fanduel" };
+  const context = {
+    parlayBookState: new Map(), trackers: [tracker], trackerStats: { RECYD: { label: "Receiving yards" } },
+    trackerMarket: () => "player_reception_yds", trackerSide: () => "over", scoreTrackerStats: {},
+    footballSupport: { anytimeMarket: "player_anytime_td" }, sportsbookTitle: () => "FanDuel",
+    fetchBookProps: async () => ({ bookmakers: [{ key: "fanduel", markets: [{
+      outcomes: [{ name: "Over", description: "DK Metcalf", point: 39.5, price: 7 / 6 }]
+    }] }] }),
+    safeLink: () => "", sportsbookSelectionIdentity: () => "", resolveBookLink: () => "",
+    formatAmericanOdds: () => "-600", renderTrackers: () => {}
+  };
+  runInNewContext(slice("    function chooseBookLine(", "    const bookPropsCache") +
+    slice("    async function resolveParlayBook(", "    const suggestionId"), context);
+  await context.resolveParlayBook(parlay, [tracker], "current");
+  const info = context.parlayBookState.get("p1").legs.get("dk");
+  assert.equal(info.suggest.kind, "exact");
+  assert.equal(info.suggest.target, 40);
+  assert.equal(info.suggest.point, 39.5);
+  assert.equal(info.direct, false);
+  assert.equal(info.missing, undefined);
+});
+
 test("tracker opens the matched subset and clearly labels the remaining picks", () => {
   const first = { key: "first", name: "Player A", stat: "PTS", target: 20, parlay: "p1" };
   const second = { key: "second", name: "Player B", stat: "PTS", target: 20, parlay: "p1" };
@@ -145,8 +169,9 @@ test("tracker opens the matched subset and clearly labels the remaining picks", 
   assert.ok(result.status.childNodes.some(child => /1 of 2 picks/.test(child.textContent)));
   const list = result.status.childNodes.find(child => child.tag === "ul");
   assert.match(list.childNodes[0].childNodes[0].textContent, /included in link/);
-  assert.match(list.childNodes[1].childNodes[0].textContent, /not transferred automatically; find manually/);
+  assert.match(list.childNodes[1].childNodes[0].textContent, /exact line found in odds feed; add manually \(no usable direct link\)/);
   assert.ok(result.status.childNodes.some(child => /does not mean they are unavailable or rejected/.test(child.textContent)));
+  assert.ok(result.status.childNodes.some(child => /Odds feed data may be delayed/.test(child.textContent)));
   assert.ok(result.status.childNodes.some(child => /confirms a pick or combination cannot be accepted/.test(child.textContent)));
   assert.ok(result.status.childNodes.some(child => /Lower odds can still lose/.test(child.textContent)));
   assert.deepEqual(removed, []);
@@ -190,6 +215,7 @@ test("tracker opens the matched subset and clearly labels the remaining picks", 
   const missing = context.createParlayBookTools(parlay, [first, second]);
   const missingList = missing.status.childNodes.find(child => child.tag === "ul");
   assert.match(missingList.childNodes[1].childNodes[0].textContent, /Availability is unconfirmed.*not included/);
+  assert.doesNotMatch(missingList.childNodes[1].childNodes[0].textContent, /exact line found/);
   assert.equal(missingList.childNodes[1].className, "");
   assert.doesNotMatch(missingList.childNodes[1].childNodes[0].textContent, /rejected/i);
   assert.deepEqual(removed, []);

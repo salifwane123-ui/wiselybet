@@ -11570,7 +11570,7 @@
         if (state.error) status.append(element("p", "", state.error));
         if (partial) {
           status.append(
-            element("p", "", `${carried} of ${legs.length} picks are included in the link. The others were not transferred automatically; this does not mean they are unavailable or rejected. Find and add them manually at ${title}.`)
+            element("p", "", `${carried} of ${legs.length} picks are included in the link. The others were not transferred automatically; this does not mean they are unavailable or rejected. Find and add them manually at ${title}. Odds feed data may be delayed.`)
           );
         } else if (!state.error) status.append(element("p", "", guidance));
         status.append(element("p", "", `Check every pick and exact target at ${title}. If ${title} confirms a pick or combination cannot be accepted, consider removing it instead of forcing a parlay for a bigger payout. Lower odds can still lose; set a limit and never chase losses.`));
@@ -11616,8 +11616,8 @@
             else if (info.checkFailed) text += " · check failed; retry";
             else if (info.missing) text += " · not included";
             else if (isPending || !matched) text += " · line not confirmed";
-            else if (!info.direct) text += " · not transferred automatically; find manually";
-            else text += " · link could not be combined; add separately";
+            else if (!info.direct) text += " · exact line found in odds feed; add manually (no usable direct link)";
+            else text += " · exact line found in odds feed; link could not be combined, add separately";
           }
           item.append(element("span", "", text));
           const actions = element("span", "tracker-book-actions");
