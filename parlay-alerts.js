@@ -18,7 +18,7 @@
       americanfootball_ncaaf: ["player_pass_yds", "player_rush_yds", "player_reception_yds", "totals", "team_totals", "h2h"]
     };
     for (const [key, league] of Object.entries(soccer.leagues)) {
-      if (league.props) markets[key] = [...soccer.markets.map(([market]) => market), "totals", "team_totals", "h2h"];
+      if (league.props) markets[key] = [...soccer.markets.map(([market]) => market), "totals", "team_totals", "h2h", "btts"];
     }
     return markets;
   }

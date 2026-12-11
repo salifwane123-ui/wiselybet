@@ -194,6 +194,23 @@ test("two-way h2h quotes create pre-game moneyline legs but never reverse for Un
     events: [gameEvent], oddsByEvent, book: "draftkings", markets: ["h2h"], sport: "basketball_nba",
     now, rankBy: "pregame-probability", sideFilter
   });
+
+  test("soccer both-teams-to-score suggestions price Yes and No as distinct outcomes", () => {
+    const event = game("btts", now + hour);
+    const build = (yes, no, sideFilter = "all", gameEvent = event) => {
+      const data = { bookmakers: ["draftkings", "fanduel"].map(key => ({
+        key, last_update: iso(now), markets: [{ key: "btts", last_update: iso(now), outcomes: [
+          { name: "Yes", price: yes }, { name: "No", price: no }
+        ] }]
+      })) };
+      return buildBestParlay({ events: [gameEvent], oddsByEvent: new Map([[event.id, { data, fetchedAt: now }]]),
+        book: "draftkings", markets: ["btts"], sport: "soccer_epl", now, rankBy: "pregame-probability", sideFilter });
+    };
+    assert.deepEqual([build(1.5, 2.5).legs[0].market, build(1.5, 2.5).legs[0].side], ["btts", "over"]);
+    assert.equal(build(2.5, 1.5).legs[0].side, "under");
+    assert.equal(build(1.5, 2.5, "under").legs.length, 0);
+    assert.equal(build(1.5, 2.5, "all", { ...event, live: true }).legs.length, 0);
+  });
   const picks = buildMoneyline().legs;
   assert.equal(picks.length, 1);
   assert.deepEqual([picks[0].market, picks[0].player, picks[0].side, picks[0].line], [

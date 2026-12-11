@@ -104,6 +104,19 @@ test("historical suggested parlays cannot enter the tracker as current picks", (
   assert.throws(() => page.trackBestParlayPicks([], { previous: true }, true), /Previous suggestions are read-only/);
 });
 
+test("both teams to score labels and settles Yes and No from a confirmed final", () => {
+  const yes = { stat: "BTTS", target: 1, sport: "soccer_epl", side: "over" };
+  const no = { ...yes, side: "under" };
+  assert.equal(page.bestParlayOutcomeText({ market: "btts", side: "under" }, "soccer_epl"), "Both teams to score: No");
+  assert.equal(page.pickGoal(yes), "Both teams to score: Yes");
+  assert.equal(page.pickGoal(no), "Both teams to score: No");
+  assert.equal(page.pickOutcome(yes, { state: "in", current: 1 }), "live");
+  assert.equal(page.pickOutcome(yes, { state: "post", current: 1 }), "won");
+  assert.equal(page.pickOutcome(no, { state: "post", current: 0 }), "won");
+  assert.equal(page.pickOutcome(no, { state: "post", current: 1 }), "lost");
+  assert.equal(page.pickOutcome(yes, { state: "post", current: 0, error: "Scores unavailable" }), "live");
+});
+
 test("tracker Remove button is omitted after the game's final status", () => {
   assert.equal(page.trackerCanBeRemoved({ state: "post" }), false);
   assert.equal(page.trackerCanBeRemoved({ state: "in" }), true);

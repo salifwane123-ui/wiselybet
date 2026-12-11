@@ -205,6 +205,7 @@ function marketKey(sport, market) {
   const type = String(market?.BettingMarketType || "").toLowerCase();
   const playerMarket = /player|prop/i.test(type) || Boolean(market?.PlayerName || market?.PlayerID);
   const description = `${market?.BettingBetType || ""} ${market?.Name || ""}`.toLowerCase();
+  if (!playerMarket && /both teams to score|both teams score|btts/i.test(description)) return "btts";
   // Team totals can arrive typed as a team prop, so they are matched before the player branch.
   if (!market?.PlayerName && !market?.PlayerID && /team.?total/i.test(description)) return "team_totals";
   if (playerMarket) {
@@ -258,7 +259,8 @@ export function normalizeSportsDataIOMarkets(sport, rawMarkets, requestedMarkets
       const prop = key.startsWith("player_") || key.startsWith("batter_") || key.startsWith("pitcher_");
       const selection = String(outcome.BettingOutcomeType || "").trim();
       const participant = String(outcome.Participant || "").trim();
-      const side = /^(over|yes)$/i.test(selection) ? "Over"
+      const side = key === "btts" && /^(yes|no)$/i.test(selection) ? selection.toLowerCase() === "yes" ? "Yes" : "No"
+        : /^(over|yes)$/i.test(selection) ? "Over"
         : /^(under|no)$/i.test(selection) ? "Under"
           : selection || participant;
       const outcomeName = key === "h2h" && /^(home|away)$/i.test(selection)

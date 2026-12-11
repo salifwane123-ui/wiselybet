@@ -39,7 +39,7 @@ test("NFL Anytime Touchdown connects market, tracker stat and no-alternate sport
   assert.ok(html.includes('script src="/football.js"'));
   assert.ok(server.includes('"/football.js"'));
   assert.ok(server.includes('"player_pass_rush_yds", "player_rush_reception_yds", "player_anytime_td"]);'));
-  assert.ok(server.includes('new Set(["batter_stolen_bases", "player_anytime_td", "h2h"])'));
+  assert.ok(server.includes('new Set(["batter_stolen_bases", "player_anytime_td", "h2h", "btts"])'));
 });
 
 test("Anytime Touchdown tracking fixes Yes and one touchdown, then allows regular stats again", () => {

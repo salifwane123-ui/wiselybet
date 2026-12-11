@@ -271,6 +271,17 @@ test("SportsDataIO home and away moneyline outcomes use the event's canonical te
   assert.deepEqual(markets[0].markets[0].outcomes.map(outcome => outcome.name), ["Chicago Bulls", "Philadelphia 76ers"]);
 });
 
+test("SportsDataIO preserves Yes and No for both teams to score", () => {
+  const books = normalizeSportsDataIOMarkets("soccer_epl", [{
+    BettingMarketType: "Game Line", BettingBetType: "Both Teams To Score", BettingOutcomes: [
+      { SportsBook: { Name: "DraftKings" }, BettingOutcomeType: "Yes", PayoutAmerican: -110 },
+      { SportsBook: { Name: "DraftKings" }, BettingOutcomeType: "No", PayoutAmerican: 100 }
+    ]
+  }], "btts");
+  assert.equal(books[0].markets[0].key, "btts");
+  assert.deepEqual(books[0].markets[0].outcomes.map(outcome => outcome.name), ["Yes", "No"]);
+});
+
 test("SportsDataIO key prefers SPORTSDATAIO_API_KEY and falls back to THE_ODDS_API_KEY", () => {
   assert.equal(sportsDataIOApiKey({ SPORTSDATAIO_API_KEY: " primary ", THE_ODDS_API_KEY: "legacy" }), "primary");
   assert.equal(sportsDataIOApiKey({ SPORTSDATAIO_API_KEY: "  ", THE_ODDS_API_KEY: " legacy\n" }), "legacy");

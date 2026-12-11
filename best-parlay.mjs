@@ -15,7 +15,7 @@ export const bestParlayMarkets = parlayAlerts.supportedMarkets(soccerSupport);
 // Game-level Over/Unders join the parlay flow as "players": the whole game (keyed by the matchup) or one team.
 export const scoreParlayMarkets = new Set(["totals", "team_totals"]);
 // The Odds API names game total ladders "alternate_{market}"; adapters may use "{market}_alternate".
-const alternateKeysFor = market => market === "h2h" ? [] :
+const alternateKeysFor = market => market === "h2h" || market === "btts" ? [] :
   (scoreParlayMarkets.has(market) ? [`${market}_alternate`, `alternate_${market}`] : [`${market}_alternate`]);
 const scoreUnit = sport => (tennisSupport.isTennis(sport) ? "games" : sport === "icehockey_nhl" || soccerSupport.isSoccer(sport) ? "goals" : sport === "baseball_mlb" ? "runs" : "points");
 
@@ -932,6 +932,18 @@ function suggestionQuoteIsFresh(market, bookmaker, fetchedAt, now, limit) {
 function playerLines(market, gameSubject = "") {
   const players = new Map();
   const marketKeyName = String(market?.key || "");
+  if (marketKeyName === "btts") {
+    const outcomes = market?.outcomes || [];
+    if (outcomes.length !== 2 || !gameSubject) return players;
+    const yes = outcomes.find(outcome => /^yes$/i.test(outcome?.name));
+    const no = outcomes.find(outcome => /^no$/i.test(outcome?.name));
+    if (!yes || !no || [yes, no].some(outcome => typeof outcome.price !== "number" || !(outcome.price > 1))) return players;
+    players.set(normalizePlayerName(gameSubject), { player: gameSubject, lines: new Map([[0.5, {
+      over: { ...yes, alternate: false, marketUpdatedAt: market.last_update },
+      under: { ...no, alternate: false, marketUpdatedAt: market.last_update }
+    }]]) });
+    return players;
+  }
   if (marketKeyName === "h2h") {
     // Pair each team's price with its opponent's only for no-vig math; moneyline legs themselves are always team wins.
     const outcomes = market?.outcomes || [];
@@ -1278,7 +1290,7 @@ export function buildBestParlay({
     let offered = false;
     const gameSubject = [event.home_team, event.away_team].filter(Boolean).join(" vs ") || "Game total";
     for (const market of markets) {
-      if (market === "h2h" && event.live) continue;
+      if ((market === "h2h" || market === "btts") && event.live) continue;
       const marketKeys = rankBy === "lowest-line" || liveOnly || pregame ? [market, ...alternateKeysFor(market)] : [market];
       const targetMarkets = (target.markets || []).filter(item => marketKeys.includes(item?.key));
       if (!targetMarkets.length) continue;
@@ -1803,6 +1815,9 @@ export function reviewParlayLeg({ sport, market, player, side, line, book, odds,
   if (market === "h2h") {
     if (game?.state === "post") return finish("final", { notes: [{ tone: "neutral", text: "The game is over; confirm settlement with your sportsbook." }] });
     return finish("kept", { notes: [{ tone: "neutral", text: "Moneyline picks follow the final scoreboard; this review does not change the selected team." }] });
+  }
+  if (market === "btts") {
+    return finish(game?.state === "post" ? "final" : "kept", { notes: [{ tone: "neutral", text: "Both teams to score is a regulation-time pick; confirm settlement with your sportsbook." }] });
   }
   if (game?.state === "post") return finish("final", { notes: [{ tone: "neutral", text: "The game is over" }] });
   // Game and team totals settle on the scoreboard; the review only reports hits, it does not re-line them.

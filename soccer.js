@@ -16,6 +16,15 @@
     minutesPlayed: "MIN", appearances: "APP", subIns: "SUBIN", subOuts: "SUBOUT"
   };
   const isSoccer = sport => Object.hasOwn(leagues, sport);
+  function bothTeamsScored(game) {
+    if (Number(game?.period) > 2 || /extra time|penalties|after penalties/i.test(String(game?.periodLabel || game?.status || ""))) return null;
+    const teams = Array.isArray(game?.teams) ? game.teams : [];
+    const home = teams.find(team => team.homeAway === "home");
+    const away = teams.find(team => team.homeAway === "away");
+    if (!home || !away || [home, away].some(team => team.scoreConfirmed === false ||
+      team.score == null || String(team.score).trim() === "" || !Number.isInteger(Number(team.score)) || Number(team.score) < 0)) return null;
+    return Number(home.score) > 0 && Number(away.score) > 0 ? 1 : 0;
+  }
   function teamName(name) {
     const normalized = String(name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
       .toLowerCase().replace(/\b(fc|cf|afc|sc)\b/g, "").replace(/[^a-z0-9]/g, "");
@@ -83,7 +92,7 @@
       };
     }).filter(player => player.name);
   }
-  const support = { leagues, markets, marketStats, isSoccer, clock, players, teamName, alertKind };
+  const support = { leagues, markets, marketStats, isSoccer, bothTeamsScored, clock, players, teamName, alertKind };
   if (typeof module !== "undefined" && module.exports) module.exports = support;
   else root.soccerSupport = support;
 })(globalThis);

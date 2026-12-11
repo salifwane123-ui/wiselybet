@@ -91,7 +91,7 @@ const statNames = {
   H: "hits", HR: "home runs", RBI: "RBIs", R: "runs", BB: "walks", HRR: "hits + runs + RBIs", PK: "strikeouts", PHA: "hits allowed",
   PER: "earned runs", POUT: "outs", PYD: "passing yards", PTD: "passing TDs", PCMP: "completions", PATT: "attempts", PINT: "interceptions",
   RYD: "rushing yards", RTD: "rushing TDs", RATT: "carries", REC: "receptions", RECYD: "receiving yards", RECTD: "receiving TDs", TD: "touchdowns scored",
-  ML: "moneyline",
+  ML: "moneyline", BTTS: "both teams to score",
   PRYD: "passing + rushing yards", RRYD: "rushing + receiving yards", GPTS: "game total points", TPTS: "team total points",
   GGL: "game total goals", TGL: "team total goals", GRUN: "game total runs", TRUN: "team total runs"
 };
@@ -194,6 +194,19 @@ function injuryText(name, injury) {
 // Picks saved before Unders existed have no side and are Overs.
 export function trackerAlerts(tracker, previous, game, allowed = () => true) {
   const messages = [];
+  if (tracker.stat === "BTTS") {
+    const current = game.state === "pre" ? 0 : soccerSupport.bothTeamsScored(game);
+    if (current === null) return { next: previous || { current: 0, done: false, outcome: "live" }, messages };
+    const done = game.state === "post";
+    const won = Boolean(current) !== (tracker.side === "under");
+    const outcome = done ? won ? "won" : "lost" : "live";
+    if (previous && !previous.done && done && allowed("score")) {
+      messages.push({ title: won ? "✅ Final — pick hit" : "❌ Final — pick missed",
+        body: `Both teams to score: ${tracker.side === "under" ? "No" : "Yes"}. Check your sportsbook for settlement.`,
+        tag: `final-${tracker.key}` });
+    }
+    return { next: { current, done, outcome }, messages };
+  }
   if (tracker.stat === "ML") {
     const score = game.state === "pre" ? { current: 0, tied: false } : moneylineScore(tracker, game);
     if (!score) return { next: previous || { current: 0, done: false, outcome: "live" }, messages };
@@ -339,6 +352,11 @@ export function trackerDisplayStatus(tracker, game) {
     }
     const result = trackerAlerts(tracker, null, game).next;
     return result.done ? { state, outcome: result.outcome, current: result.current } : { state, outcome: "unknown", current: null };
+  }
+  if (tracker.stat === "BTTS") {
+    if (soccerSupport.bothTeamsScored(game) === null) return { state, outcome: "unknown", current: null };
+    const result = trackerAlerts(tracker, null, game).next;
+    return { state, outcome: result.outcome, current: result.current };
   }
   if (tracker.stat === "ML") {
     if (!moneylineScore(tracker, game)) return { state, outcome: "unknown", current: null };
