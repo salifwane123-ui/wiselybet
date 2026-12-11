@@ -63,13 +63,15 @@ test("moneyline tracker waits for verified final scores and voids a tied result"
 test("both teams to score settles Yes and No only with verified regulation scores", async () => {
   const { trackerAlerts, trackerDisplayStatus } = await import("./push.mjs");
   const tracker = { key: "btts", sport: "soccer_epl", stat: "BTTS", target: 1, side: "over" };
-  const game = { state: "post", period: 2, teams: [
+  const game = { state: "post", period: 2, status: "Full Time", teams: [
     { homeAway: "home", score: "1" }, { homeAway: "away", score: "2" }
   ] };
   assert.equal(trackerAlerts(tracker, null, game).next.outcome, "won");
   assert.equal(trackerAlerts({ ...tracker, side: "under" }, null, game).next.outcome, "lost");
   assert.equal(trackerAlerts(tracker, null, { ...game, state: "in" }).next.outcome, "live");
   assert.equal(trackerDisplayStatus(tracker, { ...game, period: 3 }).outcome, "unknown");
+  assert.equal(trackerDisplayStatus(tracker, { ...game, status: "Abandoned" }).outcome, "unknown");
+  assert.equal(trackerDisplayStatus(tracker, { ...game, status: "" }).outcome, "unknown");
   assert.equal(trackerDisplayStatus(tracker, { ...game, teams: [
     { homeAway: "home", score: "0", scoreConfirmed: false }, { homeAway: "away", score: "2" }
   ] }).outcome, "unknown");

@@ -17,7 +17,9 @@
   };
   const isSoccer = sport => Object.hasOwn(leagues, sport);
   function bothTeamsScored(game) {
-    if (Number(game?.period) > 2 || /extra time|penalties|after penalties/i.test(String(game?.periodLabel || game?.status || ""))) return null;
+    const status = `${game?.periodLabel || ""} ${game?.status || ""}`;
+    if (Number(game?.period) > 2 || /extra time|penalt|abandon|cancel|suspend|postpon|interrupt/i.test(status) ||
+        game?.state === "post" && !/\b(full[\s-]*time|final|ft)\b/i.test(status)) return null;
     const teams = Array.isArray(game?.teams) ? game.teams : [];
     const home = teams.find(team => team.homeAway === "home");
     const away = teams.find(team => team.homeAway === "away");
