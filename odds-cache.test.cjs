@@ -15,7 +15,7 @@ const endpoint = "sports/basketball_nba/events/test-event/odds/";
 const params = { regions: "us", markets: "player_points", oddsFormat: "decimal", includeLinks: "true" };
 const plain = value => JSON.parse(JSON.stringify(value));
 
-async function setup({ start = initialTime + 3 * 60 * minute, empty = false, missing = [], request, oddsProvider = "the-odds-api" } = {}) {
+async function setup({ start = initialTime + 3 * 60 * minute, empty = false, missing = [], request, oddsProvider = "sportsgameodds" } = {}) {
   const { propsTtlMs, bestParlayMarkets } = await import("./best-parlay.mjs");
   let now = initialTime;
   const requests = [];

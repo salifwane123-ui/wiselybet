@@ -222,7 +222,7 @@ test("traffic ingestion requires same-origin consent and reporting requires an a
 });
 
 test("SportsGameOdds routes supported events and discovery and reports missing configuration", async () => {
-  const trial = await startServer({ ODDS_PROVIDER: "the-odds-api", BALLDONTLIE_ODDS_SPORTS: "basketball_nba" });
+  const trial = await startServer({ ODDS_PROVIDER: "sportsgameodds", BALLDONTLIE_ODDS_SPORTS: "basketball_nba" });
   try {
     const events = await fetch(`${trial.base}/api/events?sport=basketball_nba`);
     assert.equal(events.status, 503);

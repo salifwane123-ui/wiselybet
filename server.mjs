@@ -235,6 +235,7 @@ async function fetchOddsApi(endpoint, parameters = {}) {
 }
 
 function oddsRequestFor(endpoint) {
+  if (oddsProvider === "the-odds-api") return requestOddsApi;
   if (endpoint === "sports/") return () => sportsGameOdds.sports();
   const match = /^sports\/([a-z0-9_]+)\/events(?:\/([^/]+)\/odds)?\/?$/i.exec(endpoint);
   if (match && sportsGameOddsSports.has(match[1])) {
@@ -2270,7 +2271,7 @@ const server = createServer(async (request, response) => {
           : "Player props are not supported for this sport." });
         return;
       }
-      const validEventId = sportsGameOddsSports.has(sport) ? /^[a-z0-9]{1,100}$/i.test(eventId) : oddsProvider === "sportsdataio"
+      const validEventId = oddsProvider !== "the-odds-api" && sportsGameOddsSports.has(sport) ? /^[a-z0-9]{1,100}$/i.test(eventId) : oddsProvider === "sportsdataio"
         ? /^\d{1,20}$/.test(eventId)
         : /^[a-f0-9-]{20,}$/i.test(eventId);
       if (!validEventId) {
@@ -2362,7 +2363,7 @@ const server = createServer(async (request, response) => {
         };
       }
       if (!gameTotalMarkets.has(market) && market !== "moneyline" && !tennisSupport.isTennis(sport)) {
-        if (!firebaseEnabled || oddsProvider !== "the-odds-api" || sportsGameOddsSports.has(sport)) {
+        if (!firebaseEnabled || oddsProvider !== "the-odds-api") {
           responseProps.oddsHistory = { available: false, error: "Odds history is not available for this data source." };
         } else {
           try {

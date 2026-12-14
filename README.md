@@ -108,9 +108,9 @@ All settings come from environment variables.
 | `PORT` | `3000` | HTTP port. |
 | `HOST` | `127.0.0.1` | Address to listen on. Use `0.0.0.0` on a host. |
 | `NODE_ENV` | (none) | `production` adds HSTS and marks the session cookie `Secure`. |
-| `ODDS_PROVIDER` | `sportsgameodds` | Supported board sports use SportsGameOdds. The legacy `sportsdataio` setting can route other supported API requests to SportsDataIO; `the-odds-api` is accepted for compatibility but no longer routes requests to The Odds API. |
+| `ODDS_PROVIDER` | `the-odds-api` (Render) | `the-odds-api` routes all odds requests to The Odds API using `THE_ODDS_API_KEY`. `sportsgameodds` (code default) routes supported board sports to SportsGameOdds; legacy `sportsdataio` routes other sports to SportsDataIO. |
 | `SPORTSDATAIO_API_KEY` | (none) | SportsDataIO key for its optional legacy routes. |
-| `THE_ODDS_API_KEY` | (none) | Not used for The Odds API requests. With `ODDS_PROVIDER=sportsdataio`, it remains a legacy fallback for an empty `SPORTSDATAIO_API_KEY`. |
+| `THE_ODDS_API_KEY` | (none) | Required when `ODDS_PROVIDER=the-odds-api`. With `ODDS_PROVIDER=sportsdataio`, it remains a legacy fallback for an empty `SPORTSDATAIO_API_KEY`. |
 | `SPORTSGAMEODDS_API_KEY` | (none) | Server-only SportsGameOdds key for sport discovery, supported sports odds and NBA/NFL player performance. |
 | `ODDS_REGIONS` | `us` | Legacy region selection; SportsGameOdds bookmaker availability depends on the account and market. |
 | `FIREBASE_KEY_JSON` | (none) | Firebase service-account JSON, raw or base64. |
