@@ -6,7 +6,7 @@ import "./workload-competition.test.mjs";
 import tennisSupport from "./tennis.js";
 import moneylineSupport from "./moneyline.js";
 import {
-  bestParlayMarkets, buildBestParlay, combineBestParlays, injuredPlayers, liveClock, liveRead, normalizePlayerName, parlayBooks,
+  bestParlayMarkets, buildBestParlay, combineBestParlays, injuredPlayers, liveClock, livePickAlerts, liveRead, normalizePlayerName, parlayBooks,
   propsTtlMs, selectSlate, filterParlayPeriod, smartTicket, nbaRotationEvents, nflGameContext, reviewParlayLeg, reviewRules, competitionEvidenceKey, competitionFor
 } from "./best-parlay.mjs";
 
@@ -760,6 +760,55 @@ const contextGame = (period = 2, clock = "0:00", numbers = {}, details = {}, gap
     { ...side("HOME", 60, [hooper("Role Player", { MIN: 20, PTS: 18, FG: "6-14", "3PT": "2-6", FT: "4-4", ...numbers }, details)]), id: "home" },
     { ...side("AWAY", 60 - gap, []), id: "away" }
   ]);
+
+test("live pick alerts include independent proximity and context signals for offered lines", () => {
+  const event = game("alert", now - hour, true);
+  const box = { ...contextGame(), updatedAt: iso(now) };
+  const odds = { data: eventOdds({ draftkings: { player_points: [
+    ["Role Player", 18.5, 1.8, 1.8], ["Role Player", 25.5, 1.8, 1.8]
+  ] } }), fetchedAt: now };
+  const alerts = livePickAlerts({ sport: "basketball_nba", event, game: box, odds, book: "draftkings", markets: ["player_points"], now });
+  assert.ok(alerts.some(alert => alert.line === 18.5 && alert.side === "over" && alert.near));
+  assert.ok(alerts.some(alert => alert.line === 25.5 && alert.side === "over" && alert.positive && !alert.near));
+  assert.ok(alerts.every(alert => alert.quotedAt === iso(now) && alert.boxFetchedAt === iso(now)));
+});
+
+test("live pick alerts reject stale, final, already decided, unsupported and integer-line data", () => {
+  const event = game("alert", now - hour, true);
+  const box = { ...contextGame(), updatedAt: iso(now) };
+  const makeOdds = (updated = now) => ({ data: eventOdds({ draftkings: { player_points: [
+    ["Role Player", 17.5, 1.8, 1.8], ["Role Player", 18, 1.8, 1.8], ["Role Player", 18.5, 1.8, 1.8]
+  ] } }, updated), fetchedAt: now });
+  const run = (overrides = {}) => livePickAlerts({ sport: "basketball_nba", event, game: box, odds: makeOdds(),
+    book: "draftkings", markets: ["player_points"], now, ...overrides });
+  assert.ok(run().some(alert => alert.line === 18.5 && alert.side === "over"));
+  assert.ok(run().every(alert => alert.line !== 18 && !(alert.line === 17.5 && alert.side === "over")));
+  assert.deepEqual(run({ game: { ...box, state: "post" } }), []);
+  assert.deepEqual(run({ game: { ...box, updatedAt: iso(now - 31_000) } }), []);
+  assert.deepEqual(run({ odds: makeOdds(now - 61_000) }), []);
+  assert.deepEqual(run({ book: "fanduel" }), []);
+  assert.deepEqual(run({ markets: ["player_threes"] }), []);
+});
+
+test("live pick signals require actual scores and player stats across game and hockey markets", () => {
+  const event = game("alert", now - hour, true);
+  const totalOdds = { data: eventOdds({ draftkings: { totals: [
+    [`${event.home_team} vs ${event.away_team}`, 118.5, 1.8, 1.8]
+  ] } }), fetchedAt: now };
+  const box = { ...contextGame(), updatedAt: iso(now) };
+  const total = gameBox => livePickAlerts({ sport: "basketball_nba", event, game: gameBox, odds: totalOdds,
+    book: "draftkings", markets: ["totals"], now });
+  assert.ok(total(box).some(alert => alert.near && alert.current === 118));
+  assert.deepEqual(total({ ...box, teams: [box.teams[0], { ...box.teams[1], score: "" }] }), []);
+  const goalie = { name: "Goalie", stats: [{ label: "SV", value: "24" }] };
+  const hockey = { state: "in", period: 2, clock: "10:00", updatedAt: iso(now),
+    teams: [side("HOME", 1, [goalie]), side("AWAY", 2, [])] };
+  const savesOdds = { data: eventOdds({ draftkings: { player_total_saves: [["Goalie", 24.5, 1.8, 1.8]] } }), fetchedAt: now };
+  const saves = gameBox => livePickAlerts({ sport: "icehockey_nhl", event, game: gameBox, odds: savesOdds,
+    book: "draftkings", markets: ["player_total_saves"], now });
+  assert.ok(saves(hockey).some(alert => alert.near && alert.current === 24));
+  assert.deepEqual(saves({ ...hockey, teams: [side("HOME", 1, [{ ...goalie, stats: [] }]), hockey.teams[1]] }), []);
+});
 
 test("NBA context waits for Q2, applies quarter foul thresholds and withholds volatile closing games", () => {
   const first = contextGame(1, "4:00", { MIN: 8, PTS: 9 });

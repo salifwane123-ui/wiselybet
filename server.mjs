@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { adminEnabled, configureStripeBilling, deleteAccount, displayName, firebaseEnabled, firebaseServices, firebaseSignIn, firebaseWebConfig, getAdminSession, getSessionUser, getSubscription, getUserData, hasComplimentaryAdminAccess, invalidateAccountCaches, logIn, logOut, parlayAlertDataKey, parlayAlertTicketsKey, pushDataKey, queueEmail, reportActive, signUp, subscribe, updateUserData } from "./auth.mjs";
 import { randomBytes } from "node:crypto";
 import { addSubscription, removeSubscription, sendTest, startPushChecker, trackerDisplayStatus, vapidPublicKey, pushEnabled } from "./push.mjs";
-import { bestParlayMarkets, buildBestParlay, combineBestParlays, competitionFor, contextParlaySport, filterParlayPeriod, injuredPlayers, nbaRotationEvents, nflGameContext, parlayBooks, parlayRules, propsTtlMs, reviewParlayLeg, selectSlate, smartTicket } from "./best-parlay.mjs";
+import { bestParlayMarkets, buildBestParlay, combineBestParlays, competitionFor, contextParlaySport, filterParlayPeriod, injuredPlayers, livePickAlerts, nbaRotationEvents, nflGameContext, parlayBooks, parlayRules, propsTtlMs, reviewParlayLeg, selectSlate, smartTicket } from "./best-parlay.mjs";
 import { createSportsDataIO, sportsDataIOApiKey } from "./sportsdataio.mjs";
 import { createSportsGameOddsClient } from "./sportsgameodds-client.mjs";
 import { createSportsGameOdds, sportsGameOddsSports } from "./sportsgameodds-odds.mjs";
@@ -1356,6 +1356,77 @@ async function parlayForAlerts(settings) {
   return smart ? smartTicket(result) : result;
 }
 
+async function mapConcurrent(items, limit, callback) {
+  const results = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await callback(items[index]);
+    }
+  }));
+  return results;
+}
+
+async function livePickAlertsForSport(sport, book, onlyEvent = "") {
+  const key = `live-pick-alerts:${sport}:${book}:${onlyEvent}`;
+  return cached(key, 15_000, async () => {
+    const now = Date.now();
+    const events = await fetchOddsApi(`sports/${encodeURIComponent(sport)}/events`, {});
+    if (!Array.isArray(events)) throw new Error("The odds provider returned an invalid game list.");
+    const started = events.filter(event => {
+      const start = Date.parse(event?.commence_time);
+      return event?.id && (!onlyEvent || String(event.id) === onlyEvent) &&
+        Number.isFinite(start) && start <= now && now - start < 12 * 60 * 60_000;
+    });
+    const markets = bestParlayMarkets[sport].filter(market => market !== "match_winner");
+    const results = await mapConcurrent(started, 4, async event => {
+      try {
+        if (!event.home_team || !event.away_team) throw new Error("The game has no complete team names.");
+        const game = await cached(`live-alert-game:${sport}:${event.id}`, 15_000, () => parlayLiveGame(sport, event));
+        if (!game || !["pre", "in", "post"].includes(game.state)) throw new Error("The game state could not be verified.");
+        if (game.state !== "in") return { alerts: [] };
+        const endpoint = `sports/${encodeURIComponent(sport)}/events/${encodeURIComponent(event.id)}/odds/`;
+        const names = markets.flatMap(market => marketsWithoutAlternates.has(market)
+          ? [market] : [market, alternateMarketKey(market)]);
+        const params = { bookmakers: book, markets: names.join(","), oddsFormat: "decimal", includeLinks: "true" };
+        const odds = await cached(`live-alert-odds:${sport}:${event.id}:${book}`, 15_000, async () => {
+          const data = await oddsRequestFor(endpoint)(endpoint, params);
+          if (!Array.isArray(data?.bookmakers)) throw new Error("The odds provider returned an invalid quote.");
+          const providerTime = Date.parse(data.providerFetchedAt || "");
+          return { data, fetchedAt: Number.isFinite(providerTime) ? providerTime : Date.now() };
+        });
+        return { alerts: livePickAlerts({ sport, event: { ...event, live: true }, game, odds, book, markets, now: Date.now() }) };
+      } catch (error) {
+        console.error(`Live pick alert data failed for ${sport} event ${event.id}:`, error.message);
+        return { alerts: [], unavailable: true };
+      }
+    });
+    return {
+      alerts: results.flatMap(result => result.alerts),
+      unavailable: results.some(result => result.unavailable)
+    };
+  });
+}
+
+async function livePickAlertsForBook(book) {
+  const sports = Object.keys(bestParlayMarkets).filter(sport => !tennisSupport.isTennis(sport));
+  const results = await mapConcurrent(sports, 3, async sport => {
+    try {
+      return { sport, ...(await livePickAlertsForSport(sport, book)) };
+    } catch (error) {
+      console.error(`Live pick alert scan failed for ${sport}:`, error.message);
+      return { sport, alerts: [], unavailable: true };
+    }
+  });
+  return {
+    alerts: results.flatMap(result => result.alerts),
+    unavailable: results.filter(result => result.unavailable).map(result => result.sport),
+    coverage: Object.fromEntries(sports.map(sport => [sport, bestParlayMarkets[sport].filter(market => market !== "match_winner")])),
+    checkedAt: new Date().toISOString()
+  };
+}
+
 const rateWindowMs = 60_000;
 const rateLimit = 240;
 const rateBuckets = new Map();
@@ -2169,6 +2240,22 @@ const server = createServer(async (request, response) => {
       const events = await fetchOddsApi(`sports/${encodeURIComponent(sport)}/events/`, {});
       await sendJson(response, 200, events);
       return;
+    }
+
+    if (url.pathname === "/api/live-pick-alerts") {
+      if (!premium) return await sendJson(response, 403, { error: "An active subscription or trial is required for live pick alerts." });
+      const book = url.searchParams.get("book") || "";
+      const sport = url.searchParams.get("sport") || "";
+      const eventId = url.searchParams.get("eventId") || "";
+      if (!parlayBooks.has(book)) return await sendJson(response, 400, { error: "Choose a supported sportsbook." });
+      if (sport || eventId) {
+        if (!Object.hasOwn(bestParlayMarkets, sport) || tennisSupport.isTennis(sport) ||
+            !/^[a-z0-9-]{1,100}$/i.test(eventId)) {
+          return await sendJson(response, 400, { error: "Choose a supported live game." });
+        }
+        return await sendJson(response, 200, await livePickAlertsForSport(sport, book, eventId));
+      }
+      return await sendJson(response, 200, await livePickAlertsForBook(book));
     }
 
     if (url.pathname === "/api/best-parlay") {

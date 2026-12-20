@@ -242,7 +242,7 @@ test("tracker opens the matched subset and clearly labels the remaining picks", 
     pickGoal: tracker => `${tracker.target}+`, isUnderPick: () => false, suggestionTimeoutMs: 60_000,
     removeTracker: key => removed.push(key)
   };
-  runInNewContext(code + slice("    function createParlayBookTools(", "    function dismissBookInfo("), context);
+  runInNewContext(code + slice("    function guardLiveAlertLink(", "    function dismissBookInfo("), context);
   const parlay = { id: "p1", name: "Test", sportsbook: "draftkings", bookInfoDismissed: true };
   const result = context.createParlayBookTools(parlay, [first, second]);
   const open = result.controls[1];

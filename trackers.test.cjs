@@ -766,6 +766,103 @@ test("desktop tracker panel has an explicit viewport-safe height in the dashboar
   assert.ok(html.includes("html.embed #tracker-panel .tracker-window { max-height: 68dvh; }"));
 });
 
+test("live alert rechecks the exact offer and opens a new tracker without expert review", async () => {
+  const at = Date.parse("2026-12-19T20:00:00Z");
+  class Clock extends Date { static now() { return at; } }
+  const pick = { sport: "basketball_nba", eventId: "game1", player: "Test Player", market: "player_points",
+    home: "Home", away: "Away", start: new Date(at - 60_000).toISOString(), side: "over", line: 18.5,
+    price: 1.8, current: 18, quotedAt: new Date(at).toISOString(), boxFetchedAt: new Date(at).toISOString(),
+    link: "https://sportsbook.example/selection" };
+  const ticket = { book: "draftkings", pick, createdAt: at };
+  const created = [], trackers = [{ key: "existing", name: "Existing Pick" }], parlays = [], states = new Map(), shown = [], banners = [];
+  let response = { alerts: [pick], unavailable: false };
+  const c = {
+    Date: Clock, URLSearchParams, Map, Object, Number, JSON,
+    document: { hidden: false, documentElement: { classList: { contains: () => false } },
+      querySelector: selector => selector === "#age-gate" ? { hidden: true } : null },
+    window: { wiselyPremium: true, setTimeout() {} },
+    navigator: {}, console, sportsbookTitles: new Map([["draftkings", "DraftKings"]]),
+    marketToTrackerStatBySport: { basketball_nba: { player_points: "PTS" } }, trackerStats: { PTS: {} },
+    getJson: async () => response, localStorage: { getItem: key => key === "courtside.ageOk.v1" ? "1" : null }, trackerStorageKey: "trackers", parlayStorageKey: "parlays",
+    trackers, parlays, parlayBookState: states, sportsbookTitle: () => "DraftKings",
+    parlayReviewRunning: () => false,
+    createParlay(name) { const parlay = { id: "p1", name }; parlays.push(parlay); created.push(parlay); return parlay; },
+    addTracker(name, sport, eventId, stat, target, parlayId, side) {
+      const tracker = { key: "t1", name, sport, eventId, stat, target, parlay: parlayId, side };
+      trackers.push(tracker); return tracker;
+    },
+    setParlaySportsbook(parlay, book) { parlay.sportsbook = book; },
+    saveTrackers() {}, saveParlays() {}, deleteParlay() {}, renderTrackers() {},
+    parlayBookSignature: () => "signature", safeLink: value => value || "",
+    resolveBookLink: value => value, sportsbookSelectionIdentity: () => "selection",
+    revealTrackerParlay: parlay => shown.push(parlay), showActionToast() {},
+    showBanner: message => banners.push(message)
+  };
+  const alert = runInNewContext(`${slice("    const livePickSeenKey =", "    async function pollLivePickAlerts()")}\n({ openLivePickNotification })`, c);
+  await alert.openLivePickNotification(ticket);
+  assert.equal(created.length, 1);
+  assert.equal(trackers[0].name, "Existing Pick");
+  assert.equal(trackers[1].target, 19);
+  assert.equal(trackers[1].odds.price, 1.8);
+  assert.equal(states.get("p1").legs.get("t1").suggest.point, 18.5);
+  assert.equal(parlays[0].livePickAlert, true);
+  assert.equal(shown.length, 1);
+  await alert.openLivePickNotification(ticket);
+  assert.equal(created.length, 1, "reopening the same alert does not duplicate its tracker");
+  assert.equal(trackers.length, 2);
+  response = { alerts: [], unavailable: false };
+  await alert.openLivePickNotification(ticket);
+  assert.equal(created.length, 1);
+  assert.match(banners[0], /no longer available/i);
+});
+
+test("expired live alert links do not open even if the page timer was delayed", () => {
+  const handlers = {}, messages = [];
+  let redrawn = false;
+  const c = { Date, showBanner: message => messages.push(message), renderTrackers: () => { redrawn = true; } };
+  runInNewContext(slice("    function guardLiveAlertLink(", "    function createParlayBookTools("), c);
+  c.guardLiveAlertLink({ addEventListener: (name, handler) => { handlers[name] = handler; } },
+    { liveAlertExpiresAt: Date.now() - 1 });
+  let prevented = false, stopped = false;
+  handlers.click({ preventDefault: () => { prevented = true; }, stopImmediatePropagation: () => { stopped = true; } });
+  assert.ok(prevented && stopped && redrawn);
+  assert.match(messages[0], /expired/i);
+});
+
+test("live alert polling respects age confirmation and a break started during a scan", async () => {
+  const saved = new Map(), messages = [];
+  let onBreak = false, finish, requests = 0;
+  const status = {}, coverage = {};
+  const c = {
+    Date, JSON, Number, Object, Array, URLSearchParams,
+    document: { hidden: false, documentElement: { classList: { contains: () => onBreak } },
+      querySelector: selector => selector === "#age-gate" ? { hidden: true }
+        : selector === "#livepick-status" ? status : selector === "#livepick-coverage" ? coverage : null },
+    window: { wiselyPremium: true, setInterval() {} }, navigator: {}, console,
+    localStorage: { getItem: key => saved.get(key) || null, setItem: (key, value) => saved.set(key, value) },
+    settings: { alerts: { livepick: false }, parlayBook: "draftkings" },
+    sportsbookTitles: new Map([["draftkings", "DraftKings"]]), trackerStats: { PTS: { short: "PTS" } },
+    marketToTrackerStatBySport: { basketball_nba: { player_points: "PTS" } },
+    getJson: () => { requests++; return new Promise(resolve => { finish = resolve; }); },
+    pushNotification: (...args) => messages.push(args)
+  };
+  const alerts = runInNewContext(`${slice("    const livePickSeenKey =", "    // Keep other tabs")}\n({ pollLivePickAlerts })`, c);
+  c.settings.alerts.livepick = true;
+  await alerts.pollLivePickAlerts();
+  assert.equal(requests, 0, "embedded pages must not scan without age confirmation");
+  saved.set("courtside.ageOk.v1", "1");
+  const pending = alerts.pollLivePickAlerts();
+  assert.equal(requests, 1);
+  onBreak = true;
+  const now = new Date().toISOString();
+  finish({ alerts: [{ sport: "basketball_nba", eventId: "game1", player: "Player", market: "player_points",
+    home: "Home", away: "Away", start: now, side: "over", line: 18.5, price: 1.8, current: 18, near: true,
+    quotedAt: now, boxFetchedAt: now }], unavailable: [], coverage: {} });
+  await pending;
+  assert.equal(messages.length, 0);
+  assert.equal(status.textContent, undefined, "a completed scan must not post while the user is on a break");
+});
+
 const over = { key: "over", name: "Test Player", sport: "basketball_nba", stat: "PTS", target: 25 };
 const under = { ...over, key: "under", side: "under" };
 const live = (extra = {}) => ({ state: "in", current: 12, found: true, minutes: 20, remaining: 20, fouls: 2, injury: null, replacements: [], ...extra });

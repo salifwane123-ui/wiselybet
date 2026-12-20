@@ -1207,6 +1207,67 @@ function offeredLeg(event, target, marketLinkMarket, player, market, main, side)
   };
 }
 
+// Unlike the parlay ranking, an alert may report proximity even when the pace model skips the pick.
+export function livePickAlerts({ sport, event, game, odds, book, markets, now = Date.now() }) {
+  const generated = Date.parse(game?.updatedAt || "");
+  const started = Date.parse(event?.commence_time || "");
+  const clock = liveClock(sport, game);
+  if (!clock || !event?.id || !Number.isFinite(started) || started > now ||
+      !Number.isFinite(generated) || generated > now || now - generated > 30_000) return [];
+  const target = (odds?.data?.bookmakers || []).find(item => item.key === book);
+  if (!target || !Number.isFinite(odds.fetchedAt)) return [];
+  const gameSubject = [event.home_team, event.away_team].filter(Boolean).join(" vs ") || "Game total";
+  const injured = injuredPlayers(game);
+  const alerts = [];
+  for (const market of markets) {
+    const keys = [market, ...alternateKeysFor(market)];
+    const quotes = (target.markets || []).filter(item => keys.includes(item.key) &&
+      suggestionQuoteIsFresh(item, target, odds.fetchedAt, now, 60_000) &&
+      Date.parse(item.last_update || target.last_update || "") >= started);
+    if (!quotes.length) continue;
+    for (const { player, lines } of playerLinesAcrossMarkets(quotes, gameSubject).values()) {
+      let current = null;
+      if (scoreParlayMarkets.has(market)) {
+        const teams = Array.isArray(game.teams) ? game.teams : [];
+        const matches = market === "team_totals"
+          ? teams.filter(team => normalizePlayerName(team.name) === normalizePlayerName(player))
+          : teams;
+        if (matches.length !== (market === "team_totals" ? 1 : 2)) continue;
+        if (matches.some(team => team.score == null || String(team.score).trim() === "")) continue;
+        const scores = matches.map(team => Number(team.score));
+        if (scores.some(score => !Number.isFinite(score) || score < 0)) continue;
+        current = scores.reduce((sum, score) => sum + score, 0);
+      } else {
+        if (injured.has(normalizePlayerName(player))) continue;
+        const found = findLivePlayer(game, player);
+        if (!found || found.athlete.onCourtConfirmed && !found.athlete.onCourt) continue;
+        const stats = statReader(found.athlete.stats);
+        if (soccerSupport.isSoccer(sport) &&
+            (!found.athlete.appeared || (stats.number("RC") || 0) > 0 || (stats.number("SUBOUT") || 0) > 0)) continue;
+        current = liveStatValue(sport, market, stats);
+      }
+      if (!Number.isFinite(current) || current < 0) continue;
+      for (const [line, pair] of lines) {
+        // The tracker represents half-point lines exactly; whole-number pushes need separate settlement support.
+        if (line % 1 !== 0.5) continue;
+        for (const side of ["over", "under"]) {
+          if (!pair[side]) continue;
+          const need = Math.floor(line) + 1 - current;
+          if (side === "over" ? need <= 0 : current >= line) continue;
+          const signal = liveRead({ sport, market, line, player, game, side, performance: true });
+          if (["removed", "fouls"].includes(signal.skip)) continue;
+          const near = side === "over" && need === 1;
+          const positive = !signal.skip && signal.bonus > 0;
+          if (!near && !positive) continue;
+          const leg = offeredLeg(event, target, quotes[0], player, market, { point: line, ...pair }, side);
+          alerts.push({ ...leg, sport, current, clock: clock.label, near, positive, boxFetchedAt: game.updatedAt });
+        }
+      }
+    }
+  }
+  return alerts;
+}
+
 // Live NBA/NFL performance picks use only the selected book's offered lines and the directional game read.
 // For standard market-based selection, the hit chance is the average
 // no-vig chance for that side of every book quoting that same line (at least two), and the book's price must not be far

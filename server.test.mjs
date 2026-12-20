@@ -366,6 +366,18 @@ async function save(cookie, data) {
   assert.equal(reply.status, 200, await reply.clone().text());
 }
 
+test("live pick signals require an account and validate sportsbook and game parameters", async () => {
+  assert.equal((await get("/api/live-pick-alerts?book=draftkings")).status, 401);
+  const cookie = await signUp("live-alert-user");
+  for (const query of [
+    "", "book=invalid", "book=draftkings&sport=basketball_nba",
+    "book=draftkings&sport=__proto__&eventId=game1",
+    "book=draftkings&sport=basketball_nba&eventId=invalid%2Fid"
+  ]) {
+    assert.equal((await get(`/api/live-pick-alerts?${query}`, cookie)).status, 400, query);
+  }
+});
+
 test("shared reports require an account, same-origin consent and Firebase", async () => {
   assert.equal((await get("/api/pick-reports")).status, 401);
   assert.equal((await post("/api/pick-reports", {})).status, 401);
