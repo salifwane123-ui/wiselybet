@@ -863,6 +863,61 @@ test("live alert polling respects age confirmation and a break started during a 
   assert.equal(status.textContent, undefined, "a completed scan must not post while the user is on a break");
 });
 
+test("live alerts skip tracked subjects and share a two-minute cooldown between tabs", async () => {
+  let now = Date.parse("2026-12-19T20:00:00Z");
+  class Clock extends Date { static now() { return now; } }
+  const saved = new Map([
+    ["courtside.ageOk.v1", "1"],
+    ["trackers", JSON.stringify([{ name: "Test Player Jr.", sport: "basketball_nba", eventId: "game1", stat: "PTS", side: "over", target: 20 }])]
+  ]);
+  const messages = [];
+  let phase = 0;
+  const pick = (eventId, market = "player_points") => ({
+    sport: "basketball_nba", eventId, player: "Test Player", market, home: "Home", away: "Away",
+    start: new Date(now - 60_000).toISOString(), side: "under", line: 22.5, price: 1.8, current: 18,
+    near: true, quotedAt: new Date(now).toISOString(), boxFetchedAt: new Date(now).toISOString()
+  });
+  const makeTab = () => {
+    const c = {
+      Date: Clock, JSON, Number, Object, Array, URLSearchParams, console,
+      document: { hidden: false, documentElement: { classList: { contains: () => false } },
+        querySelector: selector => selector === "#age-gate" ? { hidden: true }
+          : selector === "#livepick-status" || selector === "#livepick-coverage" ? {} : null },
+      window: { wiselyPremium: true, setInterval() {} },
+      navigator: { locks: { request: async (name, options, callback) => callback({ name }) } },
+      localStorage: { getItem: key => saved.get(key) || null, setItem: (key, value) => saved.set(key, value) },
+      settings: { alerts: { livepick: false }, parlayBook: "draftkings" }, trackerStorageKey: "trackers", trackers: [],
+      playerSearch: require("./player-search.js"), sportsbookTitles: new Map([["draftkings", "DraftKings"]]),
+      trackerStats: { PTS: { short: "PTS" }, REB: { short: "REB" } },
+      marketToTrackerStatBySport: { basketball_nba: { player_points: "PTS", player_rebounds: "REB" } },
+      getJson: async () => ({ alerts: [pick("game1"), ...(phase === 0 ? [pick("game2")] : phase === 1 ? [pick("game1", "player_rebounds")] : [])],
+        unavailable: [], coverage: {} }),
+      pushNotification: (...args) => messages.push(args)
+    };
+    const alert = runInNewContext(`${slice("    const livePickSeenKey =", "    // Keep other tabs")}\n({ pollLivePickAlerts })`, c);
+    c.settings.alerts.livepick = true;
+    return alert;
+  };
+  const first = makeTab(), second = makeTab();
+  await first.pollLivePickAlerts();
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0][2].ticket.pick.eventId, "game2", "the tracked player and stat are suppressed despite a different side and line");
+  phase = 1;
+  now += 119_999;
+  await second.pollLivePickAlerts();
+  assert.equal(messages.length, 1, "another tab observes the same cooldown");
+  now += 1;
+  await second.pollLivePickAlerts();
+  assert.equal(messages.length, 2);
+  assert.equal(messages[1][2].ticket.pick.market, "player_rebounds", "a different stat is eligible");
+  saved.set("trackers", "[]");
+  phase = 2;
+  now += 120_000;
+  await first.pollLivePickAlerts();
+  assert.equal(messages.length, 3, "the pick becomes eligible after its tracker is removed");
+  assert.equal(messages[2][2].ticket.pick.eventId, "game1");
+});
+
 const over = { key: "over", name: "Test Player", sport: "basketball_nba", stat: "PTS", target: 25 };
 const under = { ...over, key: "under", side: "under" };
 const live = (extra = {}) => ({ state: "in", current: 12, found: true, minutes: 20, remaining: 20, fouls: 2, injury: null, replacements: [], ...extra });

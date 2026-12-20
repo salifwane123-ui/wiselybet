@@ -4456,7 +4456,7 @@
                   <label class="settings-row"><span>Injury reports</span><input type="checkbox" id="set-alert-injury"></label>
                   <label class="settings-row"><span>Goal reached</span><input type="checkbox" id="set-alert-score"></label>
                   <label class="settings-row"><span>Live pick signals</span><input type="checkbox" id="set-alert-livepick"></label>
-                  <p id="livepick-status" class="settings-note">Checks supported markets while this page is open. Signals are unreviewed and odds may change.</p>
+                  <p id="livepick-status" class="settings-note">Checks supported markets while this page is open. Signals are unreviewed and odds may change. Notifications are at least two minutes apart and skip picks already tracked.</p>
                   <details class="settings-note"><summary>Live signal coverage</summary><p id="livepick-coverage">Tennis and whole-number lines are not covered. Choose a sportsbook to see supported markets.</p></details>
                   <label class="settings-row"><span>New parlay suggestions (paused)</span><input type="checkbox" id="set-alert-suggestion"></label>
                   <p class="settings-note">Suggestion alerts are paused; this preference is saved. Enable Push to this phone for other alerts when the app is closed.</p>
@@ -15761,6 +15761,14 @@
     const livePickCoverage = document.querySelector("#livepick-coverage");
     let livePickPollRunning = false;
     const livePickKey = (book, pick) => JSON.stringify([book, pick.sport, pick.eventId, pick.player, pick.market, pick.side, pick.line]);
+    const livePickNextAlert = "_nextAlertAt";
+    function livePickAlreadyTracked(pick, tracked) {
+      const name = playerSearch.prepare(pick.player).compact;
+      const stat = marketToTrackerStatBySport[pick.sport][pick.market];
+      return tracked.some(item => item && !item.demo && item.sport === pick.sport &&
+        String(item.eventId) === pick.eventId && item.stat === stat &&
+        (item.name === pick.player || (name && playerSearch.prepare(item.name).compact === name)));
+    }
     function validLivePick(pick) {
       return pick && ["sport", "eventId", "player", "market", "home", "away", "start"].every(key =>
         typeof pick[key] === "string" && pick[key].trim() && pick[key].length <= 200) &&
@@ -15888,6 +15896,7 @@
         livePickStatus.textContent = data.unavailable.length
           ? `Some sports could not be checked: ${data.unavailable.join(", ")}. Signals cover supported markets only and are not reviewed.`
           : "Checking supported markets about every 15 seconds while this page is open. Signals are unreviewed; odds and availability can change.";
+        livePickStatus.textContent += " Notifications are at least two minutes apart and skip picks already tracked.";
         livePickCoverage.textContent = `Tennis and whole-number lines are not covered. Supported markets: ${Object.entries(data.coverage)
           .filter(([, markets]) => Array.isArray(markets))
           .map(([sport, markets]) => `${sport}: ${markets.join(", ")}`).join("; ")}. Availability varies by provider.`;
@@ -15901,13 +15910,20 @@
         }
         const now = Date.now();
         for (const [key, until] of Object.entries(seen)) if (!Number.isFinite(until) || until <= now) delete seen[key];
-        const candidates = data.alerts.filter(item => validLivePick(item) && livePickFresh(item) && !seen[livePickKey(book, item)]);
+        if (seen[livePickNextAlert]) return;
+        const storedTrackers = JSON.parse(localStorage.getItem(trackerStorageKey) || "null");
+        if (storedTrackers !== null && !Array.isArray(storedTrackers)) throw new Error("Saved trackers could not be read.");
+        const tracked = storedTrackers || trackers;
+        const candidates = data.alerts.filter(item => validLivePick(item) && livePickFresh(item) &&
+          !seen[livePickKey(book, item)] && !livePickAlreadyTracked(item, tracked));
         candidates.sort((a, b) => Number(b.near) - Number(a.near));
         const pick = candidates[0];
         if (!pick) return;
         seen[livePickKey(book, pick)] = now + 30 * 60_000;
         const entries = Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, 500);
-        try { localStorage.setItem(livePickSeenKey, JSON.stringify(Object.fromEntries(entries))); }
+        const history = Object.fromEntries(entries);
+        history[livePickNextAlert] = now + 2 * 60_000;
+        try { localStorage.setItem(livePickSeenKey, JSON.stringify(history)); }
         catch (error) {
           console.warn("Live pick alert history could not be saved:", error);
           throw new Error("Alert history could not be saved.");
