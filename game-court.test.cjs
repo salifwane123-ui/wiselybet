@@ -116,6 +116,15 @@ test("courtside rosters use ESPN player photos with initials as the fallback", (
   assert.match(html, /photo\.addEventListener\("error", \(\) => photo\.remove\(\)\)/);
 });
 
+test("play attribution displays acting player names beside event locations and in all-sport feeds", () => {
+  assert.match(server, /const participantNames = \(Array\.isArray\(play\.participants\)/);
+  assert.match(server, /playerName,/);
+  assert.match(html, /function playPlayerName\(play\)/);
+  assert.match(html, /await eventCallout\(play, type\.includes\("offensive"\) \? "O-REB" : "REB"/);
+  assert.match(html, /courtside-play-player/);
+  assert.match(html, /play-player-tag/);
+});
+
 test("broadcast experience adds live controls, momentum and jersey details", () => {
   assert.match(html, /id="broadcast-live"/);
   assert.match(html, /id="momentum-track"/);

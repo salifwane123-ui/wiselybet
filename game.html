@@ -591,6 +591,8 @@
     .courtside-play:nth-child(3) { border-left-color: #ff5d69; }
     .courtside-play-clock { color: #72d5e8; font-size: .58rem; font-weight: 850; text-transform: uppercase; }
     .courtside-play-text { margin-top: 3px; color: #c7d2df; font-size: .68rem; line-height: 1.25; }
+    .courtside-play-player { display: inline-flex; align-items: center; min-height: 18px; margin-right: 5px; padding: 1px 6px; border: 1px solid #5a6d82; border-radius: 999px; background: #1b2a39; color: #e8f1fa; font-size: .56rem; font-weight: 850; }
+    .play-player-tag { flex: none; max-width: 150px; overflow: hidden; padding: 1px 7px; border: 1px solid rgba(201,239,91,.38); border-radius: 999px; color: #dff1a9; font-size: .68rem; font-weight: 850; text-overflow: ellipsis; white-space: nowrap; }
     .broadcast-controls { display: grid; grid-template-columns: auto minmax(180px, 1fr) auto; align-items: center; gap: 10px; margin: -4px 0 12px; padding: 8px 10px; border: 1px solid #33445a; border-radius: 10px; background: linear-gradient(90deg, #111923, #17212d 50%, #111923); }
     .broadcast-live { display: inline-flex; align-items: center; gap: 7px; color: #ffb5bd; font-size: .64rem; font-weight: 900; letter-spacing: .11em; text-transform: uppercase; }
     .broadcast-live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #ff5966; box-shadow: 0 0 0 4px rgba(255,89,102,.12); animation: broadcast-pulse 1.35s ease-in-out infinite; }
@@ -1756,6 +1758,8 @@
         row.append(element("span", "play-clock", `${play.period}${play.clock ? ` · ${play.clock}` : ""}`));
         const team = updateTeamsBySide[teamSide];
         row.append(element("span", "play-team", team?.abbreviation || ""));
+        const playerName = playPlayerName(play);
+        if (playerName) row.append(element("span", "play-player-tag", playerName));
         row.append(element("span", "play-text", play.text));
         row.append(element("span", "play-score",
           play.awayScore === null || play.homeScore === null
@@ -1766,7 +1770,10 @@
         if (strip && strip.children.length < 3) {
           const card = element("article", "courtside-play");
           card.append(element("div", "courtside-play-clock", `${play.period || ""}${play.clock ? ` · ${play.clock}` : ""}`));
-          card.append(element("div", "courtside-play-text", play.text || "Play update"));
+          const text = element("div", "courtside-play-text");
+          if (playerName) text.append(element("span", "courtside-play-player", playerName));
+          text.append(document.createTextNode(play.text || "Play update"));
+          card.append(text);
           strip.append(card);
         }
       }
@@ -1934,6 +1941,23 @@
       return teamSide === "home" ? "#d2493f" : teamSide === "away" ? "#3c79d8" : "#1d2433";
     }
 
+    function playPlayerName(play) {
+      const name = String(play?.playerName || play?.participantNames?.[0] || "").trim();
+      return name.length > 60 ? name.slice(0, 57) + "…" : name;
+    }
+
+    function shortPlayPlayerName(play) {
+      const name = playPlayerName(play);
+      if (!name) return "";
+      const parts = name.split(/\s+/).filter(Boolean);
+      return parts.length > 1 ? parts.at(-1).replace(/[.,]$/, "") : name;
+    }
+
+    function eventCallout(play, label, point, color, options = {}) {
+      const name = shortPlayPlayerName(play);
+      return callout(name ? `${name.toUpperCase()} · ${label}` : label, point, color, options);
+    }
+
     function svgEl(tag, attributes = {}, parent = courtActionLayer) {
       const node = document.createElementNS(SVG_NS, tag);
       for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
@@ -2082,6 +2106,8 @@
           chip.style.setProperty("--team-accent", courtColor(play.teamSide));
           playCaption.append(chip);
         }
+        const playerName = playPlayerName(play);
+        if (playerName) playCaption.append(element("span", "play-player-tag", playerName));
         const clock = [play.period, play.clock].filter(Boolean).join(" · ");
         if (clock) playCaption.append(element("span", "play-caption-clock", clock));
         playCaption.append(element("span", "play-caption-text", play.text));
@@ -2125,7 +2151,7 @@
           const block = { x: spot.x + (hoop.x - spot.x) * 0.4, y: spot.y + (hoop.y - spot.y) * 0.4 };
           await flyBall(ball, block, { duration: 360, lift: 26 });
           pulse(block, defender, { duration: 600, to: 2.8 });
-          callout("BLOCK", { x: block.x, y: block.y - 50 }, defender);
+          eventCallout(play, "BLOCK", { x: block.x, y: block.y - 50 }, defender);
           const length = Math.max(1, distance);
           const sideways = hash < 0.5 ? -1 : 1;
           const deflect = clampToFloor({
@@ -2145,12 +2171,12 @@
           const points = play.points || (kind === "freethrow" ? 1 : /three point/i.test(play.text) ? 3 : 2);
           pulse(hoop, color, { duration: 650, to: 3 });
           pulse(hoop, color, { duration: 650, delay: 160, to: 4.4 });
-          callout(`+${points}`, label, color);
+          eventCallout(play, `+${points}`, label, color);
           await sinkBall(ball);
           await courtPause(900);
         } else {
           pulse(hoop, "#ff7a2f", { duration: 500, to: 2.2 });
-          callout("MISS", label, "#1d2433");
+          eventCallout(play, "MISS", label, "#1d2433");
           const angle = (hash - 0.5) * 2.2;
           const bounce = clampToFloor({ x: hoop.x + intoCourt * Math.cos(angle) * 75, y: hoop.y + Math.sin(angle) * 75 });
           await flyBall(ball, bounce, { duration: 520, lift: 34 });
@@ -2163,7 +2189,7 @@
         const ball = newBall(hoop);
         await flyBall(ball, spot, { duration: 560, lift: 42 });
         pulse(spot, color, { duration: 650, to: 2.6 });
-        await callout(type.includes("offensive") ? "O-REB" : "REB", { x: spot.x, y: spot.y - 50 }, color);
+        await eventCallout(play, type.includes("offensive") ? "O-REB" : "REB", { x: spot.x, y: spot.y - 50 }, color);
         return;
       }
 
@@ -2173,7 +2199,7 @@
         const labelColor = steal ? courtColor(otherTeamSide(side)) : color;
         const ball = newBall(where);
         pulse(where, labelColor, { duration: 700, to: 2.8 });
-        callout(steal ? "STEAL" : "TURNOVER", { x: where.x, y: where.y - 50 }, labelColor);
+        eventCallout(play, steal ? "STEAL" : "TURNOVER", { x: where.x, y: where.y - 50 }, labelColor);
         await courtPause(380);
         await flyBall(ball, clampToFloor({ x: where.x + intoCourt * 170, y: where.y + (hash - 0.5) * 90 }), {
           duration: 760,
@@ -2187,12 +2213,12 @@
         const where = spot || (attack ? courtSpot(end, 17 + hash * 16, 13 + hash * 8) : { x: 470, y: 250 });
         pulse(where, "#ffd84a", { duration: 600, to: 2.4, width: 4 });
         pulse(where, "#ffd84a", { duration: 600, delay: 260, to: 3.2, width: 4 });
-        await callout(whistleLabel(play), { x: where.x, y: where.y - 50 }, color);
+        await eventCallout(play, whistleLabel(play), { x: where.x, y: where.y - 50 }, color);
         return;
       }
 
       if (kind === "sub" && side) {
-        await callout("SUB", side === "home" ? { x: 705, y: 462 } : { x: 235, y: 462 }, color, { hold: 600 });
+        await eventCallout(play, "SUB", side === "home" ? { x: 705, y: 462 } : { x: 235, y: 462 }, color, { hold: 600 });
         return;
       }
 
@@ -2213,7 +2239,7 @@
 
       if (kind === "jumpball") {
         const ball = newBall({ x: 470, y: 250 });
-        callout("JUMP BALL", { x: 470, y: 150 }, color, { hold: 900 });
+        eventCallout(play, "JUMP BALL", { x: 470, y: 150 }, color, { hold: 900 });
         await flyBall(ball, { x: 470, y: 250 }, { duration: 900, lift: 110 });
         await courtPause(400);
         return;

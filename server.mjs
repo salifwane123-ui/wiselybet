@@ -738,12 +738,21 @@ async function fetchLiveGame(sport, date, home, away) {
       const x = Number(play.coordinate?.x);
       const y = Number(play.coordinate?.y);
       const located = play.coordinate && Number.isFinite(x) && Number.isFinite(y) && Math.abs(x) <= 200 && Math.abs(y) <= 200;
+      const participantNames = (Array.isArray(play.participants) ? play.participants : [])
+        .map(participant => String(participant?.athlete?.displayName || participant?.athlete?.fullName ||
+          participant?.displayName || participant?.fullName || participant?.name || "").trim())
+        .filter(Boolean);
+      const text = play.text || "";
+      const textMatch = text.match(/^(.{2,60}?)\s+(?:defensive rebound|offensive rebound|rebound|makes?|misses?|blocks?|steals?|turnovers?|fouls?|scores?|hits?|shoots?|sacks?|passes?|rushes?|kicks?|strikes out|goal|goalie)/i);
+      const playerName = participantNames[0] || (textMatch?.[1].length <= 60 ? textMatch[1].trim() : "");
       return {
         id: String(play.id || play.sequenceNumber || ""),
         period: play.period?.displayValue || "",
         clock: play.clock?.displayValue || "",
         type: play.type?.text || "",
-        text: play.text || "",
+        text,
+        playerName,
+        participantNames,
         teamId: String(play.team?.id || play.teamId || ""),
         teamSide,
         awayScore: play.awayScore ?? null,
