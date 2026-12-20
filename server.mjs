@@ -581,6 +581,8 @@ async function fetchLiveGame(sport, date, home, away) {
             id: playerKey,
             name: player.athlete.displayName,
             position: player.athlete.position?.abbreviation || "",
+            jersey: String(player.athlete.jersey || ""),
+            headshot: String(player.athlete.headshot?.href || ""),
             starter: Boolean(player.starter),
             starterConfirmed: typeof player.starter === "boolean",
             onCourt: statusType.state === "in" && Boolean(player.active),

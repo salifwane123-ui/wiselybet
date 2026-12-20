@@ -5,6 +5,7 @@ const { join } = require("node:path");
 const { runInNewContext } = require("node:vm");
 
 const html = readFileSync(join(__dirname, "game.html"), "utf8");
+const server = readFileSync(join(__dirname, "server.mjs"), "utf8");
 const start = html.indexOf("    // Live court:");
 const end = html.indexOf("    // Acting plays out on the floor", start);
 assert.ok(start >= 0 && end > start, "Couldn't find the live court helpers in game.html");
@@ -106,6 +107,13 @@ test("manual comparison uses full-game totals and the price threshold, not a win
   assert.match(watchComparison(player, "Under", "12.5", "+100"), /already above/);
   assert.match(watchComparison(player, "Over", "19", "-110"), /half-point line/);
   assert.match(watchComparison(player, "Over", "19.5", "1.91"), /American odds/);
+});
+
+test("courtside rosters use ESPN player photos with initials as the fallback", () => {
+  assert.match(server, /headshot: String\(player\.athlete\.headshot\?\.href \|\| ""\)/);
+  assert.match(html, /const photo = document\.createElement\("img"\)/);
+  assert.match(html, /photo\.addEventListener\("load", \(\) => avatar\.replaceChildren\(photo\)\)/);
+  assert.match(html, /photo\.addEventListener\("error", \(\) => photo\.remove\(\)\)/);
 });
 
 test("broadcast scores precede the playing surface and sport diagrams keep their proportions", () => {
