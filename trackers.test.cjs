@@ -761,13 +761,9 @@ test("active indicator sits next to the player headshot for all live sports", ()
   assert.ok(!html.includes(".tracker-game-row .tracker-court-dot"));
 });
 
-test("tracker panel and windows use taller viewport-safe heights", () => {
-  assert.ok(html.includes("#tracker-panel { max-height: 86vh"));
-  assert.ok(html.includes(".tracker-window { --window-pad: 9px"));
-  assert.ok(html.includes("max-height: 68vh"));
-  assert.ok(html.includes("html.embed #tracker-panel { max-height: min(520px"));
-  assert.ok(html.includes("#tracker-panel { padding: 8px; max-height: 72dvh"));
-  assert.ok(html.includes("max-height: 60dvh"));
+test("desktop tracker panel has an explicit viewport-safe height in the dashboard and embed", () => {
+  assert.match(html, /@media \(min-width: 561px\) \{\s*#tracker-panel, html\.embed #tracker-panel \{\s*height: min\(72dvh, 780px, max\(0px, calc\(100dvh - 150px\)\)\);\s*max-height: none;/);
+  assert.ok(html.includes("html.embed #tracker-panel .tracker-window { max-height: 68dvh; }"));
 });
 
 const over = { key: "over", name: "Test Player", sport: "basketball_nba", stat: "PTS", target: 25 };
