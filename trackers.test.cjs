@@ -757,6 +757,7 @@ test("active indicator sits next to the player headshot for all live sports", ()
     if (visible) assert.equal(identity.children[0].className, "tracker-court-dot");
   }
   assert.ok(html.includes(".tracker-identity > .tracker-court-dot"));
+  assert.ok(html.includes("width: 12px; height: 12px"));
   assert.ok(!html.includes(".tracker-game-row .tracker-court-dot"));
 });
 

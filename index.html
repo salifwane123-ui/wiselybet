@@ -1448,8 +1448,8 @@
     .tracker-top h3 { min-width: 0; margin: 0; overflow: hidden; font-size: .76rem; text-overflow: ellipsis; white-space: nowrap; }
     .tracker-identity { position: relative; flex: 0 0 38px; width: 38px; height: 38px; }
     .tracker-jersey-badge { position: absolute; right: -3px; bottom: -2px; display: grid; min-width: 17px; height: 16px; padding: 0 3px; place-items: center; border: 1px solid #d5e8bc; border-radius: 8px; background: #243c2b; color: #fff; font-size: .55rem; font-weight: 800; line-height: 1; }
-    .tracker-court-dot { width: 8px; height: 8px; border-radius: 50%; background: #ff3b3b; box-shadow: 0 0 6px #ff3b3b; animation: court-dot-pulse 1.6s ease-in-out infinite; }
-    .tracker-identity > .tracker-court-dot { position: absolute; z-index: 3; top: -3px; right: -3px; flex: 0 0 8px; border: 1px solid #4b0e12; }
+    .tracker-court-dot { width: 12px; height: 12px; border-radius: 50%; background: #ff3b3b; box-shadow: 0 0 8px #ff3b3b, 0 0 0 3px rgba(255,59,59,.12); animation: court-dot-pulse 1.6s ease-in-out infinite; }
+    .tracker-identity > .tracker-court-dot { position: absolute; z-index: 3; top: -5px; right: -5px; flex: 0 0 12px; border: 2px solid #4b0e12; }
     .tracker-top > h3 { flex: 1; }
     @keyframes court-dot-pulse { 50% { opacity: .45; box-shadow: 0 0 2px #ff3b3b; } }
     .tracker-stat-tag { margin-left: 5px; padding: 0 6px; border-radius: 99px; background: rgba(145,161,179,.18); color: var(--muted); font-size: .6rem; font-weight: 750; }
