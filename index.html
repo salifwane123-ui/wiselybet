@@ -4456,7 +4456,7 @@
                   <label class="settings-row"><span>Injury reports</span><input type="checkbox" id="set-alert-injury"></label>
                   <label class="settings-row"><span>Goal reached</span><input type="checkbox" id="set-alert-score"></label>
                   <label class="settings-row"><span>Live pick signals</span><input type="checkbox" id="set-alert-livepick"></label>
-                  <p id="livepick-status" class="settings-note">Checks supported markets while this page is open. Signals are unreviewed and odds may change. Notifications are at least two minutes apart and skip picks already tracked.</p>
+                  <p id="livepick-status" class="settings-note">Checks supported markets while this page is open. Signals are unreviewed and odds may change. Two or three picks appear together, with at least two minutes between batches; tracked picks are skipped.</p>
                   <details class="settings-note"><summary>Live signal coverage</summary><p id="livepick-coverage">Tennis and whole-number lines are not covered. Choose a sportsbook to see supported markets.</p></details>
                   <label class="settings-row"><span>New parlay suggestions (paused)</span><input type="checkbox" id="set-alert-suggestion"></label>
                   <p class="settings-note">Suggestion alerts are paused; this preference is saved. Enable Push to this phone for other alerts when the app is closed.</p>
@@ -9899,16 +9899,20 @@
       return link;
     }
 
-    function pushNotification(kind, text, { force = false, ticket = null } = {}) {
+    function pushNotification(kind, text, { force = false, ticket = null, silent = false } = {}) {
       if (!force && settings.alerts[kind] === false) return;
       if (!force && kind !== "score" && kind !== "suggestion" && kind !== "livepick") {
         const lowered = normalizeTeamName(text);
         if (goalReachedNames().some(name => lowered.includes(name))) return;
       }
-      if (!force && !firstAnnouncement(`alert|${kind}|${text}`)) return;
+      const announcement = kind === "livepick" && ticket
+        ? livePickKey(ticket.book, ticket.pick) : text;
+      if (!force && !firstAnnouncement(`alert|${kind}|${announcement}`)) return;
       const entry = { kind, text, time: new Date(), ...(["suggestion", "livepick"].includes(kind) && ticket ? { ticket } : {}) };
-      if (kind === "suggestion" || kind === "livepick") playSuggestionSound();
-      else playBellSound();
+      if (!silent) {
+        if (kind === "suggestion" || kind === "livepick") playSuggestionSound();
+        else playBellSound();
+      }
       notificationFeed.unshift(entry);
       notificationFeed.length = Math.min(notificationFeed.length, maxFeedItems);
       saveFeed();
@@ -15896,7 +15900,7 @@
         livePickStatus.textContent = data.unavailable.length
           ? `Some sports could not be checked: ${data.unavailable.join(", ")}. Signals cover supported markets only and are not reviewed.`
           : "Checking supported markets about every 15 seconds while this page is open. Signals are unreviewed; odds and availability can change.";
-        livePickStatus.textContent += " Notifications are at least two minutes apart and skip picks already tracked.";
+        livePickStatus.textContent += " Two or three picks appear together, with at least two minutes between batches; tracked picks are skipped.";
         livePickCoverage.textContent = `Tennis and whole-number lines are not covered. Supported markets: ${Object.entries(data.coverage)
           .filter(([, markets]) => Array.isArray(markets))
           .map(([sport, markets]) => `${sport}: ${markets.join(", ")}`).join("; ")}. Availability varies by provider.`;
@@ -15917,9 +15921,16 @@
         const candidates = data.alerts.filter(item => validLivePick(item) && livePickFresh(item) &&
           !seen[livePickKey(book, item)] && !livePickAlreadyTracked(item, tracked));
         candidates.sort((a, b) => Number(b.near) - Number(a.near));
-        const pick = candidates[0];
-        if (!pick) return;
-        seen[livePickKey(book, pick)] = now + 30 * 60_000;
+        const picks = [], batchSubjects = [];
+        for (const candidate of candidates) {
+          if (livePickAlreadyTracked(candidate, batchSubjects)) continue;
+          picks.push(candidate);
+          batchSubjects.push({ name: candidate.player, sport: candidate.sport, eventId: candidate.eventId,
+            stat: marketToTrackerStatBySport[candidate.sport][candidate.market] });
+          if (picks.length === 3) break;
+        }
+        if (picks.length < 2) return;
+        for (const pick of picks) seen[livePickKey(book, pick)] = now + 30 * 60_000;
         const entries = Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, 500);
         const history = Object.fromEntries(entries);
         history[livePickNextAlert] = now + 2 * 60_000;
@@ -15928,10 +15939,12 @@
           console.warn("Live pick alert history could not be saved:", error);
           throw new Error("Alert history could not be saved.");
         }
-        const stat = trackerStats[marketToTrackerStatBySport[pick.sport][pick.market]].short;
-        const reason = pick.near ? `${pick.current} ${stat}; one more needed` : `${pick.current} ${stat}; positive live context`;
-        const text = `Live signal: ${pick.player} ${pick.side === "under" ? "Under" : "Over"} ${pick.line} ${stat} — ${reason}. Unreviewed; odds may change.`;
-        pushNotification("livepick", text, { ticket: { book, pick, createdAt: now } });
+        picks.forEach((pick, index) => {
+          const stat = trackerStats[marketToTrackerStatBySport[pick.sport][pick.market]].short;
+          const reason = pick.near ? `${pick.current} ${stat}; one more needed` : `${pick.current} ${stat}; positive live context`;
+          const text = `Live signal: ${pick.player} ${pick.side === "under" ? "Under" : "Over"} ${pick.line} ${stat} — ${reason}. Unreviewed; odds may change.`;
+          pushNotification("livepick", text, { ticket: { book, pick, createdAt: now }, silent: index > 0 });
+        });
       };
       try {
         if (navigator.locks?.request) await navigator.locks.request("wiselybet-live-pick-scan", { ifAvailable: true }, lock => lock ? scan() : null);
