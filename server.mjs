@@ -875,7 +875,7 @@ async function fetchEventOdds(endpoint, parameters, load) {
       .some(name => name !== "markets" && source[name] !== params[name])) return false;
     return (params.markets || "").split(",").every(market => (source.markets || "").split(",").includes(market));
   };
-  const select = entry => params.markets ? {
+  const select = entry => params.markets && Array.isArray(entry.data?.bookmakers) ? {
     ...entry,
     data: {
       ...entry.data,
@@ -1368,6 +1368,8 @@ async function mapConcurrent(items, limit, callback) {
   return results;
 }
 
+const livePickQuotaExceeded = error => /\bquota\b|usage limit|credits? (?:have been|are|is) (?:exhausted|depleted)/i.test(String(error?.message || ""));
+
 async function livePickAlertMarkets() {
   const markets = Object.fromEntries(Object.entries(bestParlayMarkets)
     .filter(([sport]) => !tennisSupport.isTennis(sport))
@@ -1381,10 +1383,10 @@ async function livePickAlertMarkets() {
     for (const sport of sports) {
       if (sport.active && tennisSupport.isTennis(sport.key)) markets[sport.key] = ["totals"];
     }
-    return { markets, unavailable: [] };
+    return { markets, unavailable: [], quotaExceeded: false };
   } catch (error) {
     console.error("Live pick tennis discovery failed:", error.message);
-    return { markets, unavailable: ["tennis discovery"] };
+    return { markets, unavailable: ["tennis discovery"], quotaExceeded: livePickQuotaExceeded(error) };
   }
 }
 
@@ -1409,39 +1411,41 @@ async function livePickAlertsForSport(sport, book, onlyEvent = "", markets = bes
         const names = markets.flatMap(market => marketsWithoutAlternates.has(market)
           ? [market] : [market, alternateMarketKey(market)]);
         const params = { bookmakers: book, markets: names.join(","), oddsFormat: "decimal", includeLinks: "true" };
-        const odds = await cached(`live-alert-odds:${sport}:${event.id}:${book}`, 15_000, async () => {
-          const data = await oddsRequestFor(endpoint)(endpoint, params);
+        const odds = await fetchEventOdds(endpoint, params, async (path, query) => {
+          const data = await oddsRequestFor(path)(path, query);
           if (!Array.isArray(data?.bookmakers)) throw new Error("The odds provider returned an invalid quote.");
-          const providerTime = Date.parse(data.providerFetchedAt || "");
-          return { data, fetchedAt: Number.isFinite(providerTime) ? providerTime : Date.now() };
+          return data;
         });
+        if (!Array.isArray(odds.data?.bookmakers)) throw new Error("The odds provider returned an invalid quote.");
         return { alerts: livePickAlerts({ sport, event: { ...event, live: true }, game, odds, book, markets, now: Date.now() }) };
       } catch (error) {
         console.error(`Live pick alert data failed for ${sport} event ${event.id}:`, error.message);
-        return { alerts: [], unavailable: true };
+        return { alerts: [], unavailable: true, quotaExceeded: livePickQuotaExceeded(error) };
       }
     });
     return {
       alerts: results.flatMap(result => result.alerts),
-      unavailable: results.some(result => result.unavailable)
+      unavailable: results.some(result => result.unavailable),
+      quotaExceeded: results.some(result => result.quotaExceeded)
     };
   });
 }
 
 async function livePickAlertsForBook(book) {
-  const { markets, unavailable } = await livePickAlertMarkets();
+  const { markets, unavailable, quotaExceeded } = await livePickAlertMarkets();
   const sports = Object.keys(markets);
   const results = await mapConcurrent(sports, 3, async sport => {
     try {
       return { sport, ...(await livePickAlertsForSport(sport, book, "", markets[sport])) };
     } catch (error) {
       console.error(`Live pick alert scan failed for ${sport}:`, error.message);
-      return { sport, alerts: [], unavailable: true };
+      return { sport, alerts: [], unavailable: true, quotaExceeded: livePickQuotaExceeded(error) };
     }
   });
   return {
     alerts: results.flatMap(result => result.alerts),
     unavailable: [...unavailable, ...results.filter(result => result.unavailable).map(result => result.sport)],
+    quotaExceeded: quotaExceeded || results.some(result => result.quotaExceeded),
     coverage: markets,
     checkedAt: new Date().toISOString()
   };
@@ -2272,10 +2276,12 @@ const server = createServer(async (request, response) => {
         if (!/^[a-z0-9-]{1,100}$/i.test(eventId)) {
           return await sendJson(response, 400, { error: "Choose a supported live game." });
         }
-        const { markets, unavailable } = await livePickAlertMarkets();
+        const { markets, unavailable, quotaExceeded } = await livePickAlertMarkets();
         if (!Object.hasOwn(markets, sport)) {
           if (tennisSupport.isTennis(sport) && unavailable.length) {
-            return await sendJson(response, 503, { error: "Tennis coverage could not be verified." });
+            return await sendJson(response, 503, { error: quotaExceeded
+              ? "The odds provider's quota is exhausted. Tennis offers cannot be checked until service is restored."
+              : "Tennis coverage could not be verified." });
           }
           return await sendJson(response, 400, { error: "Choose a supported live game." });
         }

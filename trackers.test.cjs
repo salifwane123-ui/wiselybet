@@ -814,6 +814,9 @@ test("live alert rechecks the exact offer and opens a new tracker without expert
   await alert.openLivePickNotification(ticket);
   assert.equal(created.length, 1);
   assert.match(banners[0], /no longer available/i);
+  response = { alerts: [], unavailable: true, quotaExceeded: true };
+  await alert.openLivePickNotification(ticket);
+  assert.match(banners[1], /quota is exhausted/i);
   const tennisPick = { ...pick, sport: "tennis_atp_sample", market: "totals", player: "Home vs Away" };
   c.trackerStats.TGAMES = {};
   c.playerSearch = require("./player-search.js");
@@ -871,6 +874,30 @@ test("live alert polling respects age confirmation and a break started during a 
   await pending;
   assert.equal(messages.length, 0);
   assert.equal(status.textContent, undefined, "a completed scan must not post while the user is on a break");
+});
+
+test("live alert status explains provider quota exhaustion and clears after recovery", async () => {
+  const status = {}, coverage = {}, saved = new Map([["courtside.ageOk.v1", "1"]]);
+  let quotaExceeded = true;
+  const c = {
+    Date, JSON, Number, Object, Array, URLSearchParams, console, tennisSupport,
+    document: { hidden: false, documentElement: { classList: { contains: () => false } },
+      querySelector: selector => selector === "#age-gate" ? { hidden: true }
+        : selector === "#livepick-status" ? status : selector === "#livepick-coverage" ? coverage : null },
+    window: { wiselyPremium: true, setInterval() {} }, navigator: {},
+    localStorage: { getItem: key => saved.get(key) || null, setItem: (key, value) => saved.set(key, value) },
+    settings: { alerts: { livepick: false }, parlayBook: "draftkings" }, trackerStorageKey: "trackers", trackers: [],
+    sportsbookTitles: new Map([["draftkings", "DraftKings"]]), trackerStats: {}, marketToTrackerStatBySport: {},
+    getJson: async () => ({ alerts: [], unavailable: quotaExceeded ? ["basketball_nba"] : [], coverage: {}, quotaExceeded }),
+    pushNotification() { assert.fail("An empty scan must not notify"); }
+  };
+  const alerts = runInNewContext(`${slice("    const livePickSeenKey =", "    // Keep other tabs")}\n({ pollLivePickAlerts })`, c);
+  c.settings.alerts.livepick = true;
+  await alerts.pollLivePickAlerts();
+  assert.match(status.textContent, /quota is exhausted/i);
+  quotaExceeded = false;
+  await alerts.pollLivePickAlerts();
+  assert.match(status.textContent, /checking supported markets/i);
 });
 
 test("live alerts deliver two or three distinct untracked picks and share a cooldown between tabs", async () => {

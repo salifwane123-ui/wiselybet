@@ -34,7 +34,7 @@ test("live alert scanning discovers tennis and Champions League without changing
     cached: async (key, ttl, fn) => fn(),
     parlayLiveGame: async sport => { scanned.push(sport); return { state: "in" }; },
     marketsWithoutAlternates: new Set(), alternateMarketKey: market => `alternate_${market}`,
-    oddsRequestFor: () => async () => ({ bookmakers: [] }),
+    fetchEventOdds: async () => ({ data: { bookmakers: [] }, fetchedAt: now }),
     livePickAlerts: ({ sport }) => [{ sport }], console: { error() {} }
   };
   runInNewContext(slice(server, "async function mapConcurrent(", "const rateWindowMs"), c);
@@ -67,10 +67,10 @@ test("live alert scan returns a verified tennis offer for click-time rechecking"
     fetchOddsApi: async endpoint => endpoint === "sports/" ? [{ key: sport, active: true }] : [event],
     cached: async (key, ttl, fn) => fn(), parlayLiveGame: async () => game,
     marketsWithoutAlternates: new Set(), alternateMarketKey: market => `alternate_${market}`,
-    oddsRequestFor: () => async () => ({ bookmakers: [{ key: "draftkings", last_update: updated,
+    fetchEventOdds: async () => ({ fetchedAt: now, data: { bookmakers: [{ key: "draftkings", last_update: updated,
       markets: [{ key: "totals", last_update: updated, outcomes: [
         { name: "Over", point: 18.5, price: 1.8 }, { name: "Under", point: 18.5, price: 1.8 }
-      ] }] }] }),
+      ] }] }] } }),
     livePickAlerts, console
   };
   runInNewContext(slice(server, "async function mapConcurrent(", "const rateWindowMs"), c);
@@ -83,6 +83,49 @@ test("live alert scan returns a verified tennis offer for click-time rechecking"
   const checked = await c.livePickAlertsForSport(sport, "draftkings", event.id, scan.coverage[sport]);
   assert.equal(checked.alerts[0].eventId, alert.eventId);
   assert.equal(checked.alerts[0].line, alert.line);
+});
+
+test("live alert scans reuse event odds and report provider quota failures", async () => {
+  let now = Date.now(), requests = 0, quota = false, invalid = false;
+  class Clock extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } }
+  const event = { id: "game1", home_team: "Home", away_team: "Away",
+    commence_time: new Date(now - 60_000).toISOString() };
+  const c = {
+    Date: Clock, tennisSupport, soccerSupport: { ...soccerSupport, leagues: {} }, bestParlayMarkets: { basketball_nba: ["player_points"] },
+    fetchOddsApi: async endpoint => endpoint === "sports/" ? [] : [event],
+    parlayLiveGame: async () => ({ state: "in" }),
+    marketsWithoutAlternates: new Set(), alternateMarketKey: market => `${market}_alternate`,
+    oddsRequestFor: () => async () => {
+      requests++;
+      if (quota) throw new Error("Usage quota has been reached.");
+      if (invalid) return {};
+      return { commence_time: event.commence_time, bookmakers: [{ key: "draftkings",
+        markets: [{ key: "player_points", outcomes: [{ name: "Over" }] }] }] };
+    },
+    livePickAlerts: () => [{ sport: "basketball_nba" }], console: { error() {} },
+    propsTtlMs: () => 60_000
+  };
+  runInNewContext(slice(server, "const apiCache = new Map();", "async function parlayEventOdds(") +
+    slice(server, "async function mapConcurrent(", "const rateWindowMs"), c);
+  const first = await c.livePickAlertsForSport("basketball_nba", "draftkings");
+  assert.equal(first.alerts.length, 1);
+  now += 16_000;
+  assert.equal((await c.livePickAlertsForSport("basketball_nba", "draftkings")).alerts.length, 1);
+  assert.equal(requests, 1, "15-second scans reuse shared live odds rather than spending new credits");
+  now += 45_000;
+  quota = true;
+  const failed = await c.livePickAlertsForBook("draftkings");
+  assert.equal(requests, 2);
+  assert.ok(failed.unavailable.includes("basketball_nba"));
+  assert.equal(failed.quotaExceeded, true);
+  quota = false;
+  invalid = true;
+  now += 16_000;
+  assert.equal((await c.livePickAlertsForSport("basketball_nba", "draftkings")).unavailable, true);
+  invalid = false;
+  now += 16_000;
+  assert.equal((await c.livePickAlertsForSport("basketball_nba", "draftkings")).alerts.length, 1);
+  assert.equal(requests, 4, "invalid quotes are reported and not cached as successful empty data");
 });
 
 test("parlay workspace keeps each filter labeled and connected to its existing control", () => {

@@ -4457,7 +4457,7 @@
                   <label class="settings-row"><span>Goal reached</span><input type="checkbox" id="set-alert-score"></label>
                   <label class="settings-row"><span>Live pick signals</span><input type="checkbox" id="set-alert-livepick"></label>
                   <p id="livepick-status" class="settings-note">Checks supported markets while this page is open. Signals are unreviewed and odds may change. Two or three picks appear together, with at least two minutes between batches; tracked picks are skipped.</p>
-                  <details class="settings-note"><summary>Live signal coverage</summary><p id="livepick-coverage">Tennis and whole-number lines are not covered. Choose a sportsbook to see supported markets.</p></details>
+                  <details class="settings-note"><summary>Live signal coverage</summary><p id="livepick-coverage">Whole-number lines are not covered. Choose a sportsbook to see supported markets.</p></details>
                   <label class="settings-row"><span>New parlay suggestions (paused)</span><input type="checkbox" id="set-alert-suggestion"></label>
                   <p class="settings-note">Suggestion alerts are paused; this preference is saved. Enable Push to this phone for other alerts when the app is closed.</p>
                 </section>
@@ -15807,7 +15807,9 @@
         const { book, pick } = ticket;
         const query = new URLSearchParams({ book, sport: pick.sport, eventId: pick.eventId });
         const result = await getJson(`/api/live-pick-alerts?${query}`);
-        if (result.unavailable || !Array.isArray(result.alerts)) throw new Error("The live offer could not be checked. Try again.");
+        if (result.unavailable || !Array.isArray(result.alerts)) throw new Error(result.quotaExceeded
+          ? "The odds provider's quota is exhausted. Live offers cannot be checked until service is restored."
+          : "The live offer could not be checked. Try again.");
         const fresh = result.alerts.find(item => validLivePick(item) && livePickFresh(item) &&
           livePickKey(book, item) === livePickKey(book, pick));
         if (!fresh) throw new Error("This live signal or exact line is no longer available. No pick was added.");
@@ -15902,9 +15904,11 @@
         }
         if (!livePickInteractionAllowed() || !window.wiselyPremium ||
             settings.alerts.livepick === false || settings.parlayBook !== book) return;
-        livePickStatus.textContent = data.unavailable.length
-          ? `Some sports could not be checked: ${data.unavailable.join(", ")}. Signals cover supported markets only and are not reviewed.`
-          : "Checking supported markets about every 15 seconds while this page is open. Signals are unreviewed; odds and availability can change.";
+        livePickStatus.textContent = data.quotaExceeded
+          ? "The odds provider's quota is exhausted; some live signals cannot be checked until service is restored."
+          : data.unavailable.length
+            ? `Some sports could not be checked: ${data.unavailable.join(", ")}. Signals cover supported markets only and are not reviewed.`
+            : "Checking supported markets about every 15 seconds while this page is open. Signals are unreviewed; odds and availability can change.";
         livePickStatus.textContent += " Two or three picks appear together, with at least two minutes between batches; tracked picks are skipped.";
         livePickCoverage.textContent = `Whole-number lines are not covered. Tennis signals cover verified match totals only. Supported markets: ${Object.entries(data.coverage)
           .filter(([, markets]) => Array.isArray(markets))
