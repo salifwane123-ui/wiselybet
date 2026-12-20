@@ -1449,7 +1449,7 @@
     .tracker-identity { position: relative; flex: 0 0 38px; width: 38px; height: 38px; }
     .tracker-jersey-badge { position: absolute; right: -3px; bottom: -2px; display: grid; min-width: 17px; height: 16px; padding: 0 3px; place-items: center; border: 1px solid #d5e8bc; border-radius: 8px; background: #243c2b; color: #fff; font-size: .55rem; font-weight: 800; line-height: 1; }
     .tracker-court-dot { width: 8px; height: 8px; border-radius: 50%; background: #ff3b3b; box-shadow: 0 0 6px #ff3b3b; animation: court-dot-pulse 1.6s ease-in-out infinite; }
-    .tracker-top > .tracker-court-dot { flex: 0 0 8px; }
+    .tracker-identity > .tracker-court-dot { position: absolute; z-index: 3; top: -3px; right: -3px; flex: 0 0 8px; border: 1px solid #4b0e12; }
     .tracker-top > h3 { flex: 1; }
     @keyframes court-dot-pulse { 50% { opacity: .45; box-shadow: 0 0 2px #ff3b3b; } }
     .tracker-stat-tag { margin-left: 5px; padding: 0 6px; border-radius: 99px; background: rgba(145,161,179,.18); color: var(--muted); font-size: .6rem; font-weight: 750; }
@@ -14623,7 +14623,7 @@
         current,
         stats,
         fouls: hockey || baseball || football || soccer ? 0 : Number.parseInt(stats.PF, 10) || 0,
-        onCourt: athlete ? (soccer ? Boolean(athlete.onCourt) : hockey || baseball || football || Boolean(athlete.onCourt)) : true,
+        onCourt: athlete ? Boolean(athlete.onCourt) : true,
         inning: Number(game.period) || 0,
         found: tennis || Boolean(scoreScope) || (Boolean(athlete) && (!soccer || athlete.appeared === true)),
         replacements,
@@ -15038,13 +15038,19 @@
         clockChip.title = clock.tone === "live" ? "Live game clock" : clock.tone === "final" ? "Game over" : "Game start time";
         const gameRow = element("div", `tracker-game-row${snapshot.state === "in" ? " is-live" : ""}`);
         gameRow.append(clockChip);
-        if (snapshot.state === "in" && snapshot.found && snapshot.onCourt && !isSoccer(tracker.sport)) {
+        if (snapshot.state === "in" && snapshot.found && snapshot.onCourt && tracker.stat !== "ML") {
           const dot = element("span", "tracker-court-dot");
-          const here = isSoccer(tracker.sport) ? "In the match" : tracker.sport === "icehockey_nhl" || tracker.sport === "baseball_mlb" || isFootballSport(tracker.sport) ? "In the game" : "On the court";
+          const here = isSoccer(tracker.sport)
+            ? "On the field"
+            : tennisSupport.isTennis(tracker.sport)
+              ? "In the match"
+              : tracker.sport === "icehockey_nhl" || tracker.sport === "baseball_mlb" || isFootballSport(tracker.sport)
+              ? "In the game"
+              : "On the court";
           dot.title = here;
           dot.setAttribute("role", "img");
           dot.setAttribute("aria-label", `${tracker.name}: ${here.toLowerCase()}`);
-          top.prepend(dot);
+          top.querySelector(".tracker-identity")?.append(dot);
         }
         head.append(gameRow, top);
         if (!tracker.demo) head.append(createTrackerPlacementControls(tracker));

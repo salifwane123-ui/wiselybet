@@ -730,8 +730,8 @@ test("parlay cards sort live unresolved picks, upcoming picks, other results, th
   assert.ok(slice("    function renderTrackers(", "      const singles = ").includes("for (const tracker of orderedParlayTrackers(legs))"));
 });
 
-test("on-court indicator sits before the player name and retains its live visibility rules", () => {
-  const source = slice('        if (snapshot.state === "in" && snapshot.found && snapshot.onCourt && !isSoccer(tracker.sport)) {', "        head.append(gameRow, top);");
+test("active indicator sits next to the player headshot for all live sports", () => {
+  const source = slice('        if (snapshot.state === "in" && snapshot.found && snapshot.onCourt && tracker.stat !== "ML") {', "        head.append(gameRow, top);");
   for (const [sport, snapshot, visible] of [
     ["basketball_nba", { state: "in", found: true, onCourt: true }, true],
     ["basketball_wnba", { state: "in", found: true, onCourt: true }, true],
@@ -739,23 +739,24 @@ test("on-court indicator sits before the player name and retains its live visibi
     ["basketball_nba", { state: "post", found: true, onCourt: true }, false],
     ["basketball_nba", { state: "pre", found: true, onCourt: true }, false],
     ["basketball_nba", { state: "in", found: false, onCourt: true }, false],
-    ["soccer_epl", { state: "in", found: true, onCourt: true }, false]
+    ["soccer_epl", { state: "in", found: true, onCourt: true }, true],
+    ["americanfootball_nfl", { state: "in", found: true, onCourt: true }, true],
+    ["icehockey_nhl", { state: "in", found: true, onCourt: true }, true],
+    ["baseball_mlb", { state: "in", found: true, onCourt: true }, true]
   ]) {
+    const identity = { children: [], append(node) { this.children.push(node); } };
     const name = { textContent: "Test Player" };
-    const top = { children: [name], prepend(node) { this.children.unshift(node); } };
+    const top = { children: [identity, name], querySelector() { return identity; } };
     runInNewContext(source, {
-      snapshot, tracker: { name: "Test Player", sport }, top,
+      snapshot, tracker: { name: "Test Player", sport, stat: "PTS" }, top,
+      tennisSupport,
       isSoccer: context.isSoccer, isFootballSport: context.isFootballSport,
       element: (tag, className) => ({ tag, className, attributes: {}, setAttribute(key, value) { this.attributes[key] = value; } })
     });
-    assert.equal(top.children.length, visible ? 2 : 1);
-    if (visible) {
-      assert.equal(top.children[0].className, "tracker-court-dot");
-      assert.equal(top.children[0].attributes["aria-label"], "Test Player: on the court");
-      assert.equal(top.children[1], name);
-    }
+    assert.equal(identity.children.length, visible ? 1 : 0);
+    if (visible) assert.equal(identity.children[0].className, "tracker-court-dot");
   }
-  assert.ok(html.includes(".tracker-top > .tracker-court-dot { flex: 0 0 8px; }"));
+  assert.ok(html.includes(".tracker-identity > .tracker-court-dot"));
   assert.ok(!html.includes(".tracker-game-row .tracker-court-dot"));
 });
 
