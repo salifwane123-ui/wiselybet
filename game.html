@@ -630,12 +630,12 @@
     @media (max-width: 600px) {
       .court-card { padding: 12px; border-radius: 15px; }
       .courtside-grid { grid-template-columns: minmax(0, 1fr); }
-      .courtside-roster { grid-template-columns: repeat(3, minmax(0, 1fr)); order: 2; }
+      .courtside-roster { grid-template-columns: repeat(2, minmax(0, 1fr)); order: 2; }
       .courtside-roster-title { grid-column: 1 / -1; }
       .courtside-player { grid-template-columns: 30px minmax(0, 1fr); min-height: 48px; padding: 6px; }
       .courtside-avatar { width: 30px; height: 30px; }
-      .courtside-player-name { font-size: .62rem; }
-      .courtside-player-meta { font-size: .52rem; }
+      .courtside-player-name { font-size: .68rem; }
+      .courtside-player-meta { font-size: .56rem; }
       .courtside-plays { grid-template-columns: 1fr; }
       .broadcast-heading { margin-bottom: 10px; font-size: .6rem; letter-spacing: .08em; }
       .court-card .court-score { grid-template-columns: minmax(0, 1fr) 80px minmax(0, 1fr); margin-bottom: 12px; }
@@ -650,6 +650,15 @@
       .court-card .court { border-width: 3px; }
       .court-card.hockey-scoreboard .court { border-width: 4px; }
       .court-card .game-clock { min-width: 0; }
+      .topbar { min-height: 60px; align-items: center; gap: 8px; }
+      .topbar a, .topbar button { min-height: 44px; }
+      .topbar a { display: inline-flex; align-items: center; white-space: nowrap; font-size: .78rem; }
+      .topbar button { margin: 0; padding: 8px 10px; white-space: nowrap; }
+      h1 { font-size: clamp(1.25rem, 7vw, 1.55rem); line-height: 1.15; }
+      .game-meta { gap: 7px; }
+      .table-scroll { width: 100%; max-width: 100%; -webkit-overflow-scrolling: touch; overscroll-behavior-inline: contain; touch-action: pan-x pan-y; }
+      .period-table { width: 100%; }
+      .period-table th, .period-table td, .player-table th, .player-table td { padding: 7px 8px; }
     }
   </style>
 </head>

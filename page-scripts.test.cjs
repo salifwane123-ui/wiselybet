@@ -24,6 +24,14 @@ test("the checker finds the site's pages and scripts", () => {
   assert.ok(inlineScripts(readFileSync(join(__dirname, "index.html"), "utf8")).length >= 5, "index.html's inline scripts were not found");
 });
 
+test("mobile dashboard and privacy dialogs retain compact, touch-safe layouts", () => {
+  const index = readFileSync(join(__dirname, "index.html"), "utf8");
+  const traffic = readFileSync(join(__dirname, "traffic.js"), "utf8");
+  assert.match(index, /@media \(max-width: 360px\)[\s\S]*\.topbar-actions \.feed-status \{ display: none; \}/);
+  assert.match(index, /@media \(max-width: 560px\)[\s\S]*\.sidebar-link \{[\s\S]*min-height: 50px/);
+  assert.match(traffic, /@media \(max-width:560px\)[\s\S]*\.traffic-actions \{ display:grid; grid-template-columns:1fr; \}/);
+});
+
 test("support chat renders messages as text and preserves saved-message email warnings", async () => {
   const elements = {};
   for (const id of ["chat-dialog", "chat-messages", "chat-message", "chat-status", "chat-warning", "chat-send", "chat-open", "chat-guest", "chat-fields", "chat-form"]) {

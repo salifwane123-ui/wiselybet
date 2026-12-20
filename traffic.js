@@ -20,6 +20,12 @@
     .traffic-actions button:hover { background:#daf4a2; }
     .traffic-actions button:focus-visible, .traffic-dialog a:focus-visible { outline:2px solid #fff; outline-offset:3px; }
     .traffic-error { color:#ffb5a7; }
+    @media (max-width:560px) {
+      .traffic-overlay { padding:12px; }
+      .traffic-dialog { width:100%; max-height:calc(100dvh - 24px); padding:18px 16px; border-radius:14px; }
+      .traffic-actions { display:grid; grid-template-columns:1fr; }
+      .traffic-actions button { width:100%; min-height:44px; }
+    }
   `;
   document.head.append(style);
 

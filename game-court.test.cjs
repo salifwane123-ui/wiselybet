@@ -116,6 +116,13 @@ test("courtside rosters use ESPN player photos with initials as the fallback", (
   assert.match(html, /photo\.addEventListener\("error", \(\) => photo\.remove\(\)\)/);
 });
 
+test("mobile courtside keeps controls readable and tables scroll within the page", () => {
+  assert.match(html, /@media \(max-width: 600px\)[\s\S]*\.courtside-roster \{ grid-template-columns: repeat\(2,/);
+  assert.match(html, /@media \(max-width: 600px\)[\s\S]*\.topbar \{ min-height: 60px;/);
+  assert.match(html, /\.table-scroll \{ width: 100%; max-width: 100%; -webkit-overflow-scrolling: touch;/);
+  assert.match(html, /\.topbar button \{ margin: 0; padding: 8px 10px; white-space: nowrap; \}/);
+});
+
 test("broadcast scores precede the playing surface and sport diagrams keep their proportions", () => {
   const frame = html.slice(html.indexOf('<section class="court-card"'), html.indexOf("  </section>", html.indexOf('<section class="court-card"')));
   assert.ok(frame.indexOf('<div class="court-score">') < frame.indexOf('<div class="court">'));

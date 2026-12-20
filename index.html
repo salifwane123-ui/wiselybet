@@ -1969,6 +1969,16 @@
       .prop-results-heading { flex-wrap: wrap; gap: 4px 10px; }
       html[data-theme="light"] .prop-line-number { color: #3d6208; }
     }
+    @media (max-width: 360px) {
+      .topbar-heading h1 { max-width: calc(100vw - 112px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .topbar-actions .feed-status { display: none; }
+      #tour-button { min-width: 44px; width: 44px; padding: 0; font-size: 0; }
+      #tour-button::before { content: "?"; font-size: 1rem; }
+      .market-shortcuts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .age-card { padding: 18px 16px; }
+      .age-actions { align-items: stretch; }
+      #age-yes { width: 100%; justify-content: center; }
+    }
     @media (max-width: 560px) {
       .app-shell {
         display: grid;
