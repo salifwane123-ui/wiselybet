@@ -591,6 +591,30 @@
     .courtside-play:nth-child(3) { border-left-color: #ff5d69; }
     .courtside-play-clock { color: #72d5e8; font-size: .58rem; font-weight: 850; text-transform: uppercase; }
     .courtside-play-text { margin-top: 3px; color: #c7d2df; font-size: .68rem; line-height: 1.25; }
+    .broadcast-controls { display: grid; grid-template-columns: auto minmax(180px, 1fr) auto; align-items: center; gap: 10px; margin: -4px 0 12px; padding: 8px 10px; border: 1px solid #33445a; border-radius: 10px; background: linear-gradient(90deg, #111923, #17212d 50%, #111923); }
+    .broadcast-live { display: inline-flex; align-items: center; gap: 7px; color: #ffb5bd; font-size: .64rem; font-weight: 900; letter-spacing: .11em; text-transform: uppercase; }
+    .broadcast-live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #ff5966; box-shadow: 0 0 0 4px rgba(255,89,102,.12); animation: broadcast-pulse 1.35s ease-in-out infinite; }
+    .broadcast-live.final::before { background: #9aa7b6; box-shadow: none; animation: none; }
+    .broadcast-live.scheduled::before { background: #d8e0e8; box-shadow: none; animation: none; }
+    @keyframes broadcast-pulse { 50% { opacity: .55; box-shadow: 0 0 0 8px rgba(255,89,102,.04); } }
+    .broadcast-momentum { position: relative; display: grid; grid-template-columns: 1fr 56px 1fr; align-items: center; gap: 8px; min-width: 0; }
+    .momentum-side { display: flex; align-items: center; min-width: 0; font-size: .62rem; font-weight: 850; color: #c9d6e3; }
+    .momentum-side:last-child { justify-content: flex-end; }
+    .momentum-track { display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px; height: 6px; overflow: hidden; border-radius: 999px; background: #263544; }
+    .momentum-segment { border-radius: 2px; background: #405163; transition: background .35s ease, transform .35s ease; }
+    .momentum-segment.away { background: #55baf1; }
+    .momentum-segment.home { background: #f06a72; }
+    .broadcast-actions { display: flex; gap: 6px; }
+    .broadcast-actions button { min-width: 44px; min-height: 36px; padding: 6px 9px; border: 1px solid #46566a; border-radius: 8px; background: #1a2634; color: #dce8f4; font-size: .68rem; }
+    .broadcast-actions button:hover { border-color: #c9ef5b; color: #c9ef5b; }
+    .court-card.score-change .court-score { animation: score-flash .75s ease-out; }
+    @keyframes score-flash { 35% { border-color: #c9ef5b; box-shadow: 0 0 0 2px rgba(201,239,91,.18), 0 12px 34px rgba(0,0,0,.35); } }
+    .courtside-player.is-leader { border-color: rgba(201,239,91,.7); box-shadow: inset 0 0 18px rgba(201,239,91,.06); }
+    .courtside-leader { color: #c9ef5b; font-size: .48rem; font-weight: 900; letter-spacing: .08em; }
+    .courtside-avatar.has-jersey { border-radius: 50% 50% 46% 46%; }
+    .courtside-jersey { position: absolute; right: -3px; bottom: -3px; z-index: 2; min-width: 16px; height: 16px; padding: 0 3px; border: 1px solid #dbe8ce; border-radius: 8px; background: #1b2821; color: #fff; font-size: .48rem; line-height: 14px; text-align: center; }
+    .court-card:fullscreen { width: 100vw; max-width: none; height: 100vh; margin: 0; overflow-y: auto; border-radius: 0; background: #0b0e0c; }
+    .court-card:fullscreen .courtside-grid { max-width: 1320px; margin-inline: auto; }
     .broadcast-heading { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 14px; color: #9cabb9; font-size: .68rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
     .broadcast-heading strong { color: #c9ef5b; }
     .court-card .court-score { position: relative; inset: auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(88px, .65fr) minmax(0, 1fr); gap: 0; width: 100%; margin: 0 0 18px; padding: 0; transform: none; overflow: hidden; border: 1px solid #35414b; border-radius: 14px; background: #101921; box-shadow: 0 8px 24px #0003; }
@@ -654,6 +678,11 @@
       .topbar a, .topbar button { min-height: 44px; }
       .topbar a { display: inline-flex; align-items: center; white-space: nowrap; font-size: .78rem; }
       .topbar button { margin: 0; padding: 8px 10px; white-space: nowrap; }
+      .broadcast-controls { grid-template-columns: auto minmax(0, 1fr); gap: 7px; padding: 7px 8px; }
+      .broadcast-actions { grid-column: 1 / -1; justify-content: flex-end; }
+      .broadcast-actions button { min-height: 40px; }
+      .broadcast-momentum { grid-template-columns: 38px 56px 38px; justify-content: end; }
+      .momentum-side { font-size: .52rem; }
       h1 { font-size: clamp(1.25rem, 7vw, 1.55rem); line-height: 1.15; }
       .game-meta { gap: 7px; }
       .table-scroll { width: 100%; max-width: 100%; -webkit-overflow-scrolling: touch; overscroll-behavior-inline: contain; touch-action: pan-x pan-y; }
@@ -680,7 +709,20 @@
   <p id="error" role="alert"></p>
 
   <section class="court-card" aria-label="Live game scoreboard">
-    <div class="broadcast-heading"><strong>Game center</strong><span>Scoreboard &amp; play-by-play</span></div>
+    <div class="broadcast-heading"><strong>Game center</strong><span id="broadcast-update">Scoreboard &amp; play-by-play</span></div>
+    <div class="broadcast-controls" aria-label="Courtside broadcast controls">
+      <span id="broadcast-live" class="broadcast-live">Live</span>
+      <div class="broadcast-momentum" aria-label="Recent scoring momentum">
+        <span id="momentum-away" class="momentum-side">Away</span>
+        <div id="momentum-track" class="momentum-track"></div>
+        <span id="momentum-home" class="momentum-side">Home</span>
+      </div>
+      <div class="broadcast-actions">
+        <button id="replay-play" type="button" title="Replay last play" aria-label="Replay last play">↶ Replay</button>
+        <button id="motion-toggle" type="button" title="Pause animated plays" aria-label="Pause animated plays">Ⅱ</button>
+        <button id="court-fullscreen" type="button" title="View full screen" aria-label="View full screen">⛶</button>
+      </div>
+    </div>
     <div class="court-score">
       <div class="team-score">
         <img id="away-logo" alt="" hidden>
@@ -950,6 +992,43 @@
 
     let activeSport = game.sport;
 
+    let broadcastScores = { away: null, home: null };
+
+    function renderBroadcastHUD(data, away, home) {
+      const live = document.querySelector("#broadcast-live");
+      live.textContent = data.state === "in" ? "Live" : data.state === "post" ? "Final" : "Pre-game";
+      live.className = `broadcast-live ${data.state || ""}`;
+      document.querySelector("#broadcast-update").textContent =
+        data.state === "in" ? `Live · updated ${new Date(data.updatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" })}` :
+        data.state === "post" ? "Final · play-by-play" : "Pregame · scoreboard";
+      document.querySelector("#momentum-away").textContent = away.abbreviation || away.name;
+      document.querySelector("#momentum-home").textContent = home.abbreviation || home.name;
+
+      const scoring = (data.plays || []).filter(play => play.scoring && play.teamSide).slice(-10).reverse();
+      const track = document.querySelector("#momentum-track");
+      track.replaceChildren();
+      for (let index = 0; index < 10; index++) {
+        const play = scoring[index];
+        const segment = element("span", `momentum-segment${play ? ` ${play.teamSide}` : ""}`);
+        if (play) segment.title = `${play.period || ""} ${play.clock || ""} · ${play.text}`;
+        track.append(segment);
+      }
+
+      const awayScore = Number.parseInt(away.score, 10);
+      const homeScore = Number.parseInt(home.score, 10);
+      if (data.state !== "pre" && (
+        broadcastScores.away !== null && broadcastScores.away !== awayScore ||
+        broadcastScores.home !== null && broadcastScores.home !== homeScore
+      )) {
+        const card = document.querySelector(".court-card");
+        card.classList.remove("score-change");
+        void card.offsetWidth;
+        card.classList.add("score-change");
+        window.setTimeout(() => card.classList.remove("score-change"), 900);
+      }
+      broadcastScores = { away: awayScore, home: homeScore };
+    }
+
     function renderScoreboard(data) {
       const home = data.teams.find(team => team.homeAway === "home");
       const away = data.teams.find(team => team.homeAway === "away");
@@ -1083,6 +1162,7 @@
       document.querySelector("#status").classList.toggle("final", data.state === "post");
       document.querySelector("#status").classList.toggle("live", data.state === "in");
       document.querySelector(".game-clock").classList.toggle("live", data.state === "in");
+      renderBroadcastHUD(data, away, home);
 
       for (const [side, team] of [["away", away], ["home", home]]) {
         const logo = document.querySelector(`#${side}-logo`);
@@ -1361,20 +1441,32 @@
           container.append(element("p", "courtside-empty", "ESPN has not reported active players"));
           continue;
         }
+        const points = active.map(player => Number.parseFloat(
+          player.stats?.find(item => item.label === "PTS")?.value
+        ) || 0);
+        const teamLeader = points.indexOf(Math.max(...points));
         for (const player of active) {
           const stat = label => player.stats?.find(item => item.label === label)?.value || "0";
           const row = element("article", "courtside-player");
+          if (active.indexOf(player) === teamLeader) row.classList.add("is-leader");
           if (side === "away") row.style.setProperty("--player-accent", "#6fd2ff");
           if (side === "home") row.style.setProperty("--player-accent", "#ff7580");
           const initials = player.name.split(/\s+/).map(part => part[0]).join("").slice(0, 2).toUpperCase();
           const avatar = element("span", "courtside-avatar", initials);
+          if (player.jersey) {
+            avatar.classList.add("has-jersey");
+            avatar.append(element("span", "courtside-jersey", `#${player.jersey}`));
+          }
           if (player.headshot) {
             const photo = document.createElement("img");
             photo.alt = "";
             photo.loading = "lazy";
             photo.decoding = "async";
             photo.src = player.headshot;
-            photo.addEventListener("load", () => avatar.replaceChildren(photo));
+            photo.addEventListener("load", () => {
+              avatar.replaceChildren(photo);
+              if (player.jersey) avatar.append(element("span", "courtside-jersey", `#${player.jersey}`));
+            });
             photo.addEventListener("error", () => photo.remove());
             avatar.append(photo);
           }
@@ -1820,14 +1912,14 @@
     const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
     const COURT_SHOT_LIMIT = 16;
     const COURT_QUEUE_LIMIT = 6;
-    const courtPlays = { key: null, seen: new Set(), charted: new Set(), queue: [], loaded: false, running: false };
+    const courtPlays = { key: null, seen: new Set(), charted: new Set(), queue: [], loaded: false, running: false, paused: false, last: null };
 
     function courtPause(ms) {
       return new Promise(resolve => setTimeout(resolve, ms));
     }
 
     function courtMotionAllowed() {
-      return !document.hidden && !reducedMotion.matches && typeof courtPlan.animate === "function";
+      return !courtPlays.paused && !document.hidden && !reducedMotion.matches && typeof courtPlan.animate === "function";
     }
 
     // Phones show the floor at a third of its size, so the ball, rings, callouts and shot marks grow to stay readable.
@@ -2007,6 +2099,7 @@
     }
 
     async function actOutPlay(play) {
+      courtPlays.last = play;
       const kind = playKind(play);
       const side = play.teamSide === "home" || play.teamSide === "away" ? play.teamSide : "";
       const color = courtColor(side);
@@ -2538,6 +2631,25 @@
 
     document.querySelector("#watch-panel").hidden = !watchSport(game.sport);
     refreshButton.addEventListener("click", refreshGame);
+    document.querySelector("#replay-play").addEventListener("click", () => {
+      if (!courtPlays.last) return;
+      queueCourtPlays([courtPlays.last]);
+    });
+    document.querySelector("#motion-toggle").addEventListener("click", event => {
+      courtPlays.paused = !courtPlays.paused;
+      event.currentTarget.textContent = courtPlays.paused ? "▶" : "Ⅱ";
+      event.currentTarget.setAttribute("aria-label", courtPlays.paused ? "Resume animated plays" : "Pause animated plays");
+      event.currentTarget.title = courtPlays.paused ? "Resume animated plays" : "Pause animated plays";
+    });
+    document.querySelector("#court-fullscreen").addEventListener("click", async () => {
+      const card = document.querySelector(".court-card");
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await card.requestFullscreen();
+      } catch (error) {
+        console.warn("Fullscreen is not available.", error);
+      }
+    });
     refreshGame();
     setInterval(() => {
       if (!document.hidden) refreshGame();

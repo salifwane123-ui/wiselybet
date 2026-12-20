@@ -112,8 +112,19 @@ test("manual comparison uses full-game totals and the price threshold, not a win
 test("courtside rosters use ESPN player photos with initials as the fallback", () => {
   assert.match(server, /headshot: String\(player\.athlete\.headshot\?\.href \|\| ""\)/);
   assert.match(html, /const photo = document\.createElement\("img"\)/);
-  assert.match(html, /photo\.addEventListener\("load", \(\) => avatar\.replaceChildren\(photo\)\)/);
+  assert.match(html, /photo\.addEventListener\("load", \(\) => \{/);
   assert.match(html, /photo\.addEventListener\("error", \(\) => photo\.remove\(\)\)/);
+});
+
+test("broadcast experience adds live controls, momentum and jersey details", () => {
+  assert.match(html, /id="broadcast-live"/);
+  assert.match(html, /id="momentum-track"/);
+  assert.match(html, /id="replay-play"/);
+  assert.match(html, /id="motion-toggle"/);
+  assert.match(html, /id="court-fullscreen"/);
+  assert.match(html, /courtside-jersey/);
+  assert.match(html, /function renderBroadcastHUD/);
+  assert.match(server, /jersey: String\(player\.athlete\.jersey \|\| ""\)/);
 });
 
 test("mobile courtside keeps controls readable and tables scroll within the page", () => {
