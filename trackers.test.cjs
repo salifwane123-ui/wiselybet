@@ -775,24 +775,33 @@ test("live alert rechecks the exact offer and opens a new tracker without expert
     link: "https://sportsbook.example/selection" };
   const ticket = { book: "draftkings", pick, createdAt: at };
   const created = [], trackers = [{ key: "existing", name: "Existing Pick" }], parlays = [], states = new Map(), shown = [], banners = [];
-  let response = { alerts: [pick], unavailable: false };
+  let response = { alerts: [pick], unavailable: false }, failPlayer = "";
+  const requests = [];
   const c = {
     Date: Clock, URLSearchParams, Map, Object, Number, JSON, tennisSupport,
     document: { hidden: false, documentElement: { classList: { contains: () => false } },
       querySelector: selector => selector === "#age-gate" ? { hidden: true } : null },
     window: { wiselyPremium: true, setTimeout() {} },
-    navigator: {}, console, sportsbookTitles: new Map([["draftkings", "DraftKings"]]),
+    navigator: {}, console, playerSearch: require("./player-search.js"), sportsbookTitles: new Map([["draftkings", "DraftKings"]]),
     marketToTrackerStatBySport: { basketball_nba: { player_points: "PTS" } }, trackerStats: { PTS: {} },
-    getJson: async () => response, localStorage: { getItem: key => key === "courtside.ageOk.v1" ? "1" : null }, trackerStorageKey: "trackers", parlayStorageKey: "parlays",
+    getJson: async url => { requests.push(url); return response; },
+    localStorage: { getItem: key => key === "courtside.ageOk.v1" ? "1" : null }, trackerStorageKey: "trackers", parlayStorageKey: "parlays",
     trackers, parlays, parlayBookState: states, sportsbookTitle: () => "DraftKings",
     parlayReviewRunning: () => false,
     createParlay(name) { const parlay = { id: `p${created.length + 1}`, name }; parlays.push(parlay); created.push(parlay); return parlay; },
     addTracker(name, sport, eventId, stat, target, parlayId, side) {
-      const tracker = { key: "t1", name, sport, eventId, stat, target, parlay: parlayId, side };
+      if (name === failPlayer) return null;
+      const tracker = { key: `t${trackers.length}`, name, sport, eventId, stat, target, parlay: parlayId, side };
       trackers.push(tracker); return tracker;
     },
     setParlaySportsbook(parlay, book) { parlay.sportsbook = book; },
-    saveTrackers() {}, saveParlays() {}, deleteParlay() {}, renderTrackers() {},
+    saveTrackers() {}, saveParlays() {}, deleteParlay(parlay, { removePicks } = {}) {
+      if (removePicks) for (let i = trackers.length - 1; i >= 0; i--) {
+        if (trackers[i].parlay === parlay.id) trackers.splice(i, 1);
+      }
+      const index = parlays.indexOf(parlay);
+      if (index >= 0) parlays.splice(index, 1);
+    }, renderTrackers() {},
     parlayBookSignature: () => "signature", safeLink: value => value || "",
     resolveBookLink: value => value, sportsbookSelectionIdentity: () => "selection",
     revealTrackerParlay: parlay => shown.push(parlay), showActionToast() {},
@@ -819,7 +828,6 @@ test("live alert rechecks the exact offer and opens a new tracker without expert
   assert.match(banners[1], /quota is exhausted/i);
   const tennisPick = { ...pick, sport: "tennis_atp_sample", market: "totals", player: "Home vs Away" };
   c.trackerStats.TGAMES = {};
-  c.playerSearch = require("./player-search.js");
   assert.equal(alert.validLivePick(tennisPick), true);
   assert.equal(alert.livePickAlreadyTracked(tennisPick, [{ ...tennisPick, name: tennisPick.player, stat: "TGAMES" }]), true);
   response = { alerts: [tennisPick], unavailable: false };
@@ -827,6 +835,32 @@ test("live alert rechecks the exact offer and opens a new tracker without expert
   assert.equal(created.length, 2, "tennis alerts work without dashboard sport discovery");
   assert.equal(trackers[2].stat, "TGAMES");
   assert.equal(c.marketToTrackerStatBySport.tennis_atp_sample.totals, "TGAMES");
+  const second = { ...pick, player: "Second Player" };
+  const third = { ...pick, player: "Third Player", eventId: "game2" };
+  const parlayTicket = { book: "draftkings", picks: [pick, second, third], createdAt: at };
+  response = { alerts: [pick, second], unavailable: false };
+  await alert.openLivePickNotification(parlayTicket);
+  assert.equal(created.length, 2, "a missing leg prevents the entire parlay from being added");
+  response = { alerts: [pick, second, third], unavailable: false };
+  requests.length = 0;
+  await alert.openLivePickNotification(parlayTicket);
+  assert.equal(created.length, 3);
+  assert.equal(requests.length, 2, "legs in the same game share one offer check");
+  const legs = trackers.filter(item => item.parlay === created[2].id);
+  assert.equal(legs.length, 3);
+  assert.equal(states.get(created[2].id).legs.size, 3);
+  assert.ok(legs.every(leg => leg.odds.book === "draftkings"));
+  await alert.openLivePickNotification(parlayTicket);
+  assert.equal(created.length, 3, "reopening the same three-leg ticket reuses the parlay");
+  assert.equal(trackers.filter(item => item.parlay === created[2].id).length, 3);
+  await alert.openLivePickNotification({ ...parlayTicket, picks: [pick, pick, third] });
+  assert.equal(created.length, 3, "duplicate subjects cannot make a three-leg ticket");
+  failPlayer = third.player;
+  const otherTicket = { ...parlayTicket, picks: [{ ...pick, player: "New Player" }, second, third] };
+  response = { alerts: otherTicket.picks, unavailable: false };
+  await alert.openLivePickNotification(otherTicket);
+  assert.equal(trackers.filter(item => item.parlay === created[3].id).length, 0, "partial tracker additions are rolled back");
+  assert.ok(!parlays.includes(created[3]));
 });
 
 test("expired live alert links do not open even if the page timer was delayed", () => {
@@ -900,7 +934,7 @@ test("live alert status explains provider quota exhaustion and clears after reco
   assert.match(status.textContent, /checking supported markets/i);
 });
 
-test("live alerts deliver one to three distinct untracked picks and share a cooldown between tabs", async () => {
+test("live alerts send one three-leg parlay and share a cooldown between tabs", async () => {
   let now = Date.parse("2026-12-19T20:00:00Z");
   class Clock extends Date { static now() { return now; } }
   const saved = new Map([
@@ -929,12 +963,11 @@ test("live alerts deliver one to three distinct untracked picks and share a cool
       marketToTrackerStatBySport: { basketball_nba: { player_points: "PTS", player_rebounds: "REB" } },
       getJson: async () => {
         const duplicate = { ...pick("game2"), line: 23.5 };
-        const alerts = phase < 0 ? [pick("game1")] : phase < 2 ? [pick("game1"), pick("game2"), duplicate,
-          ...(phase === 1 ? [pick("game1", "player_points", "Second Player")] : [])]
-          : phase === 2 ? [pick("game1"), pick("game1", "player_rebounds"),
-            pick("game1", "player_points", "Third Player"), pick("game1", "player_points", "Fourth Player"),
-            pick("game1", "player_points", "Fifth Player")]
-          : [pick("game1"), pick("game1", "player_points", "Fifth Player")];
+        const alerts = [pick("game1"), pick("game2"), duplicate,
+          ...(phase >= 1 ? [pick("game1", "player_points", "Second Player")] : []),
+          ...(phase >= 2 ? [pick("game1", "player_rebounds")] : []),
+          ...(phase >= 3 ? [pick("game1", "player_points", "Third Player"),
+            pick("game1", "player_points", "Fourth Player"), pick("game1", "player_points", "Fifth Player")] : [])];
         return { alerts, unavailable: [], coverage: {} };
       },
       pushNotification: (...args) => messages.push(args)
@@ -945,8 +978,11 @@ test("live alerts deliver one to three distinct untracked picks and share a cool
   };
   const first = makeTab(), second = makeTab();
   await first.pollLivePickAlerts();
-  assert.equal(messages.length, 0, "a tracked subject alone does not trigger a batch or cooldown");
-  phase = 0;
+  assert.equal(messages.length, 0, "one eligible subject does not trigger a parlay");
+  phase = 1;
+  await first.pollLivePickAlerts();
+  assert.equal(messages.length, 0, "two eligible subjects do not trigger a parlay");
+  phase = 2;
   saved.set("courtside.livePickSeen.v1", JSON.stringify({ _nextAlertAt: now + 120_000 }));
   await first.pollLivePickAlerts();
   assert.equal(messages.length, 0, "an older cooldown still blocks alerts during its first 30 seconds");
@@ -955,31 +991,20 @@ test("live alerts deliver one to three distinct untracked picks and share a cool
   assert.equal(messages.length, 0);
   now += 1;
   await first.pollLivePickAlerts();
-  assert.equal(messages.length, 1, "one eligible subject triggers one notification despite an alternate line");
-  assert.equal(messages[0][2].ticket.pick.eventId, "game2", "the tracked player and stat are suppressed despite a different side and line");
-  assert.equal(messages[0][2].silent, false);
-  phase = 1;
+  assert.equal(messages.length, 1, "three eligible subjects generate one notification");
+  assert.equal(messages[0][2].ticket.picks.length, 3);
+  assert.equal(messages[0][2].ticket.picks[0].eventId, "game2", "tracked subjects and alternate lines are suppressed");
+  assert.equal(messages[0][2].ticket.picks[2].market, "player_rebounds", "a different stat is eligible");
+  assert.match(messages[0][1], /Live parlay/);
+  phase = 3;
   now += 29_999;
   await second.pollLivePickAlerts();
-  assert.equal(messages.length, 1, "another tab observes the same cooldown after a single pick");
+  assert.equal(messages.length, 1, "another tab observes the same cooldown");
   now += 1;
   await first.pollLivePickAlerts();
-  assert.equal(messages.length, 3, "two distinct subjects can share a batch");
-  assert.equal(messages[2][2].ticket.pick.player, "Second Player");
-  assert.equal(messages[1][2].silent, false);
-  assert.equal(messages[2][2].silent, true, "one batch plays one sound");
-  phase = 2;
-  now += 30_000;
-  await second.pollLivePickAlerts();
-  assert.equal(messages.length, 6, "a batch contains at most three picks");
-  assert.equal(messages[3][2].ticket.pick.market, "player_rebounds", "a different stat is eligible");
-  saved.set("trackers", "[]");
-  phase = 3;
-  now += 30_000;
-  await first.pollLivePickAlerts();
-  assert.equal(messages.length, 8, "the pick becomes eligible after its tracker is removed");
-  assert.equal(messages[6][2].ticket.pick.eventId, "game1");
-  assert.equal(messages[6][2].ticket.pick.player, "Test Player");
+  assert.equal(messages.length, 2, "three new subjects trigger one new parlay after 30 seconds");
+  assert.equal(messages[1][2].ticket.picks.length, 3);
+  assert.ok(messages[1][2].ticket.picks.some(leg => /Third|Fourth|Fifth/.test(leg.player)));
 });
 
 const over = { key: "over", name: "Test Player", sport: "basketball_nba", stat: "PTS", target: 25 };

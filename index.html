@@ -4456,7 +4456,7 @@
                   <label class="settings-row"><span>Injury reports</span><input type="checkbox" id="set-alert-injury"></label>
                   <label class="settings-row"><span>Goal reached</span><input type="checkbox" id="set-alert-score"></label>
                   <label class="settings-row"><span>Live pick signals</span><input type="checkbox" id="set-alert-livepick"></label>
-                  <p id="livepick-status" class="settings-note">Checks supported markets while this page is open. Signals are unreviewed and odds may change. One to three picks appear together, with at least 30 seconds between batches; tracked picks are skipped.</p>
+                  <p id="livepick-status" class="settings-note">Checks supported markets while this page is open. Signals are unreviewed and odds may change. Each alert contains one three-leg parlay, with at least 30 seconds between alerts; tracked picks are skipped.</p>
                   <details class="settings-note"><summary>Live signal coverage</summary><p id="livepick-coverage">Whole-number lines are not covered. Choose a sportsbook to see supported markets.</p></details>
                   <label class="settings-row"><span>New parlay suggestions (paused)</span><input type="checkbox" id="set-alert-suggestion"></label>
                   <p class="settings-note">Suggestion alerts are paused; this preference is saved. Enable Push to this phone for other alerts when the app is closed.</p>
@@ -9890,7 +9890,7 @@
     function livePickNotificationLink(entry) {
       const link = element("a", "kind-livepick", entry.text);
       link.href = "#tracker-dock";
-      link.title = "Check this live pick and open it in the tracker";
+      link.title = "Check these live picks and open them in the tracker";
       link.addEventListener("click", event => {
         event.preventDefault();
         setBellOpen(false);
@@ -9906,7 +9906,7 @@
         if (goalReachedNames().some(name => lowered.includes(name))) return;
       }
       const announcement = kind === "livepick" && ticket
-        ? livePickKey(ticket.book, ticket.pick) : text;
+        ? livePickTicketKey(ticket.book, ticket.picks || [ticket.pick]) : text;
       if (!force && !firstAnnouncement(`alert|${kind}|${announcement}`)) return;
       const entry = { kind, text, time: new Date(), ...(["suggestion", "livepick"].includes(kind) && ticket ? { ticket } : {}) };
       if (!silent) {
@@ -15765,6 +15765,8 @@
     const livePickCoverage = document.querySelector("#livepick-coverage");
     let livePickPollRunning = false;
     const livePickKey = (book, pick) => JSON.stringify([book, pick.sport, pick.eventId, pick.player, pick.market, pick.side, pick.line]);
+    const livePickTicketKey = (book, picks) => picks.length === 1 ? livePickKey(book, picks[0]) :
+      JSON.stringify(picks.map(pick => livePickKey(book, pick)).sort());
     const livePickNextAlert = "_nextAlertAt30s";
     const legacyLivePickNextAlert = "_nextAlertAt";
     function livePickStat(pick) {
@@ -15800,23 +15802,36 @@
     }
     async function openLivePickNotification(ticket) {
       try {
-        if (!livePickInteractionAllowed() || !window.wiselyPremium || !sportsbookTitles.has(ticket?.book) || !validLivePick(ticket.pick) ||
+        const picks = ticket?.picks || (ticket?.pick ? [ticket.pick] : []);
+        if (!livePickInteractionAllowed() || !window.wiselyPremium || !sportsbookTitles.has(ticket?.book) ||
+            !Array.isArray(picks) || (picks.length !== 3 && !(picks.length === 1 && ticket?.pick)) ||
+            !picks.every(validLivePick) ||
             !Number.isFinite(ticket.createdAt) || Date.now() - ticket.createdAt > 10 * 60_000 ||
             ticket.createdAt > Date.now()) {
           throw new Error("This live alert is invalid or expired. Wait for a current signal.");
         }
-        const { book, pick } = ticket;
-        const query = new URLSearchParams({ book, sport: pick.sport, eventId: pick.eventId });
-        const result = await getJson(`/api/live-pick-alerts?${query}`);
-        if (result.unavailable || !Array.isArray(result.alerts)) throw new Error(result.quotaExceeded
-          ? "The odds provider's quota is exhausted. Live offers cannot be checked until service is restored."
-          : "The live offer could not be checked. Try again.");
-        const fresh = result.alerts.find(item => validLivePick(item) && livePickFresh(item) &&
-          livePickKey(book, item) === livePickKey(book, pick));
-        if (!fresh) throw new Error("This live signal or exact line is no longer available. No pick was added.");
+        const { book } = ticket;
+        const subjects = [];
+        for (const pick of picks) {
+          if (livePickAlreadyTracked(pick, subjects)) throw new Error("This live alert contains duplicate picks.");
+          subjects.push({ name: pick.player, sport: pick.sport, eventId: pick.eventId, stat: livePickStat(pick) });
+        }
+        const requests = new Map();
+        const fresh = await Promise.all(picks.map(async pick => {
+          const query = new URLSearchParams({ book, sport: pick.sport, eventId: pick.eventId }).toString();
+          if (!requests.has(query)) requests.set(query, getJson(`/api/live-pick-alerts?${query}`));
+          const result = await requests.get(query);
+          if (result.unavailable || !Array.isArray(result.alerts)) throw new Error(result.quotaExceeded
+            ? "The odds provider's quota is exhausted. Live offers cannot be checked until service is restored."
+            : "The live offer could not be checked. Try again.");
+          const found = result.alerts.find(item => validLivePick(item) && livePickFresh(item) &&
+            livePickKey(book, item) === livePickKey(book, pick));
+          if (!found) throw new Error("A live signal or exact line is no longer available. No picks were added.");
+          return found;
+        }));
         const add = () => {
           if (!livePickInteractionAllowed() || !window.wiselyPremium) throw new Error("Live picks are unavailable during a break or without age confirmation.");
-          if (!livePickFresh(fresh)) throw new Error("This live offer expired while it was being checked. No pick was added.");
+          if (!fresh.every(livePickFresh)) throw new Error("A live offer expired while it was being checked. No picks were added.");
           const savedTrackers = JSON.parse(localStorage.getItem(trackerStorageKey) || "null");
           const savedParlays = JSON.parse(localStorage.getItem(parlayStorageKey) || "null");
           if (savedTrackers !== null && !Array.isArray(savedTrackers) || savedParlays !== null && !Array.isArray(savedParlays)) {
@@ -15824,49 +15839,56 @@
           }
           if (savedTrackers) trackers = savedTrackers;
           if (savedParlays) parlays = savedParlays;
-          const key = livePickKey(book, fresh);
-          const stat = livePickStat(fresh);
-          if (tennisSupport.isTennis(fresh.sport) && !marketToTrackerStatBySport[fresh.sport]) {
-            marketToTrackerStatBySport[fresh.sport] = { match_winner: "TWIN", totals: "TGAMES" };
-          }
-          const target = Math.floor(fresh.line) + 1;
+          const key = livePickTicketKey(book, fresh);
           let parlay = parlays.find(item => {
             const legs = trackers.filter(tracker => tracker.parlay === item.id);
-            return item.livePickKey === key && item.sportsbook === book && !parlayReviewRunning(item) && legs.length === 1 &&
-              legs[0].name === fresh.player && legs[0].sport === fresh.sport && legs[0].eventId === fresh.eventId &&
-              legs[0].stat === stat && legs[0].target === target && legs[0].requestedTarget === undefined &&
-              !legs[0].bookLine && (legs[0].side || "over") === fresh.side;
+            return item.livePickKey === key && item.sportsbook === book && !parlayReviewRunning(item) &&
+              legs.length === fresh.length && fresh.every(pick => legs.some(leg =>
+                leg.name === pick.player && leg.sport === pick.sport && leg.eventId === pick.eventId &&
+                leg.stat === livePickStat(pick) && leg.target === Math.floor(pick.line) + 1 &&
+                leg.requestedTarget === undefined && !leg.bookLine && (leg.side || "over") === pick.side));
           });
-          let tracker;
-          if (parlay) {
-            tracker = trackers.find(item => item.parlay === parlay.id);
-          } else {
+          let legs;
+          if (parlay) legs = fresh.map(pick => trackers.find(leg => leg.parlay === parlay.id &&
+            leg.name === pick.player && leg.sport === pick.sport && leg.eventId === pick.eventId && leg.stat === livePickStat(pick)));
+          else {
             parlay = createParlay(`Live signal · ${sportsbookTitle(book)}`);
-            tracker = addTracker(fresh.player, fresh.sport, fresh.eventId, stat, target, parlay.id, fresh.side,
-              { id: fresh.eventId, home_team: fresh.home, away_team: fresh.away, commence_time: fresh.start });
-            if (!tracker) {
-              deleteParlay(parlay);
-              throw new Error("The pick could not be added to the tracker.");
+            legs = [];
+            try {
+              for (const pick of fresh) {
+                if (tennisSupport.isTennis(pick.sport) && !marketToTrackerStatBySport[pick.sport]) {
+                  marketToTrackerStatBySport[pick.sport] = { match_winner: "TWIN", totals: "TGAMES" };
+                }
+                const tracker = addTracker(pick.player, pick.sport, pick.eventId, livePickStat(pick),
+                  Math.floor(pick.line) + 1, parlay.id, pick.side,
+                  { id: pick.eventId, home_team: pick.home, away_team: pick.away, commence_time: pick.start });
+                if (!tracker) throw new Error("The live picks could not be added to the tracker.");
+                legs.push(tracker);
+              }
+            } catch (error) {
+              deleteParlay(parlay, { removePicks: true });
+              throw error;
             }
             parlay.livePickKey = key;
             parlay.livePickAlert = true;
           }
           setParlaySportsbook(parlay, book, false);
-          tracker.odds = { book, target, price: fresh.price };
+          for (let i = 0; i < fresh.length; i++) legs[i].odds = { book, target: Math.floor(fresh[i].line) + 1, price: fresh[i].price };
           saveTrackers();
           saveParlays();
-          const expiresAt = Math.min(Date.parse(fresh.quotedAt) + 60_000, Date.parse(fresh.boxFetchedAt) + 30_000);
-          const direct = Boolean(sportsbookSelectionIdentity(book, resolveBookLink(fresh.link)));
-          const link = direct ? safeLink(fresh.link) : "";
+          const expiresAt = Math.min(...fresh.flatMap(pick => [Date.parse(pick.quotedAt) + 60_000, Date.parse(pick.boxFetchedAt) + 30_000]));
           const state = {
-            signature: parlayBookSignature(parlay, [tracker]), status: "ready", title: sportsbookTitle(book),
+            signature: parlayBookSignature(parlay, legs), status: "ready", title: sportsbookTitle(book),
             eventLink: "", error: "", liveAlertExpiresAt: expiresAt,
-            legs: new Map([[tracker.key, { link, direct,
-              suggest: { book, target, point: fresh.line, price: fresh.price, kind: "exact" } }]])
+            legs: new Map(fresh.map((pick, i) => {
+              const direct = Boolean(sportsbookSelectionIdentity(book, resolveBookLink(pick.link)));
+              return [legs[i].key, { link: direct ? safeLink(pick.link) : "", direct,
+                suggest: { book, target: Math.floor(pick.line) + 1, point: pick.line, price: pick.price, kind: "exact" } }];
+            }))
           };
           parlayBookState.set(parlay.id, state);
           revealTrackerParlay(parlay);
-          showActionToast("Live pick added without expert review. Check the line and price at the sportsbook.", "kind-livepick");
+          showActionToast("Live picks added without expert review. Check every line and parlay eligibility at the sportsbook.", "kind-livepick");
           window.setTimeout(() => {
             if (parlayBookState.get(parlay.id) === state) renderTrackers();
           }, Math.max(0, expiresAt - Date.now()) + 50);
@@ -15910,7 +15932,7 @@
           : data.unavailable.length
             ? `Some sports could not be checked: ${data.unavailable.join(", ")}. Signals cover supported markets only and are not reviewed.`
             : "Checking supported markets about every 15 seconds while this page is open. Signals are unreviewed; odds and availability can change.";
-        livePickStatus.textContent += " One to three picks appear together, with at least 30 seconds between batches; tracked picks are skipped.";
+        livePickStatus.textContent += " Each alert contains one three-leg parlay, with at least 30 seconds between alerts; tracked picks are skipped.";
         livePickCoverage.textContent = `Whole-number lines are not covered. Tennis signals cover verified match totals only. Supported markets: ${Object.entries(data.coverage)
           .filter(([, markets]) => Array.isArray(markets))
           .map(([sport, markets]) => `${sport}: ${markets.join(", ")}`).join("; ")}. Availability varies by provider.`;
@@ -15940,7 +15962,7 @@
             stat: livePickStat(candidate) });
           if (picks.length === 3) break;
         }
-        if (!picks.length) return;
+        if (picks.length < 3) return;
         for (const pick of picks) seen[livePickKey(book, pick)] = now + 30 * 60_000;
         const entries = Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, 500);
         const history = Object.fromEntries(entries);
@@ -15951,12 +15973,13 @@
           console.warn("Live pick alert history could not be saved:", error);
           throw new Error("Alert history could not be saved.");
         }
-        picks.forEach((pick, index) => {
+        const descriptions = picks.map(pick => {
           const stat = trackerStats[livePickStat(pick)].short;
           const reason = pick.near ? `${pick.current} ${stat}; one more needed` : `${pick.current} ${stat}; positive live context`;
-          const text = `Live signal: ${pick.player} ${pick.side === "under" ? "Under" : "Over"} ${pick.line} ${stat} — ${reason}. Unreviewed; odds may change.`;
-          pushNotification("livepick", text, { ticket: { book, pick, createdAt: now }, silent: index > 0 });
+          return `${pick.player} ${pick.side === "under" ? "Under" : "Over"} ${pick.line} ${stat} (${reason})`;
         });
+        pushNotification("livepick", `Live parlay: ${descriptions.join(" · ")}. Unreviewed; odds and parlay eligibility may change.`,
+          { ticket: { book, picks, createdAt: now } });
       };
       try {
         if (navigator.locks?.request) await navigator.locks.request("wiselybet-live-pick-scan", { ifAvailable: true }, lock => lock ? scan() : null);
