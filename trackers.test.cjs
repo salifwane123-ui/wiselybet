@@ -861,6 +861,16 @@ test("live alert rechecks the exact offer and opens a new tracker without expert
   await alert.openLivePickNotification(otherTicket);
   assert.equal(trackers.filter(item => item.parlay === created[3].id).length, 0, "partial tracker additions are rolled back");
   assert.ok(!parlays.includes(created[3]));
+  failPlayer = "";
+  const pair = { ...parlayTicket, picks: [pick, third] };
+  response = { alerts: [pick, third], unavailable: false };
+  await alert.openLivePickNotification(pair);
+  assert.equal(trackers.filter(item => item.parlay === created[4].id).length, 2, "both legs open together");
+  assert.equal(states.get(created[4].id).legs.size, 2);
+  await alert.openLivePickNotification(pair);
+  assert.equal(created.length, 5, "reopening the pair reuses its tracker");
+  await alert.openLivePickNotification({ ...parlayTicket, picks: [pick, second, third, { ...third, player: "Fourth" }] });
+  assert.equal(created.length, 5, "more than three legs are invalid");
 });
 
 test("expired live alert links do not open even if the page timer was delayed", () => {
@@ -934,7 +944,7 @@ test("live alert status explains provider quota exhaustion and clears after reco
   assert.match(status.textContent, /checking supported markets/i);
 });
 
-test("live alerts send one three-leg parlay and share a cooldown between tabs", async () => {
+test("live alerts send one two-leg parlay and share a cooldown between tabs", async () => {
   let now = Date.parse("2026-12-19T20:00:00Z");
   class Clock extends Date { static now() { return now; } }
   const saved = new Map([
@@ -980,9 +990,6 @@ test("live alerts send one three-leg parlay and share a cooldown between tabs", 
   await first.pollLivePickAlerts();
   assert.equal(messages.length, 0, "one eligible subject does not trigger a parlay");
   phase = 1;
-  await first.pollLivePickAlerts();
-  assert.equal(messages.length, 0, "two eligible subjects do not trigger a parlay");
-  phase = 2;
   saved.set("courtside.livePickSeen.v1", JSON.stringify({ _nextAlertAt: now + 120_000 }));
   await first.pollLivePickAlerts();
   assert.equal(messages.length, 0, "an older cooldown still blocks alerts during its first 30 seconds");
@@ -991,10 +998,10 @@ test("live alerts send one three-leg parlay and share a cooldown between tabs", 
   assert.equal(messages.length, 0);
   now += 1;
   await first.pollLivePickAlerts();
-  assert.equal(messages.length, 1, "three eligible subjects generate one notification");
-  assert.equal(messages[0][2].ticket.picks.length, 3);
+  assert.equal(messages.length, 1, "two eligible subjects generate one notification");
+  assert.equal(messages[0][2].ticket.picks.length, 2);
   assert.equal(messages[0][2].ticket.picks[0].eventId, "game2", "tracked subjects and alternate lines are suppressed");
-  assert.equal(messages[0][2].ticket.picks[2].market, "player_rebounds", "a different stat is eligible");
+  assert.equal(messages[0][2].ticket.picks[1].player, "Second Player");
   assert.match(messages[0][1], /Live parlay/);
   phase = 3;
   now += 29_999;
@@ -1002,9 +1009,9 @@ test("live alerts send one three-leg parlay and share a cooldown between tabs", 
   assert.equal(messages.length, 1, "another tab observes the same cooldown");
   now += 1;
   await first.pollLivePickAlerts();
-  assert.equal(messages.length, 2, "three new subjects trigger one new parlay after 30 seconds");
-  assert.equal(messages[1][2].ticket.picks.length, 3);
-  assert.ok(messages[1][2].ticket.picks.some(leg => /Third|Fourth|Fifth/.test(leg.player)));
+  assert.equal(messages.length, 2, "a new parlay can appear after 30 seconds");
+  assert.equal(messages[1][2].ticket.picks.length, 2, "no more than two legs are included when more are available");
+  assert.equal(messages[1][2].ticket.picks[1].market, "player_rebounds", "a different stat is eligible");
 });
 
 const over = { key: "over", name: "Test Player", sport: "basketball_nba", stat: "PTS", target: 25 };
