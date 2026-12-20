@@ -900,7 +900,7 @@ test("live alert status explains provider quota exhaustion and clears after reco
   assert.match(status.textContent, /checking supported markets/i);
 });
 
-test("live alerts deliver two or three distinct untracked picks and share a cooldown between tabs", async () => {
+test("live alerts deliver one to three distinct untracked picks and share a cooldown between tabs", async () => {
   let now = Date.parse("2026-12-19T20:00:00Z");
   class Clock extends Date { static now() { return now; } }
   const saved = new Map([
@@ -908,7 +908,7 @@ test("live alerts deliver two or three distinct untracked picks and share a cool
     ["trackers", JSON.stringify([{ name: "Test Player Jr.", sport: "basketball_nba", eventId: "game1", stat: "PTS", side: "over", target: 20 }])]
   ]);
   const messages = [];
-  let phase = 0;
+  let phase = -1;
   const pick = (eventId, market = "player_points", player = "Test Player") => ({
     sport: "basketball_nba", eventId, player, market, home: "Home", away: "Away",
     start: new Date(now - 60_000).toISOString(), side: "under", line: 22.5, price: 1.8, current: 18,
@@ -929,7 +929,7 @@ test("live alerts deliver two or three distinct untracked picks and share a cool
       marketToTrackerStatBySport: { basketball_nba: { player_points: "PTS", player_rebounds: "REB" } },
       getJson: async () => {
         const duplicate = { ...pick("game2"), line: 23.5 };
-        const alerts = phase < 2 ? [pick("game1"), pick("game2"), duplicate,
+        const alerts = phase < 0 ? [pick("game1")] : phase < 2 ? [pick("game1"), pick("game2"), duplicate,
           ...(phase === 1 ? [pick("game1", "player_points", "Second Player")] : [])]
           : phase === 2 ? [pick("game1"), pick("game1", "player_rebounds"),
             pick("game1", "player_points", "Third Player"), pick("game1", "player_points", "Fourth Player"),
@@ -945,29 +945,34 @@ test("live alerts deliver two or three distinct untracked picks and share a cool
   };
   const first = makeTab(), second = makeTab();
   await first.pollLivePickAlerts();
-  phase = 1;
-  assert.equal(messages.length, 0, "one eligible subject, including its alternate line, must not trigger a batch");
+  assert.equal(messages.length, 0, "a tracked subject alone does not trigger a batch or cooldown");
+  phase = 0;
   await first.pollLivePickAlerts();
-  assert.equal(messages.length, 2);
+  assert.equal(messages.length, 1, "one eligible subject triggers one notification despite an alternate line");
   assert.equal(messages[0][2].ticket.pick.eventId, "game2", "the tracked player and stat are suppressed despite a different side and line");
-  assert.equal(messages[1][2].ticket.pick.player, "Second Player");
   assert.equal(messages[0][2].silent, false);
-  assert.equal(messages[1][2].silent, true, "one batch plays one sound");
-  phase = 2;
+  phase = 1;
   now += 119_999;
   await second.pollLivePickAlerts();
-  assert.equal(messages.length, 2, "another tab observes the same cooldown");
+  assert.equal(messages.length, 1, "another tab observes the same cooldown after a single pick");
   now += 1;
+  await first.pollLivePickAlerts();
+  assert.equal(messages.length, 3, "two distinct subjects can share a batch");
+  assert.equal(messages[2][2].ticket.pick.player, "Second Player");
+  assert.equal(messages[1][2].silent, false);
+  assert.equal(messages[2][2].silent, true, "one batch plays one sound");
+  phase = 2;
+  now += 120_000;
   await second.pollLivePickAlerts();
-  assert.equal(messages.length, 5, "a batch contains at most three picks");
-  assert.equal(messages[2][2].ticket.pick.market, "player_rebounds", "a different stat is eligible");
+  assert.equal(messages.length, 6, "a batch contains at most three picks");
+  assert.equal(messages[3][2].ticket.pick.market, "player_rebounds", "a different stat is eligible");
   saved.set("trackers", "[]");
   phase = 3;
   now += 120_000;
   await first.pollLivePickAlerts();
-  assert.equal(messages.length, 7, "the pick becomes eligible after its tracker is removed");
-  assert.equal(messages[5][2].ticket.pick.eventId, "game1");
-  assert.equal(messages[5][2].ticket.pick.player, "Test Player");
+  assert.equal(messages.length, 8, "the pick becomes eligible after its tracker is removed");
+  assert.equal(messages[6][2].ticket.pick.eventId, "game1");
+  assert.equal(messages[6][2].ticket.pick.player, "Test Player");
 });
 
 const over = { key: "over", name: "Test Player", sport: "basketball_nba", stat: "PTS", target: 25 };

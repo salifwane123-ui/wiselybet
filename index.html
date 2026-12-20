@@ -4456,7 +4456,7 @@
                   <label class="settings-row"><span>Injury reports</span><input type="checkbox" id="set-alert-injury"></label>
                   <label class="settings-row"><span>Goal reached</span><input type="checkbox" id="set-alert-score"></label>
                   <label class="settings-row"><span>Live pick signals</span><input type="checkbox" id="set-alert-livepick"></label>
-                  <p id="livepick-status" class="settings-note">Checks supported markets while this page is open. Signals are unreviewed and odds may change. Two or three picks appear together, with at least two minutes between batches; tracked picks are skipped.</p>
+                  <p id="livepick-status" class="settings-note">Checks supported markets while this page is open. Signals are unreviewed and odds may change. One to three picks appear together, with at least two minutes between batches; tracked picks are skipped.</p>
                   <details class="settings-note"><summary>Live signal coverage</summary><p id="livepick-coverage">Whole-number lines are not covered. Choose a sportsbook to see supported markets.</p></details>
                   <label class="settings-row"><span>New parlay suggestions (paused)</span><input type="checkbox" id="set-alert-suggestion"></label>
                   <p class="settings-note">Suggestion alerts are paused; this preference is saved. Enable Push to this phone for other alerts when the app is closed.</p>
@@ -15909,7 +15909,7 @@
           : data.unavailable.length
             ? `Some sports could not be checked: ${data.unavailable.join(", ")}. Signals cover supported markets only and are not reviewed.`
             : "Checking supported markets about every 15 seconds while this page is open. Signals are unreviewed; odds and availability can change.";
-        livePickStatus.textContent += " Two or three picks appear together, with at least two minutes between batches; tracked picks are skipped.";
+        livePickStatus.textContent += " One to three picks appear together, with at least two minutes between batches; tracked picks are skipped.";
         livePickCoverage.textContent = `Whole-number lines are not covered. Tennis signals cover verified match totals only. Supported markets: ${Object.entries(data.coverage)
           .filter(([, markets]) => Array.isArray(markets))
           .map(([sport, markets]) => `${sport}: ${markets.join(", ")}`).join("; ")}. Availability varies by provider.`;
@@ -15938,7 +15938,7 @@
             stat: livePickStat(candidate) });
           if (picks.length === 3) break;
         }
-        if (picks.length < 2) return;
+        if (!picks.length) return;
         for (const pick of picks) seen[livePickKey(book, pick)] = now + 30 * 60_000;
         const entries = Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, 500);
         const history = Object.fromEntries(entries);
