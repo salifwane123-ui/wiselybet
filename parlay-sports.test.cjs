@@ -17,6 +17,74 @@ const slice = (text, start, end) => {
 const supportedSports = ["basketball_nba", "icehockey_nhl", "basketball_wnba", ...Object.keys(soccerSupport.leagues)];
 const pickEstimateCode = slice(html, "    function parlayPickEstimate(", "    function createParlayEvidence(");
 
+test("live alert scanning discovers tennis and Champions League without changing parlay sports", async () => {
+  const now = Date.now(), scanned = [];
+  let discoveryFails = false;
+  const markets = { basketball_nba: ["player_points"], tennis_atp_old: ["match_winner", "totals"] };
+  const c = {
+    tennisSupport, soccerSupport, bestParlayMarkets: markets,
+    fetchOddsApi: async endpoint => {
+      if (endpoint === "sports/") {
+        if (discoveryFails) throw new Error("offline");
+        return [{ key: "tennis_atp_sample", active: true }, { key: "tennis_wta_old", active: false }];
+      }
+      return [{ id: "old-live", home_team: "Home", away_team: "Away",
+        commence_time: new Date(now - 13 * 60 * 60_000).toISOString() }];
+    },
+    cached: async (key, ttl, fn) => fn(),
+    parlayLiveGame: async sport => { scanned.push(sport); return { state: "in" }; },
+    marketsWithoutAlternates: new Set(), alternateMarketKey: market => `alternate_${market}`,
+    oddsRequestFor: () => async () => ({ bookmakers: [] }),
+    livePickAlerts: ({ sport }) => [{ sport }], console: { error() {} }
+  };
+  runInNewContext(slice(server, "async function mapConcurrent(", "const rateWindowMs"), c);
+  const result = await c.livePickAlertsForBook("draftkings");
+  assert.ok(scanned.includes("tennis_atp_sample"));
+  assert.ok(scanned.includes("soccer_uefa_champs_league"));
+  assert.ok(scanned.includes("basketball_nba"), "a live event older than 12 hours is checked");
+  assert.deepEqual(Array.from(result.coverage.tennis_atp_sample), ["totals"]);
+  assert.deepEqual(Array.from(result.coverage.soccer_uefa_champs_league), ["totals", "team_totals"]);
+  assert.equal(Object.hasOwn(result.coverage, "tennis_wta_old"), false);
+  assert.equal(Object.hasOwn(markets, "soccer_uefa_champs_league"), false);
+  assert.equal(Object.hasOwn(markets, "tennis_atp_sample"), false);
+  discoveryFails = true;
+  const partial = await c.livePickAlertsForBook("draftkings");
+  assert.ok(partial.unavailable.includes("tennis discovery"));
+  assert.ok(partial.alerts.some(alert => alert.sport === "basketball_nba"));
+});
+
+test("live alert scan returns a verified tennis offer for click-time rechecking", async () => {
+  const { livePickAlerts } = await import("./best-parlay.mjs");
+  const now = Date.now(), updated = new Date(now).toISOString();
+  const sport = "tennis_atp_sample";
+  const event = { id: "tennis1", home_team: "Home", away_team: "Away",
+    commence_time: new Date(now - 60_000).toISOString() };
+  const game = { state: "in", updatedAt: updated, periodLabel: "Set 2",
+    tennis: { scoresKnown: true, review: false },
+    teams: [{ name: "Home", score: 10, players: [] }, { name: "Away", score: 8, players: [] }] };
+  const c = {
+    tennisSupport, soccerSupport, bestParlayMarkets: {},
+    fetchOddsApi: async endpoint => endpoint === "sports/" ? [{ key: sport, active: true }] : [event],
+    cached: async (key, ttl, fn) => fn(), parlayLiveGame: async () => game,
+    marketsWithoutAlternates: new Set(), alternateMarketKey: market => `alternate_${market}`,
+    oddsRequestFor: () => async () => ({ bookmakers: [{ key: "draftkings", last_update: updated,
+      markets: [{ key: "totals", last_update: updated, outcomes: [
+        { name: "Over", point: 18.5, price: 1.8 }, { name: "Under", point: 18.5, price: 1.8 }
+      ] }] }] }),
+    livePickAlerts, console
+  };
+  runInNewContext(slice(server, "async function mapConcurrent(", "const rateWindowMs"), c);
+  const scan = await c.livePickAlertsForBook("draftkings");
+  const alert = scan.alerts.find(item => item.sport === sport);
+  assert.ok(alert);
+  assert.equal(alert.current, 18);
+  assert.equal(alert.line, 18.5);
+  assert.equal(alert.near, true);
+  const checked = await c.livePickAlertsForSport(sport, "draftkings", event.id, scan.coverage[sport]);
+  assert.equal(checked.alerts[0].eventId, alert.eventId);
+  assert.equal(checked.alerts[0].line, alert.line);
+});
+
 test("parlay workspace keeps each filter labeled and connected to its existing control", () => {
   const $ = require("cheerio").load(html);
   const workspace = $("#best-parlay");

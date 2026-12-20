@@ -15766,9 +15766,13 @@
     let livePickPollRunning = false;
     const livePickKey = (book, pick) => JSON.stringify([book, pick.sport, pick.eventId, pick.player, pick.market, pick.side, pick.line]);
     const livePickNextAlert = "_nextAlertAt";
+    function livePickStat(pick) {
+      return tennisSupport.isTennis(pick.sport) && pick.market === "totals" ? "TGAMES" :
+        marketToTrackerStatBySport[pick.sport]?.[pick.market];
+    }
     function livePickAlreadyTracked(pick, tracked) {
       const name = playerSearch.prepare(pick.player).compact;
-      const stat = marketToTrackerStatBySport[pick.sport][pick.market];
+      const stat = livePickStat(pick);
       return tracked.some(item => item && !item.demo && item.sport === pick.sport &&
         String(item.eventId) === pick.eventId && item.stat === stat &&
         (item.name === pick.player || (name && playerSearch.prepare(item.name).compact === name)));
@@ -15779,9 +15783,7 @@
         /^[a-z0-9-]{1,100}$/i.test(pick.eventId) && ["over", "under"].includes(pick.side) &&
         Number.isFinite(pick.line) && pick.line > 0 && pick.line % 1 === 0.5 &&
         Number.isFinite(pick.price) && pick.price > 1 && Number.isFinite(Date.parse(pick.start)) &&
-        Number.isFinite(pick.current) && Object.hasOwn(marketToTrackerStatBySport, pick.sport) &&
-        Object.hasOwn(marketToTrackerStatBySport[pick.sport], pick.market) &&
-        Boolean(trackerStats[marketToTrackerStatBySport[pick.sport][pick.market]]);
+        Number.isFinite(pick.current) && Boolean(trackerStats[livePickStat(pick)]);
     }
     function livePickFresh(pick) {
       const now = Date.now();
@@ -15820,7 +15822,10 @@
           if (savedTrackers) trackers = savedTrackers;
           if (savedParlays) parlays = savedParlays;
           const key = livePickKey(book, fresh);
-          const stat = marketToTrackerStatBySport[fresh.sport][fresh.market];
+          const stat = livePickStat(fresh);
+          if (tennisSupport.isTennis(fresh.sport) && !marketToTrackerStatBySport[fresh.sport]) {
+            marketToTrackerStatBySport[fresh.sport] = { match_winner: "TWIN", totals: "TGAMES" };
+          }
           const target = Math.floor(fresh.line) + 1;
           let parlay = parlays.find(item => {
             const legs = trackers.filter(tracker => tracker.parlay === item.id);
@@ -15901,7 +15906,7 @@
           ? `Some sports could not be checked: ${data.unavailable.join(", ")}. Signals cover supported markets only and are not reviewed.`
           : "Checking supported markets about every 15 seconds while this page is open. Signals are unreviewed; odds and availability can change.";
         livePickStatus.textContent += " Two or three picks appear together, with at least two minutes between batches; tracked picks are skipped.";
-        livePickCoverage.textContent = `Tennis and whole-number lines are not covered. Supported markets: ${Object.entries(data.coverage)
+        livePickCoverage.textContent = `Whole-number lines are not covered. Tennis signals cover verified match totals only. Supported markets: ${Object.entries(data.coverage)
           .filter(([, markets]) => Array.isArray(markets))
           .map(([sport, markets]) => `${sport}: ${markets.join(", ")}`).join("; ")}. Availability varies by provider.`;
         let seen;
@@ -15926,7 +15931,7 @@
           if (livePickAlreadyTracked(candidate, batchSubjects)) continue;
           picks.push(candidate);
           batchSubjects.push({ name: candidate.player, sport: candidate.sport, eventId: candidate.eventId,
-            stat: marketToTrackerStatBySport[candidate.sport][candidate.market] });
+            stat: livePickStat(candidate) });
           if (picks.length === 3) break;
         }
         if (picks.length < 2) return;
@@ -15940,7 +15945,7 @@
           throw new Error("Alert history could not be saved.");
         }
         picks.forEach((pick, index) => {
-          const stat = trackerStats[marketToTrackerStatBySport[pick.sport][pick.market]].short;
+          const stat = trackerStats[livePickStat(pick)].short;
           const reason = pick.near ? `${pick.current} ${stat}; one more needed` : `${pick.current} ${stat}; positive live context`;
           const text = `Live signal: ${pick.player} ${pick.side === "under" ? "Under" : "Over"} ${pick.line} ${stat} — ${reason}. Unreviewed; odds may change.`;
           pushNotification("livepick", text, { ticket: { book, pick, createdAt: now }, silent: index > 0 });

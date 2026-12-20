@@ -777,7 +777,7 @@ test("live alert rechecks the exact offer and opens a new tracker without expert
   const created = [], trackers = [{ key: "existing", name: "Existing Pick" }], parlays = [], states = new Map(), shown = [], banners = [];
   let response = { alerts: [pick], unavailable: false };
   const c = {
-    Date: Clock, URLSearchParams, Map, Object, Number, JSON,
+    Date: Clock, URLSearchParams, Map, Object, Number, JSON, tennisSupport,
     document: { hidden: false, documentElement: { classList: { contains: () => false } },
       querySelector: selector => selector === "#age-gate" ? { hidden: true } : null },
     window: { wiselyPremium: true, setTimeout() {} },
@@ -786,7 +786,7 @@ test("live alert rechecks the exact offer and opens a new tracker without expert
     getJson: async () => response, localStorage: { getItem: key => key === "courtside.ageOk.v1" ? "1" : null }, trackerStorageKey: "trackers", parlayStorageKey: "parlays",
     trackers, parlays, parlayBookState: states, sportsbookTitle: () => "DraftKings",
     parlayReviewRunning: () => false,
-    createParlay(name) { const parlay = { id: "p1", name }; parlays.push(parlay); created.push(parlay); return parlay; },
+    createParlay(name) { const parlay = { id: `p${created.length + 1}`, name }; parlays.push(parlay); created.push(parlay); return parlay; },
     addTracker(name, sport, eventId, stat, target, parlayId, side) {
       const tracker = { key: "t1", name, sport, eventId, stat, target, parlay: parlayId, side };
       trackers.push(tracker); return tracker;
@@ -798,7 +798,7 @@ test("live alert rechecks the exact offer and opens a new tracker without expert
     revealTrackerParlay: parlay => shown.push(parlay), showActionToast() {},
     showBanner: message => banners.push(message)
   };
-  const alert = runInNewContext(`${slice("    const livePickSeenKey =", "    async function pollLivePickAlerts()")}\n({ openLivePickNotification })`, c);
+  const alert = runInNewContext(`${slice("    const livePickSeenKey =", "    async function pollLivePickAlerts()")}\n({ openLivePickNotification, validLivePick, livePickAlreadyTracked })`, c);
   await alert.openLivePickNotification(ticket);
   assert.equal(created.length, 1);
   assert.equal(trackers[0].name, "Existing Pick");
@@ -814,6 +814,16 @@ test("live alert rechecks the exact offer and opens a new tracker without expert
   await alert.openLivePickNotification(ticket);
   assert.equal(created.length, 1);
   assert.match(banners[0], /no longer available/i);
+  const tennisPick = { ...pick, sport: "tennis_atp_sample", market: "totals", player: "Home vs Away" };
+  c.trackerStats.TGAMES = {};
+  c.playerSearch = require("./player-search.js");
+  assert.equal(alert.validLivePick(tennisPick), true);
+  assert.equal(alert.livePickAlreadyTracked(tennisPick, [{ ...tennisPick, name: tennisPick.player, stat: "TGAMES" }]), true);
+  response = { alerts: [tennisPick], unavailable: false };
+  await alert.openLivePickNotification({ book: "draftkings", pick: tennisPick, createdAt: at });
+  assert.equal(created.length, 2, "tennis alerts work without dashboard sport discovery");
+  assert.equal(trackers[2].stat, "TGAMES");
+  assert.equal(c.marketToTrackerStatBySport.tennis_atp_sample.totals, "TGAMES");
 });
 
 test("expired live alert links do not open even if the page timer was delayed", () => {
@@ -879,7 +889,7 @@ test("live alerts deliver two or three distinct untracked picks and share a cool
   });
   const makeTab = () => {
     const c = {
-      Date: Clock, JSON, Number, Object, Array, URLSearchParams, console,
+      Date: Clock, JSON, Number, Object, Array, URLSearchParams, console, tennisSupport,
       document: { hidden: false, documentElement: { classList: { contains: () => false } },
         querySelector: selector => selector === "#age-gate" ? { hidden: true }
           : selector === "#livepick-status" || selector === "#livepick-coverage" ? {} : null },

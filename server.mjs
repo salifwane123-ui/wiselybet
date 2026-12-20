@@ -1368,7 +1368,27 @@ async function mapConcurrent(items, limit, callback) {
   return results;
 }
 
-async function livePickAlertsForSport(sport, book, onlyEvent = "") {
+async function livePickAlertMarkets() {
+  const markets = Object.fromEntries(Object.entries(bestParlayMarkets)
+    .filter(([sport]) => !tennisSupport.isTennis(sport))
+    .map(([sport, items]) => [sport, items.filter(market => market !== "match_winner")]));
+  for (const [sport, league] of Object.entries(soccerSupport.leagues)) {
+    if (!league.props) markets[sport] = ["totals", "team_totals"];
+  }
+  try {
+    const sports = await fetchOddsApi("sports/");
+    if (!Array.isArray(sports)) throw new Error("The odds provider returned an invalid sport list.");
+    for (const sport of sports) {
+      if (sport.active && tennisSupport.isTennis(sport.key)) markets[sport.key] = ["totals"];
+    }
+    return { markets, unavailable: [] };
+  } catch (error) {
+    console.error("Live pick tennis discovery failed:", error.message);
+    return { markets, unavailable: ["tennis discovery"] };
+  }
+}
+
+async function livePickAlertsForSport(sport, book, onlyEvent = "", markets = bestParlayMarkets[sport]?.filter(market => market !== "match_winner")) {
   const key = `live-pick-alerts:${sport}:${book}:${onlyEvent}`;
   return cached(key, 15_000, async () => {
     const now = Date.now();
@@ -1377,9 +1397,8 @@ async function livePickAlertsForSport(sport, book, onlyEvent = "") {
     const started = events.filter(event => {
       const start = Date.parse(event?.commence_time);
       return event?.id && (!onlyEvent || String(event.id) === onlyEvent) &&
-        Number.isFinite(start) && start <= now && now - start < 12 * 60 * 60_000;
+        Number.isFinite(start) && start <= now;
     });
-    const markets = bestParlayMarkets[sport].filter(market => market !== "match_winner");
     const results = await mapConcurrent(started, 4, async event => {
       try {
         if (!event.home_team || !event.away_team) throw new Error("The game has no complete team names.");
@@ -1410,10 +1429,11 @@ async function livePickAlertsForSport(sport, book, onlyEvent = "") {
 }
 
 async function livePickAlertsForBook(book) {
-  const sports = Object.keys(bestParlayMarkets).filter(sport => !tennisSupport.isTennis(sport));
+  const { markets, unavailable } = await livePickAlertMarkets();
+  const sports = Object.keys(markets);
   const results = await mapConcurrent(sports, 3, async sport => {
     try {
-      return { sport, ...(await livePickAlertsForSport(sport, book)) };
+      return { sport, ...(await livePickAlertsForSport(sport, book, "", markets[sport])) };
     } catch (error) {
       console.error(`Live pick alert scan failed for ${sport}:`, error.message);
       return { sport, alerts: [], unavailable: true };
@@ -1421,8 +1441,8 @@ async function livePickAlertsForBook(book) {
   });
   return {
     alerts: results.flatMap(result => result.alerts),
-    unavailable: results.filter(result => result.unavailable).map(result => result.sport),
-    coverage: Object.fromEntries(sports.map(sport => [sport, bestParlayMarkets[sport].filter(market => market !== "match_winner")])),
+    unavailable: [...unavailable, ...results.filter(result => result.unavailable).map(result => result.sport)],
+    coverage: markets,
     checkedAt: new Date().toISOString()
   };
 }
@@ -2249,11 +2269,17 @@ const server = createServer(async (request, response) => {
       const eventId = url.searchParams.get("eventId") || "";
       if (!parlayBooks.has(book)) return await sendJson(response, 400, { error: "Choose a supported sportsbook." });
       if (sport || eventId) {
-        if (!Object.hasOwn(bestParlayMarkets, sport) || tennisSupport.isTennis(sport) ||
-            !/^[a-z0-9-]{1,100}$/i.test(eventId)) {
+        if (!/^[a-z0-9-]{1,100}$/i.test(eventId)) {
           return await sendJson(response, 400, { error: "Choose a supported live game." });
         }
-        return await sendJson(response, 200, await livePickAlertsForSport(sport, book, eventId));
+        const { markets, unavailable } = await livePickAlertMarkets();
+        if (!Object.hasOwn(markets, sport)) {
+          if (tennisSupport.isTennis(sport) && unavailable.length) {
+            return await sendJson(response, 503, { error: "Tennis coverage could not be verified." });
+          }
+          return await sendJson(response, 400, { error: "Choose a supported live game." });
+        }
+        return await sendJson(response, 200, await livePickAlertsForSport(sport, book, eventId, markets[sport]));
       }
       return await sendJson(response, 200, await livePickAlertsForBook(book));
     }
@@ -2363,7 +2389,9 @@ const server = createServer(async (request, response) => {
       if (tennisSupport.isTennis(sport) && !Object.hasOwn(playerPropMarkets, sport)) {
         registerTennisSports(await fetchOddsApi("sports/"));
       }
-      if (!Object.hasOwn(playerPropMarkets, sport)) {
+      const availableMarkets = (Object.hasOwn(playerPropMarkets, sport) ? playerPropMarkets[sport] : null) ||
+        (soccerSupport.isSoccer(sport) && !soccerSupport.leagues[sport].props ? gameTotalMarkets : null);
+      if (!availableMarkets) {
         await sendJson(response, 400, { error: soccerSupport.isSoccer(sport)
           ? "Champions League player props are not currently covered by the odds provider. Match odds and live match data remain available."
           : "Player props are not supported for this sport." });
@@ -2376,12 +2404,12 @@ const server = createServer(async (request, response) => {
         await sendJson(response, 400, { error: "Provide a valid event ID." });
         return;
       }
-      if (!playerPropMarkets[sport].has(market) && !(market === "moneyline" && !tennisSupport.isTennis(sport))) {
+      if (!availableMarkets.has(market) && !(market === "moneyline" && Object.hasOwn(playerPropMarkets, sport) && !tennisSupport.isTennis(sport))) {
         await sendJson(response, 400, { error: "Unsupported player prop market." });
         return;
       }
 
-      if (!premium && market !== [...playerPropMarkets[sport]][0]) {
+      if (!premium && market !== [...availableMarkets][0]) {
         await sendJson(response, 401, { error: sub ? "Your free trial has ended. Subscribe to unlock every prop market." : "Create a free account to unlock every prop market." });
         return;
       }

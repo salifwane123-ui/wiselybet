@@ -1211,15 +1211,19 @@ function offeredLeg(event, target, marketLinkMarket, player, market, main, side)
 export function livePickAlerts({ sport, event, game, odds, book, markets, now = Date.now() }) {
   const generated = Date.parse(game?.updatedAt || "");
   const started = Date.parse(event?.commence_time || "");
-  const clock = liveClock(sport, game);
+  const tennis = tennisSupport.isTennis(sport);
+  const clock = tennis && game?.state === "in" && game.tennis?.scoresKnown === true && game.tennis?.review === false
+    ? { label: game.periodLabel || "Live match" } : liveClock(sport, game);
   if (!clock || !event?.id || !Number.isFinite(started) || started > now ||
       !Number.isFinite(generated) || generated > now || now - generated > 30_000) return [];
+  if (soccerSupport.isSoccer(sport) && Number(game.period) > 2) return [];
   const target = (odds?.data?.bookmakers || []).find(item => item.key === book);
   if (!target || !Number.isFinite(odds.fetchedAt)) return [];
   const gameSubject = [event.home_team, event.away_team].filter(Boolean).join(" vs ") || "Game total";
   const injured = injuredPlayers(game);
   const alerts = [];
   for (const market of markets) {
+    if (tennis && market !== "totals") continue;
     const keys = [market, ...alternateKeysFor(market)];
     const quotes = (target.markets || []).filter(item => keys.includes(item.key) &&
       suggestionQuoteIsFresh(item, target, odds.fetchedAt, now, 60_000) &&
@@ -1235,7 +1239,7 @@ export function livePickAlerts({ sport, event, game, odds, book, markets, now = 
         if (matches.length !== (market === "team_totals" ? 1 : 2)) continue;
         if (matches.some(team => team.score == null || String(team.score).trim() === "")) continue;
         const scores = matches.map(team => Number(team.score));
-        if (scores.some(score => !Number.isFinite(score) || score < 0)) continue;
+        if (scores.some(score => !Number.isFinite(score) || score < 0 || tennis && !Number.isSafeInteger(score))) continue;
         current = scores.reduce((sum, score) => sum + score, 0);
       } else {
         if (injured.has(normalizePlayerName(player))) continue;
@@ -1254,7 +1258,7 @@ export function livePickAlerts({ sport, event, game, odds, book, markets, now = 
           if (!pair[side]) continue;
           const need = Math.floor(line) + 1 - current;
           if (side === "over" ? need <= 0 : current >= line) continue;
-          const signal = liveRead({ sport, market, line, player, game, side, performance: true });
+          const signal = tennis ? { skip: "unsupported" } : liveRead({ sport, market, line, player, game, side, performance: true });
           if (["removed", "fouls"].includes(signal.skip)) continue;
           const near = side === "over" && need === 1;
           const positive = !signal.skip && signal.bonus > 0;

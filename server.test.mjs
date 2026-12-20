@@ -376,6 +376,11 @@ test("live pick signals require an account and validate sportsbook and game para
   ]) {
     assert.equal((await get(`/api/live-pick-alerts?${query}`, cookie)).status, 400, query);
   }
+  assert.equal((await get("/api/live-pick-alerts?book=draftkings&sport=soccer_uefa_champs_league&eventId=game1", cookie)).status, 503);
+  assert.equal((await get("/api/live-pick-alerts?book=draftkings&sport=tennis_atp_sample&eventId=game1", cookie)).status, 503);
+  const champions = "/api/player-props?sport=soccer_uefa_champs_league&eventId=0123456789abcdef0123456789abcdef";
+  assert.equal((await get(`${champions}&market=totals`, cookie)).status, 503);
+  assert.equal((await get(`${champions}&market=player_shots`, cookie)).status, 400);
 });
 
 test("shared reports require an account, same-origin consent and Firebase", async () => {

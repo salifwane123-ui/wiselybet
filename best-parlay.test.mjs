@@ -810,6 +810,37 @@ test("live pick signals require actual scores and player stats across game and h
   assert.deepEqual(saves({ ...hockey, teams: [side("HOME", 1, [{ ...goalie, stats: [] }]), hockey.teams[1]] }), []);
 });
 
+test("tennis live signals only use verified match game totals one game away", () => {
+  const event = game("tennis-alert", now - hour, true);
+  const odds = { data: eventOdds({ draftkings: { totals: [
+    [`${event.home_team} vs ${event.away_team}`, 18.5, 1.8, 1.8],
+    [`${event.home_team} vs ${event.away_team}`, 20.5, 1.8, 1.8]
+  ] } }), fetchedAt: now };
+  const box = { state: "in", updatedAt: iso(now), periodLabel: "Set 2",
+    tennis: { scoresKnown: true, review: false },
+    teams: [side("HOME", 10, []), side("AWAY", 8, [])] };
+  const run = gameBox => livePickAlerts({ sport: "tennis_atp_sample", event, game: gameBox, odds,
+    book: "draftkings", markets: ["totals"], now });
+  assert.deepEqual(run(box).map(alert => [alert.line, alert.side, alert.current]), [[18.5, "over", 18]]);
+  assert.deepEqual(run({ ...box, tennis: { scoresKnown: true, review: true } }), []);
+  assert.deepEqual(run({ ...box, tennis: { scoresKnown: false, review: false } }), []);
+  assert.deepEqual(run({ ...box, state: "post" }), []);
+  assert.deepEqual(run({ ...box, teams: [side("HOME", 10.5, []), side("AWAY", 8, [])] }), []);
+});
+
+test("soccer live totals do not use extra-time scores for regulation markets", () => {
+  const event = game("soccer-alert", now - hour, true);
+  const odds = { data: eventOdds({ draftkings: { totals: [
+    [`${event.home_team} vs ${event.away_team}`, 2.5, 1.8, 1.8]
+  ] } }), fetchedAt: now };
+  const box = { state: "in", period: 2, clock: "80:00", updatedAt: iso(now),
+    teams: [side("HOME", 1, []), side("AWAY", 1, [])] };
+  const run = gameBox => livePickAlerts({ sport: "soccer_uefa_champs_league", event, game: gameBox, odds,
+    book: "draftkings", markets: ["totals"], now });
+  assert.ok(run(box).some(alert => alert.near));
+  assert.deepEqual(run({ ...box, period: 3, clock: "100:00" }), []);
+});
+
 test("NBA context waits for Q2, applies quarter foul thresholds and withholds volatile closing games", () => {
   const first = contextGame(1, "4:00", { MIN: 8, PTS: 9 });
   assert.equal(contextRead(first).skip, "settling");
