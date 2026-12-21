@@ -7541,7 +7541,7 @@
           const savedParlays = JSON.parse(localStorage.getItem(parlayStorageKey) || "null");
           if (savedTrackers !== null) {
             if (!Array.isArray(savedTrackers)) throw new Error("Saved trackers could not be read.");
-            trackers = savedTrackers;
+            trackers = savedTrackers.filter(validStoredTracker);
           }
           if (savedParlays !== null) {
             if (!Array.isArray(savedParlays)) throw new Error("Saved parlays could not be read.");
@@ -10462,13 +10462,15 @@
     let trackerPollQueued = false;
     let trackerRenderPending = false;
 
+    function validStoredTracker(item) {
+      return item && item.key && item.name && trackerStats[item.stat] &&
+        Number(item.target) > 0 && item.home && item.away && item.date;
+    }
+
     function readTrackers() {
       try {
         const stored = JSON.parse(localStorage.getItem(trackerStorageKey) || "[]");
-        return Array.isArray(stored)
-          ? stored.filter(item => item && item.key && item.name && trackerStats[item.stat] &&
-              Number(item.target) > 0 && item.home && item.away && item.date)
-          : [];
+        return Array.isArray(stored) ? stored.filter(validStoredTracker) : [];
       } catch {
         return [];
       }
@@ -13729,31 +13731,6 @@
       return tracker;
     }
 
-    function addParlayScreenshotToTracker(submission) {
-      // Create a tracker entry for the parlay screenshot submission
-      const tracker = {
-        key: `screenshot_${submission.id}`,
-        name: `${submission.sportsbook} - $${submission.betAmount}`,
-        sport: "parlay_screenshot",
-        eventId: submission.id,
-        stat: "screenshot",
-        target: submission.betAmount,
-        date: submission.timestamp,
-        parlay: "",
-        isScreenshot: true,
-        screenshotData: submission,
-        status: "pending"
-      };
-      trackers.push(tracker);
-      saveTrackers();
-      syncTrackButtons();
-      setTrackerPanelOpen(true);
-      renderTrackers();
-      void pollTrackers();
-      return tracker;
-    }
-    window.addParlayScreenshotToTracker = addParlayScreenshotToTracker;
-
     function placeTrackedPick(key, parlayId, mode) {
       const source = trackers.find(item => item.key === key);
       if (!source || source.demo) throw new Error("This pick is no longer available. Reopen the Live tracker and try again.");
@@ -15856,7 +15833,7 @@
           if (savedTrackers !== null && !Array.isArray(savedTrackers) || savedParlays !== null && !Array.isArray(savedParlays)) {
             throw new Error("Saved tracker data could not be read.");
           }
-          if (savedTrackers) trackers = savedTrackers;
+          if (savedTrackers) trackers = savedTrackers.filter(validStoredTracker);
           if (savedParlays) parlays = savedParlays;
           const key = livePickTicketKey(book, fresh);
           let parlay = parlays.find(item => {

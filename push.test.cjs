@@ -560,16 +560,18 @@ test("notification clicks use saved picks, persist tracking, and keep the ticket
     sessionStorage: { getItem: key => session.get(key), setItem: (key, value) => session.set(key, value), removeItem: key => session.delete(key) },
     localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
     sportsbookTitles: new Map([["fanduel", "FanDuel"]]), bestParlayPicks: legs => legs.map(leg => ({ identity: leg.player })),
-    trackerStorageKey: "trackers", parlayStorageKey: "parlays", trackers: [], parlays: [],
+    trackerStorageKey: "trackers", parlayStorageKey: "parlays", trackers: [], parlays: [], trackerStats: { PTS: {} },
     trackerPanelOpen: false, revealTrackerParlay() {}, showTrackedToast() {},
     startParlayReview: (parlay, keys) => reviews.push([parlay.id, keys.length]),
     getJson: async path => { assert.equal(path, `/api/parlay-alert?id=${id}`); return ticket; },
     trackBestParlayPicks: (legs, data, whole) => {
-      added.push({ legs, data, whole }); c.trackers = legs; c.parlays = [{ id: "tracked" }];
+      added.push({ legs, data, whole, prior: c.trackers }); c.trackers = legs; c.parlays = [{ id: "tracked" }];
       return { parlay: c.parlays[0], added: legs, created: true };
     },
     console: { error() {} }, showBanner: message => errors.push(message)
   };
+  const validFrom = html.indexOf("    function validStoredTracker(");
+  runInNewContext(html.slice(validFrom, html.indexOf("    function readTrackers()", validFrom)), c);
   const from = html.indexOf("    const pendingParlayAlertKey =");
   runInNewContext(html.slice(from, html.indexOf("    // A short note that the picks are in the tracker", from)), c);
   await c.openParlayNotification(id, ticket);
@@ -587,8 +589,14 @@ test("notification clicks use saved picks, persist tracking, and keep the ticket
   assert.deepEqual(reviews, [["tracked", 2]], "the added picks go to the expert review");
   assert.equal(session.size, 0);
   assert.equal(JSON.parse(storage.get("trackers"))[1].price, 1.8);
+  storage.set("trackers", JSON.stringify([
+    { key: "valid", name: "Saved", stat: "PTS", target: 10, home: "Home", away: "Away", date: "2026-01-01" },
+    { key: "screenshot_old", name: "Old screenshot", stat: "screenshot", target: 10 }
+  ]));
   await c.openParlayNotification(id);
   assert.equal(added.length, 2, "push resolves its own saved snapshot");
+  assert.equal(added[1].prior.length, 1, "unsupported old screenshot entries are not reloaded");
+  assert.equal(added[1].prior[0].key, "valid");
   await c.openParlayNotification(id, { ...ticket, createdAt: Date.now() - 25 * 3600000 });
   assert.equal(added.length, 2);
   assert.match(errors.pop(), /expired/);

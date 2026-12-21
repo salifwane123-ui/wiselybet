@@ -807,6 +807,7 @@ test("live alert rechecks the exact offer and opens a new tracker without expert
     revealTrackerParlay: parlay => shown.push(parlay), showActionToast() {},
     showBanner: message => banners.push(message)
   };
+  c.validStoredTracker = runInNewContext(`${slice("    function validStoredTracker(", "    function readTrackers()")}\nvalidStoredTracker`, c);
   const alert = runInNewContext(`${slice("    const livePickSeenKey =", "    async function pollLivePickAlerts()")}\n({ openLivePickNotification, validLivePick, livePickAlreadyTracked })`, c);
   await alert.openLivePickNotification(ticket);
   assert.equal(created.length, 1);
@@ -871,6 +872,13 @@ test("live alert rechecks the exact offer and opens a new tracker without expert
   assert.equal(created.length, 5, "reopening the pair reuses its tracker");
   await alert.openLivePickNotification({ ...parlayTicket, picks: [pick, second, third, { ...third, player: "Fourth" }] });
   assert.equal(created.length, 5, "more than three legs are invalid");
+  const savedPick = { key: "valid", name: "Saved Player", stat: "PTS", target: 10, home: "Home", away: "Away", date: pick.start };
+  c.localStorage.getItem = key => key === "courtside.ageOk.v1" ? "1" : key === "trackers"
+    ? JSON.stringify([savedPick, { key: "screenshot_old", name: "Old screenshot", stat: "screenshot", target: 10 }]) : null;
+  response = { alerts: [pick], unavailable: false };
+  await alert.openLivePickNotification(ticket);
+  assert.equal(c.trackers.length, 1, "unsupported old screenshot entries are not reloaded into the live tracker");
+  assert.equal(c.trackers[0].key, "valid", "valid saved picks remain available");
 });
 
 test("expired live alert links do not open even if the page timer was delayed", () => {
