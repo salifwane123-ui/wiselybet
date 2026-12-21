@@ -2463,6 +2463,21 @@
     .bp-details { grid-area: details; padding: 2px 12px 12px; border-top: 1px solid rgba(225,233,229,.08); }
     .bp-details[hidden] { display: none; }
     .bp-details.is-folding { overflow: hidden; }
+    .bp-ticket-check { display: grid; gap: 8px; margin: 12px 0; padding: 14px; border: 1px solid #536a45; border-radius: 12px; background: linear-gradient(120deg, #1d3028, #17231e); color: #e8f4df; }
+    .bp-ticket-check h3, .bp-ticket-check p { margin: 0; }
+    .bp-ticket-check h3 { font-size: .86rem; }
+    .bp-ticket-check p { color: #d3e2cf; font-size: .76rem; line-height: 1.5; }
+    .bp-ticket-check button { justify-self: start; padding: 7px 11px; border: 1px solid #a9ca74; border-radius: 8px; background: transparent; color: #e8f4df; font: inherit; font-size: .75rem; font-weight: 750; cursor: pointer; }
+    .bp-ticket-check button:hover { background: rgba(201,239,91,.12); }
+    .bp-ticket-check button:focus-visible { outline: 2px solid #c9ef5b; outline-offset: 3px; }
+    .bp-ticket-check button[hidden] { display: none; }
+    html[data-theme="light"] .bp-ticket-check { border-color: #b1c6a4; background: linear-gradient(120deg, #eef7e8, #f8fbf6); color: #253d27; }
+    html[data-theme="light"] .bp-ticket-check p { color: #435d43; }
+    html[data-theme="light"] .bp-ticket-check button { border-color: #6d9155; color: #284727; }
+    @media (prefers-reduced-motion: no-preference) {
+      .bp-details:not([hidden]) .bp-ticket-check { animation: bp-check-appear .35s ease-out both; }
+      @keyframes bp-check-appear { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+    }
     .bp-preview { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 145px),1fr)); gap: 8px 18px; align-items: center; margin: 12px 0; padding: 12px; border: 1px solid rgba(201,239,91,.24); border-radius: 10px; background: rgba(201,239,91,.045); font-size: .79rem; }
     .bp-preview h3, .bp-preview p { grid-column: 1 / -1; margin: 0; }
     .bp-preview label { display: grid; gap: 4px; }
@@ -4333,6 +4348,12 @@
             <button type="button" id="bp-track" class="bp-track"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="bp-track-add" d="M8 3.5v9M3.5 8h9"/><path class="bp-track-done" d="m3.5 8.5 3 3 6-7"/></svg><span id="bp-track-label">Add to tracker</span></button>
           </div>
           <div id="bp-details" class="bp-details" hidden>
+            <section class="bp-ticket-check" aria-labelledby="bp-ticket-check-title">
+              <h3 id="bp-ticket-check-title">✦ Ticket check</h3>
+              <p id="bp-ticket-check-summary"></p>
+              <p id="bp-ticket-check-comparison"></p>
+              <button id="bp-use-two" type="button" hidden>Use first 2 legs</button>
+            </section>
             <section class="bp-preview" aria-labelledby="bp-preview-title">
               <h3 id="bp-preview-title">Payout preview</h3>
               <label>Hypothetical stake (USD)<input id="bp-paper-stake" type="number" inputmode="decimal" min="0.01" step="0.01" value="10" required aria-describedby="bp-preview-note"></label>
@@ -6671,6 +6692,40 @@
       if (leg.selectionBasis === "live-context") return null;
       return Number.isFinite(leg.estimatedHitProbability) ? leg.estimatedHitProbability : leg.probability;
     }
+    function parlayUsesReferenceLine(leg) {
+      return Number.isFinite(leg.probabilitySupportLine) && leg.probabilitySupportLine !== Number(leg.line);
+    }
+    function parlayTicketComparison(legs, data) {
+      if (legs.length < 3 || data.previous || data.stale ||
+          legs.some(leg => !leg.eventId || leg.selectionBasis === "live-context" || parlayUsesReferenceLine(leg)) ||
+          parlayNeedsBookQuote(legs)) return null;
+      const chances = legs.map(parlayPickEstimate);
+      if (chances.some(chance => !Number.isFinite(chance) || chance < 0 || chance > 1)) return null;
+      return { two: chances[0] * chances[1], all: chances.reduce((product, chance) => product * chance, 1) };
+    }
+    function renderParlayTicketCheck(legs, data) {
+      const summary = document.getElementById("bp-ticket-check-summary");
+      const comparison = document.getElementById("bp-ticket-check-comparison");
+      const button = document.getElementById("bp-use-two");
+      summary.textContent = `${legs.length} ${legs.length === 1 ? "selection" : "selections"} on this ticket. Every leg must win for the full parlay to win; void and settlement rules vary.`;
+      const estimate = parlayTicketComparison(legs, data);
+      comparison.textContent = estimate
+        ? `First 2: ${formatParlayChance(estimate.two)} vs all ${legs.length}: ${formatParlayChance(estimate.all)}. Estimates assume independent outcomes and are not validated; a shorter ticket usually pays less.`
+        : legs.length > 2
+          ? `A shorter ticket needs fewer wins and usually pays less. ${data.previous || data.stale
+            ? "Current prices are unavailable."
+            : parlayNeedsBookQuote(legs) ? "Same-game correlation is unknown."
+              : legs.some(parlayUsesReferenceLine) ? "A harder-line reference is not an exact-line probability."
+                : "A comparable estimate is unavailable for these picks."}`
+          : "Check the latest line, price, player availability and sportsbook settlement rules. No result is guaranteed.";
+      button.hidden = legs.length <= 2 || Boolean(data.previous);
+    }
+    function useFirstTwoParlayLegs() {
+      if (!bestParlayState.shown || bestParlayState.shown.data.previous || bestParlayState.shown.legs.length <= 2) return;
+      bpLegsSelect.value = "2";
+      bpLegsSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      bpMoreButton.focus();
+    }
     function parlayPercentLabel(percent) {
       return percent === 100 ? ">99%" : percent === 0 ? "<1%" : `${percent}%`;
     }
@@ -6686,8 +6741,8 @@
       let reason;
       if (Number.isFinite(leg.probabilitySupportLine)) {
         const side = leg.side === "under" ? "Under" : "Over";
-        reason = `${market} comes from the best available Over and Under prices at ${side} ${leg.probabilitySupportLine}, with the margin removed.`;
-        if (leg.probabilitySupportLine !== Number(leg.line)) reason += " That reference line is at least as difficult as this pick.";
+        reason = `${market} is the average of available two-sided book prices at ${side} ${leg.probabilitySupportLine}, with each book's margin proportionally removed.`;
+        if (parlayUsesReferenceLine(leg)) reason += " That reference line is at least as difficult as this pick; it is not an estimate of the exact line.";
         reason += " No separate player-performance or matchup model was used.";
       } else {
         reason = `${market} comes from sportsbook odds with the margin removed.`;
@@ -6724,7 +6779,7 @@
         const chance = createParlayChanceChip(leg);
         const baseline = Number.isFinite(leg.estimatedHitProbability)
           ? `(${previous ? "saved live estimate" : "live"}; odds ${parlayPercentLabel(Math.round(leg.probability * 100))})` : "(odds only)";
-        field(previous ? "Saved estimate" : "Est. hit chance", chance, element("span", "bp-baseline", baseline));
+        field(parlayUsesReferenceLine(leg) ? "Reference line" : previous ? "Saved estimate" : "Est. hit chance", chance, element("span", "bp-baseline", baseline));
       }
       field("Playing time", previous ? "Not refreshed" : parlayPlayingTime(read));
       const bettors = element("span", "", parlayBettors(leg));
@@ -6743,6 +6798,8 @@
           text += ` No-vig market reference: ${parlayPercentLabel(Math.round(check.marketProbability * 100))} (${check.probabilityBooks} books). This is not an independent probability or proof of value.`;
         } else text += " Price comparisons do not establish true probability or value.";
         field("Price check", text);
+      } else if (!previous && Number.isFinite(leg.price) && leg.price > 1) {
+        field("Price check", `Break-even at your book: ${parlayPercentLabel(Math.round(100 / leg.price))}. Comparable prices from other books are unavailable; break-even is not a predicted win rate.`);
       }
       if (!previous && Array.isArray(leg.availability) && leg.availability.length) {
         const reports = leg.availability.filter(item => item && typeof item.name === "string" &&
@@ -6761,7 +6818,7 @@
       const chance = element("span", `bp-chance ${marketHeatClass(percent / 100)}`);
       chance.dataset.percent = String(percent);
       chance.style.setProperty("--bp-pct", String(percent / 100));
-      chance.title = `${market} from odds with the sportsbook margin removed (${countText(leg.books, "book")}). ${adjusted
+      chance.title = `${market} from odds with the sportsbook margin removed (${countText(leg.books, "book")}). ${parlayUsesReferenceLine(leg) ? "This is a harder-line reference, not the exact-line chance. " : ""}${adjusted
         ? "The live estimate adjusts for recorded performance and available playing-time signals. It is not a validated prediction."
         : "No player performance or playing-time adjustment."}`;
       const flame = element("span", "heat-flame");
@@ -7136,6 +7193,7 @@
       const kept = slides.findIndex(slide => slide.dataset.key === state.activeKey);
       showBestParlaySlide(kept >= 0 ? kept : Math.min(state.index, slides.length - 1), "none");
       renderBestParlayStats(legs, data, removed.length);
+      renderParlayTicketCheck(legs, data);
       renderPayoutPreview();
       // Only a leg's own link in "All legs" opens the sportsbook; the main button tracks (syncBestParlayTracked).
       renderBestParlayDetails(legs, data, legs.map(leg => {
@@ -7151,7 +7209,8 @@
       const odds = legs.reduce((product, leg) => product * leg.price, 1);
       const hasContext = legs.some(leg => leg.selectionBasis === "live-context");
       const needsQuote = parlayNeedsBookQuote(legs);
-      const chance = hasContext || needsQuote ? null : legs.reduce((product, leg) => product * parlayPickEstimate(leg), 1);
+      const referenceLine = legs.some(parlayUsesReferenceLine);
+      const chance = hasContext || needsQuote || referenceLine ? null : legs.reduce((product, leg) => product * parlayPickEstimate(leg), 1);
       const stat = (className, label, value, title = "") => {
         const item = element("div", `bp-stat ${className}`);
         const detail = element("dd");
@@ -7175,7 +7234,8 @@
         chance === null
           ? stat("bp-stat-chance", "Parlay chance", "Not estimated", needsQuote
             ? "Same-game correlation is unknown; multiplying leg estimates would not account for it."
-            : "Live context scores rank picks; they are not win probabilities.")
+            : referenceLine ? "A harder-line reference is not an exact-line probability."
+              : "Live context scores rank picks; they are not win probabilities.")
           : stat("bp-stat-chance", data.previous ? "Saved estimate" : "Est. parlay chance", formatParlayChance(chance), "Multiplies the leg estimates assuming independent outcomes. Same-game picks can be correlated.")
       ];
       if (data.stale) {
@@ -7265,6 +7325,8 @@
         note("NBA and NFL picks are chosen and ordered by live evidence. The price must be -500 or better; relative price can break an otherwise equal score. No hit percentage is estimated for a ticket containing these picks.");
       } else if (parlayNeedsBookQuote(legs)) {
         note("Same-game correlation is unknown, so no combined hit chance is estimated.");
+      } else if (legs.some(parlayUsesReferenceLine)) {
+        note("A harder-line market reference is not an exact-line estimate, so no combined hit chance is estimated.");
       } else note("The parlay estimate multiplies the leg estimates as if they were independent. Related picks can hit or miss together. These estimates are not validated predictions.");
       note("When building suggestions, prices with missing, inconsistent or outdated timestamps are excluded. Cached suggestions can age; check the betslip. A recent price does not guarantee a pick will win.");
       note("Check the sportsbook betslip before placing the bet; it may reject combinations or correlated picks.", true);
@@ -7879,7 +7941,8 @@
           const read = data.previous ? null : liveLegRead(leg);
           const estimate = parlayPickEstimate(leg);
           const basis = Number.isFinite(leg.estimatedHitProbability) ? "live-adjusted" : "odds only";
-          const evidence = estimate === null ? `Pick basis: ${data.previous ? "saved" : "live"} game context` : `${data.previous ? "Saved estimate" : "Est. hit chance"}: ${parlayPercentLabel(Math.round(estimate * 100))} (${basis})`;
+          const label = parlayUsesReferenceLine(leg) ? "Harder-line reference" : data.previous ? "Saved estimate" : "Est. hit chance";
+          const evidence = estimate === null ? `Pick basis: ${data.previous ? "saved" : "live"} game context` : `${label}: ${parlayPercentLabel(Math.round(estimate * 100))} (${basis})`;
           return `${index + 1}. ${bestParlayLegText(leg, data.sport)} (${formatAmericanOdds(leg.price)}) · ${leg.away} @ ${leg.home}${read ? ` · ${liveStatText(read)}` : ""} · ${evidence} · Playing time: ${data.previous ? "Not refreshed" : parlayPlayingTime(read)} · Bettors: ${parlayBettors(leg)}`;
         }),
         parlayNeedsBookQuote(legs) ? "Same-game combination: sportsbook quote needed for odds and payout."
@@ -8005,6 +8068,7 @@
 
     if (bestParlayElement) {
       document.getElementById("bp-paper-stake").addEventListener("input", renderPayoutPreview);
+      document.getElementById("bp-use-two").addEventListener("click", useFirstTwoParlayLegs);
       bpLegsSelect.addEventListener("change", () => {
         const previous = settings.parlayStrategy;
         settings.parlayStrategy = bpLegsSelect.value === "smart" ? "smart" : "standard";

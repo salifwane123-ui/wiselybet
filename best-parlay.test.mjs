@@ -349,7 +349,7 @@ test("suggestions compare only fresh exact-line quotes, surface reports and use 
   const event = game("g1", now + hour);
   const fresh = eventOdds({
     draftkings: { player_points: [["Alpha", 20.5, 1.6, 2.4], ["Bravo", 20.5, 1.8, 2.4]] },
-    fanduel: { player_points: [["Alpha", 20.5, 1.8, 2.4], ["Bravo", 20.5, 1.7, 2.4]] },
+    fanduel: { player_points: [["Alpha", 20.5, 1.8, 2.4], ["Bravo", 20.5, 1.6, 2.4]] },
     betmgm: { player_points: [["Alpha", 21.5, 5, 2], ["Bravo", 21.5, 5, 2]] }
   });
   const stale = eventOdds({ old: { player_points: [["Alpha", 20.5, 10, 2.4]] } }, now - 30 * minute);
@@ -372,7 +372,7 @@ test("suggestions compare only fresh exact-line quotes, surface reports and use 
   assert.deepEqual(alpha.availability.map(item => item.name), ["Teammate", "Opponent"]);
 });
 
-test("missing comparisons and push-prone lines do not invent a fair probability or reject an otherwise eligible pick", () => {
+test("missing comparisons do not invent a fair probability and push-prone lines are excluded", () => {
   const event = game("g1", now + hour);
   const single = eventOdds({ draftkings: { player_points: [["Example", 20.5, 1.7, 2.8]] } });
   const [leg] = build([event], { g1: single }, { rankBy: "pregame-probability", sideFilter: "over" }).legs;
@@ -383,10 +383,20 @@ test("missing comparisons and push-prone lines do not invent a fair probability 
     draftkings: { player_points: [["Example", 20, 1.7, 2.8]] },
     fanduel: { player_points: [["Example", 20, 1.8, 2.6]] }
   });
-  const [integerLeg] = build([event], { g1: integer }, { rankBy: "pregame-probability", sideFilter: "over" }).legs;
-  assert.ok(integerLeg);
-  assert.equal(integerLeg.marketCheck.books, 2);
-  assert.equal(integerLeg.marketCheck.marketProbability, undefined);
+  assert.equal(build([event], { g1: integer }, { rankBy: "pregame-probability", sideFilter: "over" }).legs.length, 0);
+});
+
+test("whole and quarter lines cannot create suggestions or support a half-point estimate", () => {
+  const event = game("g1", now + hour);
+  const odds = eventOdds({
+    draftkings: { player_points: [
+      ["Integer", 20, 1.5, 3.5], ["Quarter", 20.25, 1.5, 3.5],
+      ["Reference", 21, 1.5, 3.5], ["Reference", 20.5, 2, 1.9],
+      ["Valid", 20.5, 1.5, 3.5]
+    ] }
+  });
+  const result = build([event], { g1: odds }, { rankBy: "pregame-probability", sideFilter: "over" });
+  assert.deepEqual(result.legs.map(leg => leg.player), ["Valid"]);
 });
 
 test("long shots, heavy favourites and prices far below fair are left out", () => {
@@ -569,7 +579,7 @@ test("live market-based suggestions apply the same price boundary", () => {
   }
 });
 
-test("pre-game probability ranks the book's lines across games by the Player Props percentage", () => {
+test("pre-game probability ranks the book's lines by the average of complete two-sided book references", () => {
   const chance = (over, under) => (1 / over) / (1 / over + 1 / under);
   const rounded = value => Math.round(value * 10_000) / 10_000;
   const events = [game("g1", now + hour), game("g2", now + 2 * hour)];
@@ -605,8 +615,7 @@ test("pre-game probability ranks the book's lines across games by the Player Pro
   assert.equal(result.legs.length, 4);
   assert.equal(all[0].probability, rounded(chance(2, 5)));
   assert.equal(all[0].books, 1, "a line only the chosen book quotes still counts, as in Player Props");
-  // The best Over (FanDuel 3.2) and best Under (2) across books set Bravo's percentage.
-  assert.equal(all[3].probability, rounded(1 - chance(3.2, 2)));
+  assert.equal(all[3].probability, rounded(((1 - chance(3, 2)) + (1 - chance(3.2, 2))) / 2));
   assert.equal(all[3].books, 2);
   assert.ok(all.every(leg => !leg.alternate && leg.price >= 2 && leg.probability >= 0.55));
   assert.deepEqual(all.map(leg => leg._rank), [...all.map(leg => leg._rank)].sort((a, b) => b - a));
@@ -618,6 +627,20 @@ test("pre-game probability ranks the book's lines across games by the Player Pro
   const healthy = build(events, odds, { ...options, injured: new Set([normalizePlayerName("Alpha Player")]) });
   assert.ok([...healthy.legs, ...healthy.alternates].every(leg => leg.player !== "Alpha Player"));
   assert.equal(healthy.injuredSkipped, 1);
+});
+
+test("pregame references never combine one-sided prices from different books or count a duplicate book", () => {
+  const event = game("g1", now + hour);
+  const oneSided = eventOdds({
+    draftkings: { player_points: [["Player", 20.5, 2, undefined]] },
+    fanduel: { player_points: [["Player", 20.5, undefined, 3]] }
+  });
+  assert.equal(build([event], { g1: oneSided }, { rankBy: "pregame-probability", sideFilter: "over" }).legs.length, 0);
+  const paired = eventOdds({ draftkings: { player_points: [["Player", 20.5, 2, 3]] } });
+  paired.bookmakers.push({ ...paired.bookmakers[0] });
+  const [leg] = build([event], { g1: paired }, { rankBy: "pregame-probability", sideFilter: "over" }).legs;
+  assert.equal(leg.books, 1);
+  assert.equal(leg.probability, 0.6);
 });
 
 test("pre-game probability takes the book's alternate lines at another book's two-way main-line percentage", () => {

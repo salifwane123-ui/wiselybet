@@ -219,15 +219,19 @@ test("parlay evidence, totals and copied picks distinguish game context from odd
   assert.match(render({ ...live, estimatedHitProbability: 0.45 }, null), /subtracts 5\.0 percentage points/);
   assert.doesNotMatch(render(live, null), /no separate player-performance model/i);
   assert.match(render({ ...upcoming, line: 12.5, side: "over", probabilitySupportLine: 14.5 }, null), /Over 14\.5.*reference line is at least as difficult/);
+  assert.match(render({ ...upcoming, line: 12.5, side: "over", probabilitySupportLine: 14.5 }, null), /Reference line:.*not an estimate of the exact line/);
   assert.match(render({ ...upcoming, line: 18.5, side: "under", probabilitySupportLine: 16.5 }, null), /Under 16\.5.*reference line is at least as difficult/);
   assert.match(render({ ...live, estimatedHitProbability: 0.998 }, { remainingMinutes: 0 }), />99% .*Playing time: ~0 more court min/);
   c.renderBestParlayStats([live, upcoming], { book: "fanduel", scope: "mixed" });
   assert.match(content(c.bpStats.items.at(-1)), /Est. parlay chance 42%$/);
   c.renderBestParlayStats([{ ...live, eventId: "game" }, { ...upcoming, eventId: "game" }], { book: "fanduel" });
   assert.match(content(c.bpStats.items.at(-1)), /Parlay chance Not estimated$/);
+  c.renderBestParlayStats([live, { ...upcoming, line: 12.5, probabilitySupportLine: 14.5 }], { book: "fanduel" });
+  assert.match(content(c.bpStats.items.at(-1)), /Parlay chance Not estimated$/);
   const context = { selectionBasis: "live-context", contextScore: 0.06, price: 4 };
   assert.match(render(context, { remainingMinutes: 12 }), /Pick basis: Live game context Playing time: ~12 more court min/);
-  assert.doesNotMatch(render(context, null), /%|NaN/);
+  assert.doesNotMatch(render(context, null), /Est\. hit chance|NaN/);
+  assert.match(render(context, null), /Break-even at your book: 25%.*not a predicted win rate/);
   c.renderBestParlayStats([context, upcoming], { book: "fanduel", scope: "mixed" });
   assert.match(content(c.bpStats.items.at(-1)), /Parlay chance Not estimated$/);
   assert.match(content(c.bpStats.items[2]), /\$10 pays 56$/);
@@ -238,6 +242,58 @@ test("parlay evidence, totals and copied picks distinguish game context from odd
   await c.copyBestParlay([{ ...context, player: "Sample", away: "Away", home: "Home" }], { sport: "basketball_nba", book: "fanduel" }, {});
   assert.match(copied, /Sample \(4\).*Pick basis: live game context/);
   assert.doesNotMatch(copied, /NaN|Est\. hit chance|%/);
+});
+
+test("ticket check compares only current, independent, exact-line estimates", () => {
+  const c = {};
+  runInNewContext(slice(html, "    function parlayPickEstimate(", "    function parlayPercentLabel(") +
+    slice(html, "    function parlayNeedsBookQuote(", "    function renderPayoutPreview("), c);
+  const legs = [
+    { eventId: "a", sport: "basketball_nba", probability: 0.8, line: 20.5 },
+    { eventId: "b", sport: "basketball_nba", probability: 0.7, line: 10.5 },
+    { eventId: "c", sport: "basketball_nba", probability: 0.6, line: 5.5 }
+  ];
+  const comparison = c.parlayTicketComparison(legs, {});
+  assert.ok(Math.abs(comparison.two - 0.56) < 1e-10);
+  assert.ok(Math.abs(comparison.all - 0.336) < 1e-10);
+  assert.equal(c.parlayTicketComparison(legs, { stale: true }), null);
+  assert.equal(c.parlayTicketComparison(legs, { previous: true }), null);
+  assert.equal(c.parlayTicketComparison([legs[0], legs[1], { ...legs[2], eventId: "a" }], {}), null);
+  assert.equal(c.parlayTicketComparison([legs[0], legs[1], { ...legs[2], eventId: "" }], {}), null);
+  assert.equal(c.parlayTicketComparison([legs[0], legs[1], { ...legs[2], probabilitySupportLine: 6.5 }], {}), null);
+  assert.equal(c.parlayTicketComparison([legs[0], legs[1], { ...legs[2], selectionBasis: "live-context" }], {}), null);
+  assert.equal(c.parlayTicketComparison([legs[0], legs[1], { ...legs[2], probability: 1.1 }], {}), null);
+});
+
+test("ticket check can shorten the current ticket without changing a saved suggestion", () => {
+  const nodes = { "bp-ticket-check-summary": {}, "bp-ticket-check-comparison": {}, "bp-use-two": {} };
+  const events = [];
+  const c = {
+    document: { getElementById: id => nodes[id] },
+    Event: class { constructor(type, options) { this.type = type; this.bubbles = options.bubbles; } },
+    bpLegsSelect: { value: "4", dispatchEvent: event => events.push(event) },
+    bpMoreButton: { focus() { events.push("focused"); } },
+    bestParlayState: { shown: { data: {}, legs: [{}, {}, {}] } }
+  };
+  runInNewContext(slice(html, "    function parlayPickEstimate(", "    function parlayPercentLabel(") +
+    slice(html, "    function parlayNeedsBookQuote(", "    function renderPayoutPreview(") +
+    slice(html, "    function formatParlayChance(", "    function formatPayout("), c);
+  const legs = [
+    { eventId: "a", probability: 0.8 }, { eventId: "b", probability: 0.7 }, { eventId: "c", probability: 0.6 }
+  ];
+  c.renderParlayTicketCheck(legs, {});
+  assert.match(nodes["bp-ticket-check-comparison"].textContent, /First 2: 56% vs all 3: 34%.*independent.*not validated/);
+  assert.equal(nodes["bp-use-two"].hidden, false);
+  c.useFirstTwoParlayLegs();
+  assert.equal(c.bpLegsSelect.value, "2");
+  assert.equal(events[0].type, "change");
+  assert.equal(events[0].bubbles, true);
+  assert.equal(events[1], "focused");
+  c.bestParlayState.shown.data.previous = true;
+  c.renderParlayTicketCheck(legs, { previous: true });
+  assert.equal(nodes["bp-use-two"].hidden, true);
+  c.useFirstTwoParlayLegs();
+  assert.equal(events.length, 2);
 });
 
 test("available suggestion checks explain comparable prices, reports and same-game risk without inventing evidence", () => {
@@ -257,6 +313,7 @@ test("available suggestion checks explain comparable prices, reports and same-ga
   assert.match(text, /Teammate \(Home\): Out.*final availability are not confirmed/);
   assert.match(text, /Live concern: Foul trouble may reduce minutes/);
   assert.doesNotMatch(content(c.createParlayEvidence({ probability: 0.6 }, null, "chosen")), /Price check:|Availability:|Live concern:/);
+  assert.match(content(c.createParlayEvidence({ probability: 0.6, price: 2 }, null, "chosen")), /Break-even at your book: 50%.*not a predicted win rate/);
   assert.doesNotMatch(content(c.createParlayEvidence(leg, null, "chosen", true)), /Price check:|Availability:/);
   assert.match(c.parlayFitConcern(leg, [leg, { eventId: "game", sport: "basketball_nba" }], "all"), /correlated/);
   assert.equal(c.parlayFitConcern(leg, [leg, { eventId: "game", sport: "icehockey_nhl" }], "all"), "");

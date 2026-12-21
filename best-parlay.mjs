@@ -939,7 +939,7 @@ function playerLines(market, gameSubject = "") {
     const player = String(outcome?.description || "").trim() || (wholeGame ? gameSubject : "");
     if ((side !== "over" && side !== "under") || !player) continue;
     if (typeof outcome.point !== "number" || !Number.isFinite(outcome.point)) continue;
-    if (typeof outcome.price !== "number" || !(outcome.price > 1)) continue;
+    if (typeof outcome.price !== "number" || !Number.isFinite(outcome.price) || !(outcome.price > 1)) continue;
     const key = normalizePlayerName(player);
     if (!key) continue;
     if (!players.has(key)) players.set(key, { player, lines: new Map() });
@@ -969,22 +969,21 @@ function playerLinesAcrossMarkets(markets, gameSubject = "") {
 }
 
 const overChance = (over, under) => (1 / over) / (1 / over + 1 / under);
+const supportedTotalLine = point => Number.isFinite(point) && point > 0 && point % 1 === 0.5;
 
-// One player's Player Props percentages: each point some books price both ways in their main lines, from the best
-// Over and best Under across books, normalized.
+// Normalize complete two-sided prices at each book before averaging their market references.
 function playerPropsPercentages(quotes, key) {
   const points = new Map();
   for (const bookLines of quotes) {
     for (const [point, pair] of bookLines.get(key)?.lines || []) {
-      const entry = points.get(point) || { over: 0, under: 0, books: 0 };
-      entry.over = Math.max(entry.over, pair.over?.price || 0);
-      entry.under = Math.max(entry.under, pair.under?.price || 0);
-      if (pair.over || pair.under) entry.books += 1;
+      if (!supportedTotalLine(point) || !pair.over || !pair.under) continue;
+      const entry = points.get(point) || { sum: 0, books: 0 };
+      entry.sum += overChance(pair.over.price, pair.under.price);
+      entry.books += 1;
       points.set(point, entry);
     }
   }
-  return [...points].filter(([, entry]) => entry.over > 1 && entry.under > 1)
-    .map(([point, entry]) => ({ point, over: overChance(entry.over, entry.under), books: entry.books }));
+  return [...points].map(([point, entry]) => ({ point, over: entry.sum / entry.books, books: entry.books }));
 }
 
 // An Over at or below a Player Props line (an Under at or above it) is at least as likely to hit, so a line the book
@@ -1005,7 +1004,7 @@ function percentageFor(percentages, point, side) {
 function mainLine(lines, sideFilter = "all", rankBy = "strength") {
   let best = null;
   for (const [point, pair] of lines) {
-    if (!pair.over || !pair.under) continue;
+    if (!supportedTotalLine(point) || !pair.over || !pair.under) continue;
     const balance = Math.abs(overChance(pair.over.price, pair.under.price) - 0.5);
     if (rankBy === "lowest-line") {
       const offeredSides = sideFilter === "all" ? [pair.over, pair.under] : [pair[sideFilter]];
@@ -1281,8 +1280,8 @@ export function livePickAlerts({ sport, event, game, odds, book, markets, now = 
 // With `liveGames` (event id -> /api/live-game data), games in progress are read live: quotes must be minutes old,
 // the book's own line can stand alone, each leg carries the player's live read, and players in form rank higher.
 // "pregame-probability" (used while no game is live) ranks every line the book offers, main or alternate, by the
-// percentages the Player Props page shows (the best Over and best Under main-line price across books at a point,
-// normalized): its own line's, or that of a harder line it beats. Suggestions require an estimated chance of at
+// normalized two-sided main-line prices at each book): its own line's, or that of a harder line it beats.
+// Suggestions require a market reference of at
 // least 55% per pick at -500 or better (Smart pair and live-positive also need +100 or higher), highest first across all games.
 export function buildBestParlay({
   events = [], oddsByEvent = new Map(), book, markets = [], injured = new Set(), maxLegs = parlayRules.maxLegs,
@@ -1391,10 +1390,10 @@ export function buildBestParlay({
       const quotes = [];
       const seenBooks = new Set();
       for (const bookmaker of contextOnly ? [] : bookmakers) {
-        // Pre-game percentages come from every book's main lines alone, as on the Player Props page.
+        // Pre-game references come from each book's main lines alone.
         const bookMarkets = (bookmaker?.markets || []).filter(item => (pregame && !smart ? item?.key === market : marketKeys.includes(item?.key)) &&
           eligibleQuote(item, bookmaker));
-        if (bookMarkets.length && (!smart || bookmaker.key && !seenBooks.has(bookmaker.key))) {
+        if (bookMarkets.length && bookmaker.key && !seenBooks.has(bookmaker.key)) {
           quotes.push(playerLinesAcrossMarkets(bookMarkets, gameSubject));
           seenBooks.add(bookmaker.key);
         }
@@ -1407,11 +1406,11 @@ export function buildBestParlay({
         const selectedLines = liveOnly || pregame
           ? [...lines].filter(([, pair]) => contextOnly || pregame || (pair.over && pair.under)).map(([point, pair]) => ({ point, ...pair }))
           : [mainLine(lines, sideFilter, rankBy)];
-        // This player's Player Props percentages, for pre-game picks.
+        // This player's two-sided market references, for pre-game picks.
         const percentages = pregame && !smart ? playerPropsPercentages(quotes, key) : [];
         for (const main of selectedLines) {
           // At an integer line, two-way prices can be conditional on there being no push.
-          if (!main || smart && (main.point % 1 !== 0.5 || !contextOnly && (!main.over || !main.under))) continue;
+          if (!main || !supportedTotalLine(main.point) || smart && !contextOnly && (!main.over || !main.under)) continue;
           if (injured.has(key)) {
             skipped.add(key);
             continue;
