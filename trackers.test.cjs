@@ -891,13 +891,14 @@ test("live alert polling respects age confirmation and a break started during a 
   let onBreak = false, finish, requests = 0;
   const status = {}, coverage = {};
   const c = {
-    Date, JSON, Number, Object, Array, URLSearchParams,
+    Date, JSON, Number, Object, Array, URLSearchParams, tennisSupport,
     document: { hidden: false, documentElement: { classList: { contains: () => onBreak } },
       querySelector: selector => selector === "#age-gate" ? { hidden: true }
         : selector === "#livepick-status" ? status : selector === "#livepick-coverage" ? coverage : null },
     window: { wiselyPremium: true, setInterval() {} }, navigator: {}, console,
     localStorage: { getItem: key => saved.get(key) || null, setItem: (key, value) => saved.set(key, value) },
     settings: { alerts: { livepick: false }, parlayBook: "draftkings" },
+    playerSearch: require("./player-search.js"), trackerStorageKey: "trackers", trackers: [],
     sportsbookTitles: new Map([["draftkings", "DraftKings"]]), trackerStats: { PTS: { short: "PTS" } },
     marketToTrackerStatBySport: { basketball_nba: { player_points: "PTS" } },
     getJson: () => { requests++; return new Promise(resolve => { finish = resolve; }); },
@@ -918,6 +919,22 @@ test("live alert polling respects age confirmation and a break started during a 
   await pending;
   assert.equal(messages.length, 0);
   assert.equal(status.textContent, undefined, "a completed scan must not post while the user is on a break");
+  onBreak = false;
+  const pendingChange = alerts.pollLivePickAlerts();
+  c.settings.livePickLegs = 2;
+  const fresh = new Date().toISOString();
+  const pick = { sport: "basketball_nba", eventId: "game1", player: "Player", market: "player_points",
+    home: "Home", away: "Away", start: fresh, side: "over", line: 18.5, price: 1.8, current: 18, near: true,
+    quotedAt: fresh, boxFetchedAt: fresh };
+  finish({ alerts: [pick], unavailable: [], coverage: {} });
+  await pendingChange;
+  assert.equal(messages.length, 0, "a changed preference applies to a scan already in flight");
+  assert.match(status.textContent, /waiting for 1 more eligible pick/i);
+  const pendingPair = alerts.pollLivePickAlerts();
+  finish({ alerts: [pick, { ...pick, player: "Second Player" }], unavailable: [], coverage: {} });
+  await pendingPair;
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0][2].ticket.picks.length, 2);
 });
 
 test("live alert status explains provider quota exhaustion and clears after recovery", async () => {
@@ -984,7 +1001,7 @@ test("live alerts send one pick and share a cooldown between tabs", async () => 
     };
     const alert = runInNewContext(`${slice("    const livePickSeenKey =", "    // Keep other tabs")}\n({ pollLivePickAlerts })`, c);
     c.settings.alerts.livepick = true;
-    return alert;
+    return { ...alert, settings: c.settings };
   };
   const first = makeTab(), second = makeTab();
   await first.pollLivePickAlerts();
@@ -1011,6 +1028,28 @@ test("live alerts send one pick and share a cooldown between tabs", async () => 
   assert.equal(messages.length, 2, "a new alert can appear after 30 seconds");
   assert.equal(messages[1][2].ticket.pick.line, 23.5);
   assert.equal(messages[1][2].ticket.picks, undefined, "only one pick is included when more are available");
+  first.settings.livePickLegs = 2;
+  phase = -1;
+  now += 30_000;
+  await first.pollLivePickAlerts();
+  assert.equal(messages.length, 2, "a two-pick alert waits for two distinct eligible subjects");
+  phase = 2;
+  await first.pollLivePickAlerts();
+  assert.equal(messages.length, 3);
+  assert.equal(messages[2][2].ticket.picks.length, 2);
+  assert.equal(messages[2][2].ticket.picks[0].player, "Second Player");
+  assert.equal(messages[2][2].ticket.picks[1].market, "player_rebounds");
+  first.settings.livePickLegs = 3;
+  phase = 2;
+  now += 30_000;
+  await first.pollLivePickAlerts();
+  assert.equal(messages.length, 3, "a three-pick alert waits when too few subjects are eligible");
+  phase = 3;
+  await first.pollLivePickAlerts();
+  assert.equal(messages.length, 4);
+  assert.equal(messages[3][2].ticket.picks.length, 3);
+  assert.equal(messages[3][2].ticket.picks[0].player, "Third Player");
+  assert.match(messages[3][1], /Live parlay/);
 });
 
 const over = { key: "over", name: "Test Player", sport: "basketball_nba", stat: "PTS", target: 25 };

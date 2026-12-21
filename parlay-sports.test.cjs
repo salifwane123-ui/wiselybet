@@ -508,6 +508,39 @@ test("saved settings open on Standard unless Smart pair was picked from the menu
   assert.equal(read({ parlayStrategy: "bogus", parlayStrategyChosen: true }).parlayStrategy, "standard");
 });
 
+test("live alert pick count is selectable, saved, and restored in settings", () => {
+  const $ = require("cheerio").load(html);
+  assert.deepEqual($("#set-livepick-legs option").map((_, option) => $(option).val()).get(), ["1", "2", "3"]);
+  const controls = new Map(), storage = new Map();
+  const c = {
+    localStorage: { getItem: key => storage.get(key) || null, setItem: (key, value) => storage.set(key, value) },
+    document: { querySelector(selector) {
+      if (!controls.has(selector)) controls.set(selector, { addEventListener(type, handler) { this[type] = handler; } });
+      return controls.get(selector);
+    } },
+    showBanner: message => { c.message = message; }, applyVolume() {}, pollLivePickAlerts() {},
+    changeSetting(update) { update(); storage.set("courtside.settings.v1", JSON.stringify(c.settings)); }
+  };
+  runInNewContext(slice(html, "    const settingsKey = ", "    let settings = readSettings();") +
+    "this.settings = readSettings(); this.readSettings = readSettings;", c);
+  runInNewContext(slice(html, "    function syncSettingsForm(", "    function applyVolume()") +
+    slice(html, "      document.querySelector(\"#set-livepick-legs\").addEventListener(", "      document.querySelector(\"#set-odds\")") +
+    slice(html, "    function livePickLegCount()", "    function livePickStat("), c);
+  c.syncSettingsForm();
+  assert.equal(controls.get("#set-livepick-legs").value, "1");
+  controls.get("#set-livepick-legs").change({ target: { value: "3" } });
+  assert.equal(c.readSettings().livePickLegs, 3);
+  c.settings = c.readSettings();
+  c.syncSettingsForm();
+  assert.equal(controls.get("#set-livepick-legs").value, "3");
+  controls.get("#set-livepick-legs").change({ target: { value: "4" } });
+  assert.equal(c.readSettings().livePickLegs, 3);
+  assert.match(c.message, /choose one, two, or three/i);
+  c.settings.livePickLegs = 99;
+  c.syncSettingsForm();
+  assert.equal(controls.get("#set-livepick-legs").value, "1");
+});
+
 test("client selected game mode gates all legs and replacements and pauses below two", () => {
   const c = { parlayAlerts, parlayLegTarget: () => 8, bestParlayPool: data => [...data.legs, ...(data.alternates || [])],
     isBestParlayRemoved: () => false, liveLegRead: leg => leg.read };

@@ -4456,7 +4456,10 @@
                   <label class="settings-row"><span>Injury reports</span><input type="checkbox" id="set-alert-injury"></label>
                   <label class="settings-row"><span>Goal reached</span><input type="checkbox" id="set-alert-score"></label>
                   <label class="settings-row"><span>Live pick signals</span><input type="checkbox" id="set-alert-livepick"></label>
-                  <p id="livepick-status" class="settings-note">Checks supported markets while this page is open. Signals are unreviewed and odds may change. Each alert contains one pick, with at least 30 seconds between alerts; tracked picks are skipped.</p>
+                  <label class="settings-row"><span>Picks per live alert</span>
+                    <select id="set-livepick-legs"><option value="1">1 pick</option><option value="2">2 picks (parlay)</option><option value="3">3 picks (parlay)</option></select>
+                  </label>
+                  <p id="livepick-status" class="settings-note">Checks supported markets while this page is open. Signals are unreviewed and odds may change. Alerts wait for the selected number of picks, with at least 30 seconds between alerts; tracked picks are skipped.</p>
                   <details class="settings-note"><summary>Live signal coverage</summary><p id="livepick-coverage">Whole-number lines are not covered. Choose a sportsbook to see supported markets.</p></details>
                   <label class="settings-row"><span>New parlay suggestions (paused)</span><input type="checkbox" id="set-alert-suggestion"></label>
                   <p class="settings-note">Suggestion alerts are paused; this preference is saved. Enable Push to this phone for other alerts when the app is closed.</p>
@@ -5248,6 +5251,7 @@
       muted: false,
       volume: 100,
       alerts: { court: true, foul: true, injury: true, score: true, livepick: true, suggestion: true },
+      livePickLegs: 1,
       oddsFormat: "american",
       theme: "dark",
       parlaySport: "all",
@@ -15538,6 +15542,7 @@
       for (const kind of ["court", "foul", "injury", "score", "livepick", "suggestion"]) {
         document.querySelector(`#set-alert-${kind}`).checked = settings.alerts[kind] !== false;
       }
+      document.querySelector("#set-livepick-legs").value = String(livePickLegCount());
       document.querySelector("#set-odds").value = settings.oddsFormat;
       document.querySelector("#set-theme").value = settings.theme;
       document.querySelector("#set-reminder").value = [0, 30, 60, 120].includes(Number(settings.reminder)) ? String(Number(settings.reminder)) : "60";
@@ -15583,6 +15588,16 @@
       for (const kind of ["court", "foul", "injury", "score", "livepick", "suggestion"]) {
         document.querySelector(`#set-alert-${kind}`).addEventListener("change", e => changeSetting(() => { settings.alerts[kind] = e.target.checked; }));
       }
+      document.querySelector("#set-livepick-legs").addEventListener("change", e => {
+        const count = Number(e.target.value);
+        if (![1, 2, 3].includes(count)) {
+          showBanner("Choose one, two, or three picks per live alert.");
+          syncSettingsForm();
+          return;
+        }
+        changeSetting(() => { settings.livePickLegs = count; });
+        void pollLivePickAlerts();
+      });
       document.querySelector("#set-odds").addEventListener("change", e => changeSetting(() => { settings.oddsFormat = e.target.value; }, true));
       document.querySelector("#set-theme").addEventListener("change", e => changeSetting(() => { settings.theme = e.target.value; }));
       document.querySelector("#set-reminder").addEventListener("change", e => changeSetting(() => { settings.reminder = Number(e.target.value); }));
@@ -15769,6 +15784,9 @@
       JSON.stringify(picks.map(pick => livePickKey(book, pick)).sort());
     const livePickNextAlert = "_nextAlertAt30s";
     const legacyLivePickNextAlert = "_nextAlertAt";
+    function livePickLegCount() {
+      return [1, 2, 3].includes(settings.livePickLegs) ? settings.livePickLegs : 1;
+    }
     function livePickStat(pick) {
       return tennisSupport.isTennis(pick.sport) && pick.market === "totals" ? "TGAMES" :
         marketToTrackerStatBySport[pick.sport]?.[pick.market];
@@ -15934,7 +15952,8 @@
           : data.unavailable.length
             ? `Some sports could not be checked: ${data.unavailable.join(", ")}. Signals cover supported markets only and are not reviewed.`
             : "Checking supported markets about every 15 seconds while this page is open. Signals are unreviewed; odds and availability can change.";
-        livePickStatus.textContent += " Each alert contains one pick, with at least 30 seconds between alerts; tracked picks are skipped.";
+        const count = livePickLegCount();
+        livePickStatus.textContent += ` Each alert contains ${count} ${count === 1 ? "pick" : "picks in one parlay"}, with at least 30 seconds between alerts; tracked picks are skipped.`;
         livePickCoverage.textContent = `Whole-number lines are not covered. Tennis signals cover verified match totals only. Supported markets: ${Object.entries(data.coverage)
           .filter(([, markets]) => Array.isArray(markets))
           .map(([sport, markets]) => `${sport}: ${markets.join(", ")}`).join("; ")}. Availability varies by provider.`;
@@ -15956,9 +15975,19 @@
         const candidates = data.alerts.filter(item => validLivePick(item) && livePickFresh(item) &&
           !seen[livePickKey(book, item)] && !livePickAlreadyTracked(item, tracked));
         candidates.sort((a, b) => Number(b.near) - Number(a.near));
-        const pick = candidates[0];
-        if (!pick) return;
-        seen[livePickKey(book, pick)] = now + 30 * 60_000;
+        const picks = [], subjects = [];
+        for (const candidate of candidates) {
+          if (livePickAlreadyTracked(candidate, subjects)) continue;
+          picks.push(candidate);
+          subjects.push({ name: candidate.player, sport: candidate.sport, eventId: candidate.eventId,
+            stat: livePickStat(candidate) });
+          if (picks.length === count) break;
+        }
+        if (picks.length < count) {
+          livePickStatus.textContent += ` Waiting for ${count - picks.length} more eligible ${count - picks.length === 1 ? "pick" : "picks"}.`;
+          return;
+        }
+        for (const pick of picks) seen[livePickKey(book, pick)] = now + 30 * 60_000;
         const entries = Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, 500);
         const history = Object.fromEntries(entries);
         delete history[legacyLivePickNextAlert];
@@ -15968,10 +15997,13 @@
           console.warn("Live pick alert history could not be saved:", error);
           throw new Error("Alert history could not be saved.");
         }
-        const stat = trackerStats[livePickStat(pick)].short;
-        const reason = pick.near ? `${pick.current} ${stat}; one more needed` : `${pick.current} ${stat}; positive live context`;
-        pushNotification("livepick", `Live signal: ${pick.player} ${pick.side === "under" ? "Under" : "Over"} ${pick.line} ${stat} (${reason}). Unreviewed; odds may change.`,
-          { ticket: { book, pick, createdAt: now } });
+        const descriptions = picks.map(pick => {
+          const stat = trackerStats[livePickStat(pick)].short;
+          const reason = pick.near ? `${pick.current} ${stat}; one more needed` : `${pick.current} ${stat}; positive live context`;
+          return `${pick.player} ${pick.side === "under" ? "Under" : "Over"} ${pick.line} ${stat} (${reason})`;
+        });
+        pushNotification("livepick", `${count === 1 ? "Live signal" : "Live parlay"}: ${descriptions.join(" · ")}. Unreviewed; odds${count === 1 ? "" : " and parlay eligibility"} may change.`,
+          { ticket: count === 1 ? { book, pick: picks[0], createdAt: now } : { book, picks, createdAt: now } });
       };
       try {
         if (navigator.locks?.request) await navigator.locks.request("wiselybet-live-pick-scan", { ifAvailable: true }, lock => lock ? scan() : null);
@@ -15993,6 +16025,7 @@
         settings = readSettings();
         applyTheme();
         applyVolume();
+        if (!embedMode && !settingsPanel.hidden) syncSettingsForm();
         if (settings.parlayBook !== previous.parlayBook || settings.parlaySport !== previous.parlaySport ||
             JSON.stringify(settings.parlaySports) !== JSON.stringify(previous.parlaySports) || settings.parlaySide !== previous.parlaySide ||
             settings.parlayGames !== previous.parlayGames || settings.parlayStrategy !== previous.parlayStrategy ||
