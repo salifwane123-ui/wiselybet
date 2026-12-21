@@ -4459,7 +4459,7 @@
                   <label class="settings-row"><span>Picks per live alert</span>
                     <select id="set-livepick-legs"><option value="1">1 pick</option><option value="2">2 picks (parlay)</option><option value="3">3 picks (parlay)</option></select>
                   </label>
-                  <p id="livepick-status" class="settings-note">Checks supported markets while this page is open. Signals are unreviewed and odds may change. Alerts wait for the selected number of picks, with at least 30 seconds between alerts; tracked picks are skipped.</p>
+                  <p id="livepick-status" class="settings-note">Checks supported markets while this page is open. Signals are unreviewed and odds may change. Alerts wait for the selected number of picks, with at least 1 minute 30 seconds between alerts; tracked picks are skipped.</p>
                   <details class="settings-note"><summary>Live signal coverage</summary><p id="livepick-coverage">Whole-number lines are not covered. Choose a sportsbook to see supported markets.</p></details>
                   <label class="settings-row"><span>New parlay suggestions (paused)</span><input type="checkbox" id="set-alert-suggestion"></label>
                   <p class="settings-note">Suggestion alerts are paused; this preference is saved. Enable Push to this phone for other alerts when the app is closed.</p>
@@ -15782,7 +15782,8 @@
     const livePickKey = (book, pick) => JSON.stringify([book, pick.sport, pick.eventId, pick.player, pick.market, pick.side, pick.line]);
     const livePickTicketKey = (book, picks) => picks.length === 1 ? livePickKey(book, picks[0]) :
       JSON.stringify(picks.map(pick => livePickKey(book, pick)).sort());
-    const livePickNextAlert = "_nextAlertAt30s";
+    const livePickNextAlert = "_nextAlertAt90s";
+    const previousLivePickNextAlert = "_nextAlertAt30s";
     const legacyLivePickNextAlert = "_nextAlertAt";
     function livePickLegCount() {
       return [1, 2, 3].includes(settings.livePickLegs) ? settings.livePickLegs : 1;
@@ -15953,7 +15954,7 @@
             ? `Some sports could not be checked: ${data.unavailable.join(", ")}. Signals cover supported markets only and are not reviewed.`
             : "Checking supported markets about every 15 seconds while this page is open. Signals are unreviewed; odds and availability can change.";
         const count = livePickLegCount();
-        livePickStatus.textContent += ` Each alert contains ${count} ${count === 1 ? "pick" : "picks in one parlay"}, with at least 30 seconds between alerts; tracked picks are skipped.`;
+        livePickStatus.textContent += ` Each alert contains ${count} ${count === 1 ? "pick" : "picks in one parlay"}, with at least 1 minute 30 seconds between alerts; tracked picks are skipped.`;
         livePickCoverage.textContent = `Whole-number lines are not covered. Tennis signals cover verified match totals only. Supported markets: ${Object.entries(data.coverage)
           .filter(([, markets]) => Array.isArray(markets))
           .map(([sport, markets]) => `${sport}: ${markets.join(", ")}`).join("; ")}. Availability varies by provider.`;
@@ -15966,9 +15967,12 @@
           throw new Error("Alert history could not be read.");
         }
         const now = Date.now();
+        // Convert older deadlines to the new interval before discarding expired entries.
+        const previousDeadline = Number.isFinite(seen[previousLivePickNextAlert])
+          ? seen[previousLivePickNextAlert] + (seen[previousLivePickNextAlert] === seen[livePickNextAlert] ? 0 : 60_000) : 0;
+        if (Number.isFinite(seen[livePickNextAlert]) && seen[livePickNextAlert] > now || previousDeadline > now ||
+            Number.isFinite(seen[legacyLivePickNextAlert]) && seen[legacyLivePickNextAlert] - 30_000 > now) return;
         for (const [key, until] of Object.entries(seen)) if (!Number.isFinite(until) || until <= now) delete seen[key];
-        // The legacy deadline was two minutes after the last batch.
-        if (seen[livePickNextAlert] || seen[legacyLivePickNextAlert] - 90_000 > now) return;
         const storedTrackers = JSON.parse(localStorage.getItem(trackerStorageKey) || "null");
         if (storedTrackers !== null && !Array.isArray(storedTrackers)) throw new Error("Saved trackers could not be read.");
         const tracked = storedTrackers || trackers;
@@ -15991,7 +15995,8 @@
         const entries = Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, 500);
         const history = Object.fromEntries(entries);
         delete history[legacyLivePickNextAlert];
-        history[livePickNextAlert] = now + 30_000;
+        history[livePickNextAlert] = now + 90_000;
+        history[previousLivePickNextAlert] = history[livePickNextAlert];
         try { localStorage.setItem(livePickSeenKey, JSON.stringify(history)); }
         catch (error) {
           console.warn("Live pick alert history could not be saved:", error);
