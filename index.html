@@ -1447,8 +1447,10 @@
     html[data-theme="light"] .pick-visual { border-color: #9ab57d; background: #dbe8d5; color: #294631; }
     .tracker-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
     .tracker-top h3 { min-width: 0; margin: 0; overflow: hidden; font-size: .76rem; text-overflow: ellipsis; white-space: nowrap; }
-    .tracker-identity { position: relative; flex: 0 0 38px; width: 38px; height: 38px; }
-    .tracker-jersey-badge { position: absolute; right: -3px; bottom: -2px; display: grid; min-width: 17px; height: 16px; padding: 0 3px; place-items: center; border: 1px solid #d5e8bc; border-radius: 8px; background: #243c2b; color: #fff; font-size: .55rem; font-weight: 800; line-height: 1; }
+    .tracker-identity { position: relative; flex: 0 0 46px; width: 46px; height: 46px; }
+    .tracker-identity .pick-visual { width: 46px; height: 46px; }
+    .tracker-identity .pick-visual svg { width: 36px; height: 36px; }
+    .tracker-jersey-badge { position: absolute; right: -5px; bottom: -3px; display: grid; min-width: 31px; height: 24px; padding: 0 4px; place-items: center; border: 2px solid #fff; border-radius: 12px; background: #173324; color: #fff; font-size: max(.87rem, 13px); font-weight: 850; font-variant-numeric: tabular-nums; line-height: 1; }
     .tracker-court-dot { width: 12px; height: 12px; border-radius: 50%; background: #ff3b3b; box-shadow: 0 0 8px #ff3b3b, 0 0 0 3px rgba(255,59,59,.12); animation: court-dot-pulse 1.6s ease-in-out infinite; }
     .tracker-identity > .tracker-court-dot { position: absolute; z-index: 3; top: -5px; right: -5px; flex: 0 0 12px; border: 2px solid #4b0e12; }
     .tracker-top > h3 { flex: 1; }
@@ -3151,6 +3153,19 @@
     html[data-theme="light"] .tracker-insight strong { color: #26321e; }
     html[data-theme="light"] .tracker-insight p { color: #34402d; }
     html[data-theme="light"] .tracker-insight .tracker-insight-watch { color: #386078; }
+    #tracker-panel .tracker-top { flex-wrap: wrap; gap: 8px 10px; }
+    #tracker-panel .tracker-card-head .tracker-top h3 { flex: 1 1 125px; overflow: visible; font-size: max(1rem, 16px); line-height: 1.3; white-space: normal; overflow-wrap: anywhere; }
+    #tracker-panel .tracker-top h3 .tracker-header-text, #tracker-panel .tracker-game-row .tracker-header-text { width: auto; max-width: 100%; animation: none; }
+    #tracker-panel .tracker-game-row .tracker-header-slide { white-space: normal; overflow-wrap: anywhere; }
+    #tracker-panel .tracker-card-head .tracker-leg-game, #tracker-panel .tracker-clock,
+    #tracker-panel .tracker-card-head .tracker-stat-tag, #tracker-panel .tracker-score-label,
+    #tracker-panel .tracker-score .tracker-side { font-size: max(.8rem, 12px); }
+    #tracker-panel .tracker-card-head .tracker-remove, #tracker-panel .tracker-placement button { min-height: 36px; font-size: max(.85rem, 13px); }
+    #tracker-panel .tracker-card-head .tracker-remove { color: var(--monitor-text); }
+    #tracker-panel .tracker-target, #tracker-panel .tracker-progress-label, #tracker-panel .tracker-mini,
+    #tracker-panel .tracker-note, #tracker-panel .tracker-verdict p, #tracker-panel .tracker-recap,
+    #tracker-panel .tracker-report { font-size: max(.85rem, 13px); line-height: 1.45; }
+    #tracker-panel .tracker-mini strong { font-size: max(.9rem, 14px); }
     /* A short, non-interactive accent only when a visible pick receives a new score. */
     #tracker-panel .tracker-card.bumped { animation: tracker-score-ripple 1.15s ease-out both; }
     #tracker-panel .tracker-card.bumped.level-hit { animation-name: tracker-hit-ripple; }
@@ -15041,8 +15056,6 @@
           kind: tracker.stat === "ML" ? (tracker.name === "Draw" ? "game" : "team") : scoreTrackerStats[tracker.stat] || "player", demo: tracker.demo,
           onJersey: number => {
             title.setAttribute("aria-label", `${tracker.name}, jersey number ${number}, ${trackerStats[tracker.stat].short}`);
-          },
-          onPhotoJersey: number => {
             const badge = element("span", "tracker-jersey-badge", `#${number}`);
             badge.setAttribute("aria-hidden", "true");
             identity.append(badge);

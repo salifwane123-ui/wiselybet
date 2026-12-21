@@ -766,6 +766,28 @@ test("desktop tracker panel has an explicit viewport-safe height in the dashboar
   assert.ok(html.includes("html.embed #tracker-panel .tracker-window { max-height: 68dvh; }"));
 });
 
+test("tracker shows a verified jersey number even without a player photo", () => {
+  const node = (tag, className, text) => ({
+    tag, className, text, children: [], attrs: {},
+    append(child) { this.children.push(child); },
+    setAttribute(name, value) { this.attrs[name] = value; }
+  });
+  let options;
+  const title = node("h3", "", "Player");
+  const c = {
+    title, element: node, tracker: { name: "Player", sport: "americanfootball_nfl", stat: "REC" },
+    trackerStats: { REC: { short: "REC" } }, scoreTrackerStats: {},
+    createPickVisual(value) { options = value; return node("span", "pick-visual"); }
+  };
+  const identity = runInNewContext(`${slice('        const identity = element("span", "tracker-identity");', "        top.append(identity, title);")}\nidentity`, c);
+  assert.equal(identity.children.length, 1, "an unknown number has no badge");
+  options.onJersey("85");
+  assert.equal(identity.children[1].text, "#85");
+  assert.equal(identity.children[1].attrs["aria-hidden"], "true");
+  assert.equal(title.attrs["aria-label"], "Player, jersey number 85, REC");
+  assert.equal(options.onPhotoJersey, undefined, "loading a photo cannot duplicate the badge");
+});
+
 test("live alert rechecks the exact offer and opens a new tracker without expert review", async () => {
   const at = Date.parse("2026-12-19T20:00:00Z");
   class Clock extends Date { static now() { return at; } }
