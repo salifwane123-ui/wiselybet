@@ -14,7 +14,8 @@ const slice = (text, start, end) => {
   assert.ok(from >= 0 && to > from);
   return text.slice(from, to);
 };
-const supportedSports = ["basketball_nba", "icehockey_nhl", "basketball_wnba", ...Object.keys(soccerSupport.leagues)];
+const supportedSports = ["basketball_nba", "icehockey_nhl", "americanfootball_nfl", "americanfootball_ncaaf",
+  "baseball_mlb", "basketball_wnba", ...Object.keys(soccerSupport.leagues)];
 const pickEstimateCode = slice(html, "    function parlayPickEstimate(", "    function createParlayEvidence(");
 
 test("live alert scanning discovers tennis and Champions League without changing parlay sports", async () => {
@@ -741,6 +742,43 @@ test("tennis preference survives unavailable and changing tournaments and expand
   c.settings.parlaySports = ["tennis_atp_old"];
   assert.deepEqual(Array.from(c.bestParlaySports()), ["tennis"]);
   assert.equal(c.bestParlaySport(), "tennis_wta_new");
+});
+
+test("college football and tennis can be selected without including unselected tournaments", () => {
+  const { context: c, options } = setup({ parlaySports: ["americanfootball_ncaaf", "tennis"] });
+  c.supportedSports = [...supportedSports, "tennis_atp_open", "tennis_wta_open"];
+  c.playerPropSports.americanfootball_ncaaf = { title: "College football player prop odds", markets: [] };
+  c.fillBestParlaySportCheckboxes();
+  assert.equal(options.querySelectorAll().find(box => box.dataset.sport === "americanfootball_ncaaf").checked, true);
+  assert.equal(options.querySelectorAll().find(box => box.dataset.sport === "tennis").checked, true);
+  assert.equal(c.bestParlaySport(), "americanfootball_ncaaf,tennis_atp_open,tennis_wta_open");
+  assert.ok(c.bestParlayStatOptions().some(choice => choice.value === "match_winner"));
+
+  c.supportedSports = [...supportedSports];
+  c.settings.parlaySports = c.availableParlaySports().filter(sport => sport !== "tennis");
+  assert.notEqual(c.bestParlaySport(), "all", "excluding tennis must stay explicit even before tournaments are loaded");
+  assert.ok(c.bestParlaySport().includes("americanfootball_ncaaf"));
+});
+
+test("all-sports requests discover tennis without expanding explicitly selected other sports", async () => {
+  const start = server.indexOf('      if (url.searchParams.get("sport") === "all" && !url.searchParams.has("sports")');
+  const end = server.indexOf("      const strategy =", start);
+  assert.ok(start >= 0 && end > start);
+  const code = `(async () => { ${server.slice(start, end)} })()`;
+  for (const [query, expected] of [
+    ["sport=all", true], ["sport=tennis_atp_open", true],
+    ["sport=all&sports=americanfootball_ncaaf,tennis_wta_open", true],
+    ["sport=americanfootball_ncaaf", false], ["sport=all&sports=americanfootball_ncaaf", false]
+  ]) {
+    let fetched = 0, registered = 0;
+    await runInNewContext(code, {
+      url: new URL(`https://example.test/?${query}`),
+      fetchOddsApi: async endpoint => { assert.equal(endpoint, "sports/"); fetched++; return []; },
+      registerTennisSports: () => { registered++; }
+    });
+    assert.equal(fetched, Number(expected), query);
+    assert.equal(registered, Number(expected), query);
+  }
 });
 
 test("checkboxes enable any combination, all toggles every sport, and partial selection is indeterminate", () => {

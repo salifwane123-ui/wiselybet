@@ -2291,7 +2291,8 @@ const server = createServer(async (request, response) => {
     }
 
     if (url.pathname === "/api/best-parlay") {
-      if (tennisSupport.isTennis(url.searchParams.get("sport")) ||
+      if (url.searchParams.get("sport") === "all" && !url.searchParams.has("sports") ||
+          tennisSupport.isTennis(url.searchParams.get("sport")) ||
           String(url.searchParams.get("sports") || "").split(",").some(tennisSupport.isTennis)) {
         registerTennisSports(await fetchOddsApi("sports/"));
       }

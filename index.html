@@ -2276,6 +2276,7 @@
     .bp-sub { display: none; margin: 2px 0 0; overflow: hidden; color: var(--muted); font-size: .68rem; text-overflow: ellipsis; white-space: nowrap; }
     .bp-pickers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
     .bp-period-note { flex-basis: 100%; color: var(--muted); font-size: .68rem; }
+    .bp-sport-note { color: var(--muted); font-size: .68rem; line-height: 1.4; }
     .best-parlay.is-unavailable .bp-config { display: none; }
     .bp-select { width: auto; max-width: 100%; height: 30px; min-height: 0; padding: 0 4px 0 8px; border: 1px solid rgba(201,239,91,.32); border-radius: 8px; background: #121611; color: #e7f7b0; font-size: .74rem; font-weight: 700; color-scheme: dark; cursor: pointer; }
     .bp-select:hover { border-color: rgba(201,239,91,.6); }
@@ -4384,6 +4385,7 @@
                 <span class="bp-field-label">Sports</span>
                 <button id="bp-sport-toggle" type="button" class="bp-select" popovertarget="bp-sport-select" aria-controls="bp-sport-select" aria-expanded="false">All sports</button>
                 <fieldset id="bp-sport-select" class="bp-sport-select" popover><legend>Sports for suggestions</legend><div class="bp-sport-options"></div></fieldset>
+                <small class="bp-sport-note">Tennis suggestions are pre-game only. Select Upcoming or Both; availability varies by tournament and sportsbook.</small>
               </div>
               <div class="bp-field">
                 <label for="bp-book">Sportsbook</label>
@@ -6218,7 +6220,7 @@
       const available = supportedSports.filter(sport => !isSoccer(sport) || soccerSupport.leagues[sport].props);
       const sports = available.filter(sport => selected.includes(tennisSupport.isTennis(sport) ? "tennis" : sport));
       if (!sports.length) return "";
-      return sports.length === available.length ? "all" : sports.sort().join(",");
+      return selected.length === availableParlaySports().length ? "all" : sports.sort().join(",");
     }
     function availableParlaySports() {
       return [...supportedSports.filter(sport => !tennisSupport.isTennis(sport) && (!isSoccer(sport) || soccerSupport.leagues[sport].props)), "tennis"];

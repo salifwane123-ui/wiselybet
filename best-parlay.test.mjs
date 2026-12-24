@@ -166,6 +166,20 @@ test("tennis pregame suggestions only offer actual winner sides and half-game to
   assert.equal(run("all", { ...event, live: true }).legs.length, 0);
 });
 
+test("college football offers qualifying pregame player props", () => {
+  const sport = "americanfootball_ncaaf";
+  const event = game("college", now + hour);
+  const market = { player_pass_yds: [["Quarterback", 225.5, ...prices(0.7)]] };
+  const data = eventOdds({ draftkings: market, fanduel: market });
+  const result = buildBestParlay({
+    events: [event], oddsByEvent: new Map([[event.id, { data, fetchedAt: now }]]),
+    book: "draftkings", sport, markets: bestParlayMarkets[sport], now, rankBy: "pregame-probability"
+  });
+  assert.equal(result.legs[0]?.player, "Quarterback");
+  assert.equal(result.legs[0]?.market, "player_pass_yds");
+  assert.equal(result.legs[0]?.side, "over");
+});
+
 test("tennis parlay reviews never settle live totals or model match-winner lines", () => {
   const sport = "tennis_atp_open";
   bestParlayMarkets[sport] = ["match_winner", "totals"];
