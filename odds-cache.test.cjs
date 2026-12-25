@@ -134,21 +134,21 @@ test("near-game cache lasts eight minutes, but expires exactly when the game sta
     await c.fetchOddsApi(endpoint, params);
     assert.equal(requests.length, 2);
     if (untilStart === ttl) {
-      advance(minute - 1);
+      advance(30_000 - 1);
       await c.fetchOddsApi(endpoint, params);
       assert.equal(requests.length, 2);
       advance(1);
       await c.fetchOddsApi(endpoint, params);
-      assert.equal(requests.length, 3, "the former pre-game entry now expires every minute");
+      assert.equal(requests.length, 3, "the former pre-game entry now expires every 30 seconds");
     }
   }
 });
 
-test("live, unknown-start and empty prices retry after sixty seconds", async () => {
-  for (const options of [{ start: initialTime }, { start: "unknown" }, { empty: true }]) {
+test("live prices retry after 30 seconds; unknown-start and empty upcoming prices retain their one-minute cache", async () => {
+  for (const [options, ttl] of [[{ start: initialTime }, 30_000], [{ start: "unknown" }, minute], [{ empty: true }, minute]]) {
     const { context: c, requests, advance } = await setup(options);
     await c.fetchOddsApi(endpoint, params);
-    advance(minute - 1);
+    advance(ttl - 1);
     await c.fetchOddsApi(endpoint, params);
     assert.equal(requests.length, 1);
     advance(1);
@@ -177,7 +177,7 @@ test("identical live pricing is shared across ranking modes without extending fr
   const { context: c, requests, advance } = await setup({ start: initialTime });
   const event = { id: "test-event" };
   await c.parlayEventOdds("basketball_nba", event, "fanduel", true, initialTime, "live-positive");
-  advance(minute - 1);
+  advance(30_000 - 1);
   await c.parlayEventOdds("basketball_nba", event, "draftkings", true, initialTime, "live-performance");
   assert.equal(requests.length, 1);
   advance(1);

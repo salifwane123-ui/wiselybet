@@ -6197,8 +6197,8 @@
     // The server picks the legs (/api/best-parlay); this code shows them, links each leg to the sportsbook and tracks them.
     const parlayLegCounts = [2, 3, 4, 5, 6, 7, 8];
     const bestParlayRefreshMs = 3 * 60_000;
-    // Live legs carry the game clock and box score, so they refresh about every minute.
-    const bestParlayLiveRefreshMs = 55_000;
+    // Live suggestions carry the game clock and box score.
+    const bestParlayLiveRefreshMs = 30_000;
     const liveSkipWords = {
       behind: "behind the pace",
       ahead: "ahead of the line for Under",
@@ -6701,9 +6701,8 @@
     function refreshBestParlayIfOld() {
       const state = bestParlayState;
       if (state.loading || document.hidden || !bestParlaySport() || !bestParlayBook()) return;
-      // Live picks, games that have started, or pre-game picks waiting for a game to go live change by the minute.
-      const live = ["live-positive", "live-performance", "pregame-probability"].includes(state.data?.rankBy) || state.data?.live || bestParlayPool(state.data).some(legStarted);
-      if (Date.now() - state.loadedAt > (live ? bestParlayLiveRefreshMs : bestParlayRefreshMs)) void loadBestParlay();
+      const live = bestParlayGames() !== "upcoming" || ["live-positive", "live-performance", "pregame-probability"].includes(state.data?.rankBy) || state.data?.live || bestParlayPool(state.data).some(legStarted);
+      if (Date.now() - state.loadedAt >= (live ? bestParlayLiveRefreshMs : bestParlayRefreshMs)) void loadBestParlay();
     }
 
     function parlayPickEstimate(leg) {
@@ -16543,7 +16542,7 @@
       window.setInterval(() => {
         if (!document.hidden) void loadLiveScores();
       }, liveScoreRefreshIntervalMs);
-      window.setInterval(refreshBestParlayIfOld, 60_000);
+      window.setInterval(refreshBestParlayIfOld, 1_000);
       window.setInterval(() => {
         if (!document.hidden &&
             !playerPicksElement.hidden &&

@@ -18,6 +18,55 @@ const supportedSports = ["basketball_nba", "icehockey_nhl", "americanfootball_nf
   "baseball_mlb", "basketball_wnba", ...Object.keys(soccerSupport.leagues)];
 const pickEstimateCode = slice(html, "    function parlayPickEstimate(", "    function createParlayEvidence(");
 
+test("live suggestions refresh after 30 seconds, including empty or failed results", () => {
+  let now = 30_000, calls = 0, games = "live";
+  const c = {
+    Date: class extends Date { static now() { return now; } },
+    document: { hidden: false },
+    bestParlayState: { loadedAt: 1, data: null, loading: false },
+    bestParlaySport: () => "basketball_nba", bestParlayBook: () => "fanduel",
+    bestParlayGames: () => games, bestParlayPool: () => [], legStarted: () => false,
+    loadBestParlay: () => { calls++; }
+  };
+  runInNewContext(slice(html, "    const parlayLegCounts =", "    const liveSkipWords =") +
+    slice(html, "    function refreshBestParlayIfOld(", "    function parlayPickEstimate("), c);
+  c.refreshBestParlayIfOld();
+  assert.equal(calls, 0);
+  now++;
+  c.refreshBestParlayIfOld();
+  assert.equal(calls, 1);
+  c.bestParlayState.loading = true;
+  c.refreshBestParlayIfOld();
+  assert.equal(calls, 1);
+  c.bestParlayState.loading = false;
+  c.document.hidden = true;
+  c.refreshBestParlayIfOld();
+  assert.equal(calls, 1);
+  c.document.hidden = false;
+  games = "upcoming";
+  c.refreshBestParlayIfOld();
+  assert.equal(calls, 1);
+  assert.match(html, /window\.setInterval\(refreshBestParlayIfOld, 1_000\)/);
+});
+
+test("single and cross-sport live suggestion caches expire after 30 seconds", async () => {
+  const ttls = [];
+  const c = {
+    parlayRules: { maxGames: 8 }, bestParlayMarkets: { basketball_nba: [], icehockey_nhl: [] },
+    parlayLastGood: new Map(), cachedValue: () => null,
+    cached: async (key, ttl, fn) => { ttls.push({ key, ttl }); return fn(); },
+    buildParlayResponse: async sport => ({ sport, legs: [], alternates: [] }),
+    combineBestParlays: () => ({ legs: [], alternates: [] }), console
+  };
+  runInNewContext(slice(server, "async function bestParlayFor(", "const rateWindowMs"), c);
+  for (const gameFilter of ["live", "both", "upcoming"]) {
+    ttls.length = 0;
+    await c.bestParlayForAllSports("fanduel", true, "all", "live-performance", ["basketball_nba", "icehockey_nhl"], gameFilter);
+    assert.equal(ttls.length, 3);
+    assert.ok(ttls.every(entry => entry.ttl === (gameFilter === "upcoming" ? 60_000 : 30_000)));
+  }
+});
+
 test("live alert scanning discovers tennis and Champions League without changing parlay sports", async () => {
   const now = Date.now(), scanned = [];
   let discoveryFails = false;

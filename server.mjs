@@ -855,7 +855,7 @@ function eventOddsTtlMs(entry, now = Date.now()) {
   // Empty markets retry promptly; pre-game caching must end when the game starts.
   const duration = hasPrices && start > entry.fetchedAt
     ? Math.min(propsTtlMs(start, entry.fetchedAt), 15 * 60_000, start - entry.fetchedAt)
-    : cacheTtlMs.props;
+    : Number.isFinite(start) && start <= entry.fetchedAt ? 30_000 : cacheTtlMs.props;
   const providerExpiry = Date.parse(entry.data?.oddsExpiresAt);
   return Math.max(0, Math.min(entry.fetchedAt + duration, Number.isFinite(providerExpiry) ? providerExpiry : Infinity) - now);
 }
@@ -1231,7 +1231,7 @@ async function bestParlayFor(sport, book, premium, options = {}) {
   const fresh = cachedValue(key);
   if (fresh) return fresh;
   try {
-    const value = await cached(key, 60_000, () => buildParlayResponse(sport, book, premium, { maxGames, includeScore, sideFilter, rankBy, gameFilter, smart, totals, period, timeZone, stat, moneyline }));
+    const value = await cached(key, rankBy === "live-performance" && gameFilter !== "upcoming" ? 30_000 : 60_000, () => buildParlayResponse(sport, book, premium, { maxGames, includeScore, sideFilter, rankBy, gameFilter, smart, totals, period, timeZone, stat, moneyline }));
     parlayLastGood.set(key, value);
     return value;
   } catch (error) {
@@ -1318,7 +1318,7 @@ async function bestParlayForAllSports(book, premium, sideFilter = "all", rankBy 
       sportsIncluded: ranked.map(result => result.sport),
       sportsUnavailable: unavailable
     };
-    const saved = await cached(key, 60_000, async () => value);
+    const saved = await cached(key, rankBy === "live-performance" && gameFilter !== "upcoming" ? 30_000 : 60_000, async () => value);
     parlayLastGood.set(key, saved);
     return saved;
   } catch (error) {
