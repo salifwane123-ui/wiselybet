@@ -5,6 +5,7 @@ const { join } = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { runInNewContext } = require("node:vm");
 const tennisSupport = require("./tennis.js");
+const basketballTracking = require("./basketball-tracking.js");
 
 const html = readFileSync(join(__dirname, "index.html"), "utf8");
 function slice(start, end) {
@@ -99,6 +100,60 @@ const page = runInNewContext(`${code}
   disableParlaySuggestions, bestParlayOutcomeText, bestParlayLegText, createLiveNow, measureTrackerHeader });`, context);
 // Objects made inside the vm have their own prototypes; compare plain copies.
 const plain = value => JSON.parse(JSON.stringify(value));
+
+test("NBA and NFL board markets select their matching tracker stat and line", () => {
+  const c = { soccerSupport: { leagues: {} }, Object };
+  const config = runInNewContext(`${slice("    const trackerStats = {", "    const baseballPitcherStats = new Set(")}
+    ({ trackerStats, trackerStatsBySport, marketToTrackerStatBySport })`, c);
+  const node = tag => ({ tag, value: "", children: [], listeners: {}, dataset: {},
+    classList: { toggle() {}, remove() {} }, setAttribute() {},
+    append(...items) { this.children.push(...items); },
+    addEventListener(name, fn) { this.listeners[name] = fn; } });
+  Object.assign(c, config, { element: node, document: { createElement: node },
+    syncTrackButtons() {}, isScoreStat: stat => ["GPTS", "TPTS"].includes(stat) });
+  runInNewContext(slice("    function createTrackControls(", "    // Adds a pick to a parlay"), c);
+  const markets = {
+    basketball_nba: { player_threes: "3PM", player_blocks: "BLK", player_steals: "STL",
+      player_turnovers: "TO", player_points_rebounds_assists: "PRA" },
+    americanfootball_nfl: { player_pass_yds: "PYD", player_pass_tds: "PTD", player_pass_completions: "PCMP",
+      player_pass_attempts: "PATT", player_pass_interceptions: "PINT", player_rush_yds: "RYD",
+      player_rush_tds: "RTD", player_rush_attempts: "RATT", player_receptions: "REC",
+      player_reception_yds: "RECYD", player_reception_tds: "RECTD", player_pass_rush_yds: "PRYD",
+      player_rush_reception_yds: "RRYD", player_anytime_td: "TD" }
+  };
+  for (const [sport, entries] of Object.entries(markets)) {
+    for (const [market, stat] of Object.entries(entries)) {
+      const { form } = c.createTrackControls({ player: "Player", lines: [{ point: 2.5 }] }, sport, "e1", market);
+      assert.equal(form.children.find(item => item.tag === "select").value, stat, market);
+      assert.equal(form.children.find(item => item.tag === "input").value, stat === "TD" ? "1" : "3", market);
+    }
+  }
+});
+
+test("basketball tracker reads additional ESPN stats and waits for missing final data", () => {
+  const snapshots = new Map();
+  const c = { tennisSupport, basketballTracking, trackerSnapshots: snapshots, trackers: [], parlays: [],
+    isSoccer: () => false, isFootballSport: () => false, isUnderPick: () => false,
+    isScoreStat: () => false, normalizeTeamName: value => value, scoreTrackerStats: {},
+    gameMinutesRemaining: () => 20, saveTrackers() {} };
+  runInNewContext(slice("    function trackerReview(", "    const trackerSnapshots ="), c);
+  runInNewContext(slice("    function trackerUpdatesEnabled(", "    // Packs the tracking windows"), c);
+  const stats = { "3PT": "3-8", BLK: "2", STL: "1", TO: "4", PTS: "22", REB: "7", AST: "5" };
+  const game = values => ({ state: "in", teams: [{ players: [{ name: "Player", onCourt: true,
+    stats: Object.entries(values).map(([label, value]) => ({ label, value })) }] }] });
+  for (const [stat, expected] of [["3PM", 3], ["BLK", 2], ["STL", 1], ["TO", 4], ["PRA", 34]]) {
+    const tracker = { key: stat, sport: "basketball_nba", name: "Player", stat, target: expected + 1 };
+    c.updateTracker(tracker, game(stats), "", { silent: true });
+    assert.equal(snapshots.get(stat).current, expected);
+    assert.equal(c.trackerStartValue(tracker, game(stats), snapshots.get(stat), stats, null), expected);
+    const missing = { ...stats };
+    delete missing[stat === "3PM" ? "3PT" : stat === "PRA" ? "REB" : stat];
+    c.updateTracker(tracker, { ...game(missing), state: "post" }, "", { silent: true });
+    assert.match(snapshots.get(stat).error, /unavailable/);
+    assert.equal(c.pickOutcome(tracker, snapshots.get(stat)), "live");
+  }
+  assert.equal(basketballTracking.value("3PM", { "3PT": "3-2" }), null);
+});
 
 test("individual tracker remove controls are hidden only when the game is final", () => {
   const code = slice('        const top = element("div", "tracker-top");', '        const score = tracker.stat === "ML"');

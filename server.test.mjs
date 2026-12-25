@@ -312,6 +312,12 @@ function request(path, { method = "GET", body, cookie, headers = {}, redirect = 
 }
 const get = (path, cookie, options = {}) => request(path, { ...options, cookie });
 
+test("basketball tracking helper is publicly available", async () => {
+  const helper = await get("/basketball-tracking.js");
+  assert.equal(helper.status, 200);
+  assert.match(await helper.text(), /basketballTracking/);
+});
+
 test("Anytime Touchdown helper is public and NFL market passes validation while retaining account gating", async () => {
   const helper = await get("/football.js");
   assert.equal(helper.status, 200);

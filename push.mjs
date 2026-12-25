@@ -4,6 +4,7 @@ import soccerSupport from "./soccer.js";
 import tennisSupport from "./tennis.js";
 import moneylineSupport from "./moneyline.js";
 import footballSupport from "./football.js";
+import basketballTracking from "./basketball-tracking.js";
 import parlayAlerts from "./parlay-alerts.js";
 
 const publicKey = (process.env.VAPID_PUBLIC || "").replace(/\s+/g, "");
@@ -88,7 +89,8 @@ const pitcherStats = new Set(["PK", "PHA", "PER", "POUT"]);
 const normalize = name => String(name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z]/g, "");
 const isFootball = sport => sport === "americanfootball_nfl" || sport === "americanfootball_ncaaf";
 const statNames = {
-  PTS: "points", REB: "rebounds", AST: "assists", G: "goals", A: "assists", SOG: "shots on goal", BLK: "blocks", SAV: "saves",
+  PTS: "points", REB: "rebounds", AST: "assists", "3PM": "made three-pointers", STL: "steals", TO: "turnovers",
+  PRA: "points + rebounds + assists", G: "goals", A: "assists", SOG: "shots on goal", BLK: "blocks", SAV: "saves",
   H: "hits", HR: "home runs", RBI: "RBIs", R: "runs", BB: "walks", HRR: "hits + runs + RBIs", PK: "strikeouts", PHA: "hits allowed",
   PER: "earned runs", POUT: "outs", PYD: "passing yards", PTD: "passing TDs", PCMP: "completions", PATT: "attempts", PINT: "interceptions",
   RYD: "rushing yards", RTD: "rushing TDs", RATT: "carries", REC: "receptions", RECYD: "receiving yards", RECTD: "receiving TDs", TD: "touchdowns scored",
@@ -119,7 +121,10 @@ function deriveStats(sport, stat, athlete) {
   const stats = {};
   for (const item of athlete?.stats || []) stats[item.label] = item.value;
   const number = key => Number.parseInt(stats[key], 10) || 0;
-  if (sport === "baseball_mlb") {
+  if (["basketball_nba", "basketball_wnba"].includes(sport) && basketballTracking.extendedStats.includes(stat)) {
+    const value = basketballTracking.value(stat, stats);
+    stats[stat] = value === null ? undefined : String(value);
+  } else if (sport === "baseball_mlb") {
     const role = pitcherStats.has(stat) ? "Pitching " : "Batting ";
     for (const key of Object.keys(stats)) if (key.startsWith(role)) stats[key.slice(role.length)] = stats[key];
     const ip = Number.parseFloat(stats.IP) || 0;
@@ -232,6 +237,10 @@ export function trackerAlerts(tracker, previous, game, allowed = () => true) {
   }
   if (soccer && !scoreScope && (!athlete || stats[tracker.stat] === undefined || Number(game.period) > 2)) {
     return { next: previous || { current: 0, done: false }, messages };
+  }
+  if (["basketball_nba", "basketball_wnba"].includes(tracker.sport) &&
+      basketballTracking.extendedStats.includes(tracker.stat) && stats[tracker.stat] === undefined) {
+    return { next: previous || { current: 0, done: false, outcome: "unknown" }, messages };
   }
   const current = Number.parseInt(stats[tracker.stat], 10) || 0;
   const target = Number(tracker.target);

@@ -31,6 +31,7 @@
   <script src="/tennis.js"></script>
   <script src="/moneyline.js"></script>
   <script src="/football.js"></script>
+  <script src="/basketball-tracking.js"></script>
   <script src="/player-search.js"></script>
   <script src="/parlay-alerts.js"></script>
   <script src="/parlay-screenshots.js"></script>
@@ -10376,6 +10377,10 @@
       PTS: { label: "Points", short: "PTS" },
       REB: { label: "Rebounds", short: "REB" },
       AST: { label: "Assists", short: "AST" },
+      "3PM": { label: "Made three-pointers", short: "3PM" },
+      STL: { label: "Steals", short: "STL" },
+      TO: { label: "Turnovers", short: "TO" },
+      PRA: { label: "Points + rebounds + assists", short: "PRA" },
       G: { label: "Goals", short: "G" },
       A: { label: "Assists", short: "A" },
       SOG: { label: "Shots on goal", short: "SOG" },
@@ -10416,10 +10421,10 @@
     trackerStats.ML = { label: "Moneyline", short: "ML" };
     Object.assign(trackerStats, { SH: { label: "Shots", short: "SH" }, SOT: { label: "Shots on target", short: "SOT" } });
     const trackerStatsBySport = {
-      basketball_nba: ["PTS", "REB", "AST"],
+      basketball_nba: ["PTS", "REB", "AST", "3PM", "BLK", "STL", "TO", "PRA"],
       icehockey_nhl: ["PTS", "G", "A", "SOG", "BLK", "SAV"],
       baseball_mlb: ["H", "HR", "RBI", "R", "BB", "HRR", "PK", "PHA", "PER", "POUT"],
-      basketball_wnba: ["PTS", "REB", "AST"],
+      basketball_wnba: ["PTS", "REB", "AST", "3PM", "BLK", "STL", "TO", "PRA"],
       americanfootball_nfl: ["PYD", "PTD", "PCMP", "PATT", "PINT", "RYD", "RTD", "RATT", "REC", "RECYD", "RECTD", "PRYD", "RRYD", "TD"],
       americanfootball_ncaaf: ["PYD", "PTD", "PCMP", "PATT", "PINT", "RYD", "RTD", "RATT", "REC", "RECYD", "RECTD"]
     };
@@ -10431,7 +10436,9 @@
     };
     const isFootballSport = sport => sport === "americanfootball_nfl" || sport === "americanfootball_ncaaf";
     const marketToTrackerStatBySport = {
-      basketball_nba: { player_points: "PTS", player_rebounds: "REB", player_assists: "AST", totals: "GPTS", team_totals: "TPTS" },
+      basketball_nba: { player_points: "PTS", player_rebounds: "REB", player_assists: "AST",
+        player_threes: "3PM", player_blocks: "BLK", player_steals: "STL", player_turnovers: "TO",
+        player_points_rebounds_assists: "PRA", totals: "GPTS", team_totals: "TPTS" },
       icehockey_nhl: {
         player_points: "PTS",
         player_goals: "G",
@@ -10513,6 +10520,7 @@
     }
     function pickOutcome(tracker, snapshot) {
       if (tracker.settlement === "void") return "void";
+      if (snapshot?.statUnavailable) return "live";
       if (trackerReview(tracker, snapshot)) return "review";
       if (tracker.stat === "ML") return snapshot?.moneylineOutcome || "live";
       if (tennisSupport.isTennis(tracker.sport) && (snapshot?.tennisReview || snapshot?.state !== "post")) return "live";
@@ -14579,6 +14587,10 @@
         })) return null;
         return snapshot.current;
       }
+      if (["basketball_nba", "basketball_wnba"].includes(tracker.sport) &&
+          ["3PM", "BLK", "STL", "TO", "PRA"].includes(tracker.stat)) {
+        return basketballTracking.value(tracker.stat, rawStats);
+      }
       const required = {
         icehockey_nhl: { PTS: ["G", "A"], SOG: ["S"], SAV: ["SV"], BLK: ["BS"] },
         baseball_mlb: { HRR: ["Batting H", "Batting R", "Batting RBI"], PK: ["Pitching K"],
@@ -14652,6 +14664,16 @@
       const stats = {};
       for (const stat of athlete?.stats || []) stats[stat.label] = stat.value;
       const rawStats = { ...stats };
+      if (["basketball_nba", "basketball_wnba"].includes(tracker.sport) &&
+          ["3PM", "BLK", "STL", "TO", "PRA"].includes(tracker.stat)) {
+        const value = basketballTracking.value(tracker.stat, rawStats);
+        if (value === null && ["in", "post"].includes(game.state) && athlete) {
+          trackerSnapshots.set(tracker.key, { ...(previous || { current: 0, stats: {} }), state: game.state,
+            found: true, statUnavailable: true, error: "Player stat unavailable; check your sportsbook." });
+          return;
+        }
+        if (value !== null) stats[tracker.stat] = String(value);
+      }
       if (tennis && tracker.stat === "TWIN") {
         const team = game.teams.find(item => tennisSupport.nameKey(item.name) === tennisSupport.nameKey(tracker.name));
         if (!team) {

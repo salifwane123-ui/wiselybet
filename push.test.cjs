@@ -12,6 +12,26 @@ const parlayAlerts = require("./parlay-alerts.js");
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const response = (data, ok = true) => ({ ok, status: ok ? 200 : 503, json: async () => data });
 
+test("additional basketball markets use confirmed box scores for phone alerts and admin results", async () => {
+  const { trackerAlerts, trackerDisplayStatus } = await import("./push.mjs");
+  const stats = { "3PT": "3-8", BLK: "2", STL: "1", TO: "4", PTS: "22", REB: "7", AST: "5" };
+  const game = (values, state = "in") => ({ state, teams: [{ players: [{ name: "Player",
+    stats: Object.entries(values).map(([label, value]) => ({ label, value })) }] }] });
+  for (const [stat, expected] of [["3PM", 3], ["BLK", 2], ["STL", 1], ["TO", 4], ["PRA", 34]]) {
+    const tracker = { key: stat, name: "Player", sport: "basketball_nba", stat, target: expected + 1, side: "under" };
+    const live = trackerAlerts(tracker, null, game(stats));
+    assert.equal(live.next.current, expected);
+    assert.equal(trackerAlerts(tracker, live.next, game(stats, "post")).next.outcome, "won");
+    assert.equal(trackerDisplayStatus(tracker, game(stats, "post")).outcome, "won");
+    const missing = { ...stats };
+    delete missing[stat === "3PM" ? "3PT" : stat === "PRA" ? "AST" : stat];
+    const result = trackerAlerts(tracker, live.next, game(missing, "post"));
+    assert.equal(result.next.done, false);
+    assert.equal(result.messages.length, 0);
+    assert.equal(trackerDisplayStatus(tracker, game(missing, "post")).outcome, "unknown");
+  }
+});
+
 test("moneyline phone and admin results wait for a verified final", async () => {
   const { trackerAlerts, trackerDisplayStatus } = await import("./push.mjs");
   const tracker = { key: "ml", name: "Home", home: "Home", away: "Away", sport: "basketball_nba", stat: "ML", target: 1 };

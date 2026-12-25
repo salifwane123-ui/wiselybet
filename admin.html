@@ -454,7 +454,7 @@
       function renderParlays() {
         const select = $("parlay-select"), list = $("parlay-list");
         select.replaceChildren(new Option(parlays.length ? "Choose a parlay" : "No parlays available", "")); list.replaceChildren();
-        const stats = { PTS: "Points", REB: "Rebounds", AST: "Assists", G: "Goals", A: "Assists", SOG: "Shots on goal", BLK: "Blocked shots", SAV: "Saves",
+        const stats = { PTS: "Points", REB: "Rebounds", AST: "Assists", "3PM": "Made three-pointers", STL: "Steals", TO: "Turnovers", PRA: "Points + rebounds + assists", G: "Goals", A: "Assists", SOG: "Shots on goal", BLK: "Blocked shots", SAV: "Saves",
           H: "Hits", HR: "Home runs", RBI: "RBIs", R: "Runs", BB: "Walks", HRR: "Hits + runs + RBIs", PK: "Pitcher strikeouts", PHA: "Pitcher hits allowed", PER: "Pitcher earned runs", POUT: "Pitcher outs",
           PYD: "Passing yards", PTD: "Passing touchdowns", PCMP: "Completions", PATT: "Pass attempts", PINT: "Interceptions", RYD: "Rushing yards", RTD: "Rushing touchdowns", RATT: "Rush attempts", REC: "Receptions", RECYD: "Receiving yards", RECTD: "Receiving touchdowns", PRYD: "Passing + rushing yards", RRYD: "Rushing + receiving yards", TD: "Anytime touchdown", SH: "Shots", SOT: "Shots on target",
           GPTS: "Game total points", TPTS: "Team total points", GGL: "Game total goals", TGL: "Team total goals", GRUN: "Game total runs", TRUN: "Team total runs", TWIN: "Match winner", TGAMES: "Match total games", ML: "Moneyline" };

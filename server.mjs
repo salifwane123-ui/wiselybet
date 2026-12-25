@@ -2067,6 +2067,7 @@ const server = createServer(async (request, response) => {
     if (url.pathname === "/tennis.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "tennis.js")));
     if (url.pathname === "/moneyline.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "moneyline.js")));
     if (url.pathname === "/football.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "football.js")));
+    if (url.pathname === "/basketball-tracking.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "basketball-tracking.js")));
     if (url.pathname === "/parlay-alerts.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "parlay-alerts.js")));
     if (url.pathname === "/parlay-screenshots.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "parlay-screenshots.js")));
     if (url.pathname === "/player-search.js") return sendStatic(response, "text/javascript; charset=utf-8", await readFile(join(directory, "player-search.js")));
