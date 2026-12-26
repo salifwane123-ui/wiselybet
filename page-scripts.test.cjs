@@ -32,6 +32,14 @@ test("mobile dashboard and privacy dialogs retain compact, touch-safe layouts", 
   assert.match(traffic, /@media \(max-width:560px\)[\s\S]*\.traffic-actions \{ display:grid; grid-template-columns:1fr; \}/);
 });
 
+test("mobile workspace and footer occupy separate rows around the dashboard", () => {
+  const index = readFileSync(join(__dirname, "index.html"), "utf8");
+  const boardStyles = index.slice(index.indexOf("    /* Market board */"), index.indexOf("  </style>"));
+  assert.match(boardStyles, /grid-template-areas:\s*"deals"\s*"topbar"\s*"sports"\s*"intro"\s*"notice"\s*"sync"\s*"dashboard"\s*"footer"/);
+  assert.match(boardStyles, /\.workspace-intro\s*\{\s*grid-area:\s*intro/);
+  assert.match(boardStyles, /\.site-footer\s*\{\s*grid-area:\s*footer/);
+});
+
 test("support chat renders messages as text and preserves saved-message email warnings", async () => {
   const elements = {};
   for (const id of ["chat-dialog", "chat-messages", "chat-message", "chat-status", "chat-warning", "chat-send", "chat-open", "chat-guest", "chat-fields", "chat-form"]) {
